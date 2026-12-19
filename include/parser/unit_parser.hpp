@@ -60,6 +60,7 @@ private:
     static std::string json_get_string(const std::string& json, const std::string& key);
     static int json_get_int(const std::string& json, const std::string& key, int default_val = 0);
     static std::vector<std::string> json_get_string_array(const std::string& json, const std::string& key);
+    static std::string json_unescape(const std::string& raw);
     static std::vector<std::string> json_get_object_array(const std::string& json, const std::string& key);
     static std::string find_json_array(const std::string& json, const std::string& key);
 
@@ -1644,7 +1645,7 @@ inline std::string UnitParser::json_get_string(const std::string& json, const st
         }
     }
 
-    return json.substr(pos, end - pos);
+    return json_unescape(json.substr(pos, end - pos));
 }
 
 inline int UnitParser::json_get_int(const std::string& json, const std::string& key, int default_val) {
@@ -1679,6 +1680,35 @@ inline int UnitParser::json_get_int(const std::string& json, const std::string& 
     return negative ? -value : value;
 }
 
+// Decode JSON string escapes (\" in 18\" ranges, \\, \n, \uXXXX as UTF-8).
+inline std::string UnitParser::json_unescape(const std::string& raw) {
+    if (raw.find('\\') == std::string::npos) return raw;
+    std::string out;
+    out.reserve(raw.size());
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] != '\\' || i + 1 >= raw.size()) { out += raw[i]; continue; }
+        char c = raw[++i];
+        switch (c) {
+            case 'n': out += '\n'; break;
+            case 't': out += '\t'; break;
+            case 'r': out += '\r'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'u': {
+                if (i + 4 >= raw.size()) { out += c; break; }
+                unsigned cp = std::stoul(raw.substr(i + 1, 4), nullptr, 16);
+                i += 4;
+                if (cp < 0x80) out += char(cp);
+                else if (cp < 0x800) { out += char(0xC0 | (cp >> 6)); out += char(0x80 | (cp & 0x3F)); }
+                else { out += char(0xE0 | (cp >> 12)); out += char(0x80 | ((cp >> 6) & 0x3F)); out += char(0x80 | (cp & 0x3F)); }
+                break;
+            }
+            default: out += c;  // \" \\ \/
+        }
+    }
+    return out;
+}
+
 inline std::vector<std::string> UnitParser::json_get_string_array(const std::string& json, const std::string& key) {
     std::vector<std::string> result;
 
@@ -1702,7 +1732,7 @@ inline std::vector<std::string> UnitParser::json_get_string_array(const std::str
             }
         }
 
-        result.push_back(array_content.substr(start, end - start));
+        result.push_back(json_unescape(array_content.substr(start, end - start)));
         pos = end + 1;
     }
 

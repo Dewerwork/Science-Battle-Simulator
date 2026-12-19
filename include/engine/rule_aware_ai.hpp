@@ -53,6 +53,9 @@ public:
         }
         if (!unit->shooting_damage && !unit->charging_damage && !unit->weapon_count)
             return decide_move_to_objective(state, is_unit_a);
+        if (unit->ai_type != AIType::Melee && state.get_effective_shooting_range(*unit,is_unit_a))
+            return decide_ranged(state, is_unit_a);
+
         // Evaluate options based on rules
         float charge_score = evaluate_charge(state, is_unit_a);
         float shoot_score = evaluate_shooting(state, is_unit_a);
@@ -257,6 +260,36 @@ private:
         }
 
         return bonus;
+    }
+
+    // Shooting and hybrid units: shoot whenever a move can bring the enemy into range,
+    // hold the objective once on it, and only charge when melee is the better weapon
+    // (or nothing can be shot). The round-4 objective check outranks shooting.
+    static ActionType decide_ranged(const GameState& state, bool is_unit_a) {
+        const Unit* unit = is_unit_a ? state.unit_a_ptr : state.unit_b_ptr;
+        const int pos = std::abs(is_unit_a ? state.pos_a : state.pos_b);
+        const int dist = state.distance_between();
+        const int range = state.get_effective_shooting_range(*unit, is_unit_a);
+        const int move = state.get_move_speed(*unit, is_unit_a);
+        const bool on_objective = pos <= OBJECTIVE_CONTROL_RANGE;
+        const bool in_range = dist <= range;
+        const bool in_range_after_advance = dist - move <= range;
+
+        if (state.can_charge(is_unit_a)) {
+            const bool melee_better = unit->ai_type == AIType::Hybrid
+                ? unit->charging_damage >= unit->shooting_damage
+                : unit->charging_damage > unit->shooting_damage;
+            if (melee_better || !in_range_after_advance) return ActionType::Charge;
+        }
+
+        // Last round: standing on the objective decides the game.
+        if (state.current_round >= MAX_ROUNDS && !on_objective &&
+            pos - move > OBJECTIVE_CONTROL_RANGE && pos - 2 * move <= OBJECTIVE_CONTROL_RANGE)
+            return ActionType::Rush;
+
+        if (in_range) return on_objective ? ActionType::Hold : ActionType::Advance;
+        if (in_range_after_advance) return ActionType::Advance;
+        return on_objective ? ActionType::Hold : ActionType::Rush;
     }
 
     static ActionType decide_move_to_objective(const GameState& state, bool is_unit_a) {
