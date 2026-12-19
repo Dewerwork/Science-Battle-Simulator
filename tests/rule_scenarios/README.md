@@ -12,6 +12,10 @@ ctest and from the GUI (Rules, "Check special rules").
 - `PASS`: rows were found and none broke the rule.
   `FAIL`: some did; one example row is printed.
   `NOT EXERCISED`: the situation never came up, so nothing was proven.
+  `KNOWN ISSUE`: fails, but the check carries a `known_issue` note, so the
+  test run stays green until someone decides what to do about it.
+- `--self-test` removes each rule from its own scenario and confirms its
+  checks stop passing. A rule listed as `BLIND` has checks that prove nothing.
 - With `--out`, `report.csv` lists every check with the rule text, and
   `rule_scenarios.sqlite` holds all the logs for a closer look.
 

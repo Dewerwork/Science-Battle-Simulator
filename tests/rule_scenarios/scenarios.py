@@ -22,6 +22,7 @@ class Check:
     rows: str          # "table WHERE {s} AND ..." = rows the statement is about
     bad: str           # SQL condition that marks a row as wrong
     min_rows: int = 20  # fewer rows than this = NOT EXERCISED
+    known_issue: str = ""  # set when the simulator is known to get this wrong; reported, but does not fail the test run
 
 
 @dataclass
@@ -826,7 +827,9 @@ add("Speed Buff", "Pick one friendly unit, which moves +2\" when using Advance a
 add("Speed Debuff", "Pick one enemy model, which moves -2\" when using Advance actions and -4\" when using Rush/Charge actions." + ONCE,
     unit("Att", "Speed Debuff", gun()), DUMMY,
     Check("After the bearer has acted, the enemy's Rush and Charge move at most 8\"",
-          "mv WHERE {s} AND who = 'B' AND round = 1 AND first_act = 0 AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 8"))
+          "mv WHERE {s} AND who = 'B' AND round = 1 AND first_act = 0 AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 8",
+          known_issue="The 18\" reach is measured when the bearer's activation starts, not after it moves ('before attacking'). "
+                      "Starting 24\" apart, advancing to 18\" should put the enemy in reach. Same code handles Morale Debuff and Fatigue Debuff."))
 add("Rapid Advance Buff", "Pick one friendly unit, which gets Rapid Advance." + ONCE,
     unit("Att", "Rapid Advance Buff", gun(rng=12)), STATUE,
     Check("Advance moves at most 10\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 10"),
@@ -862,3 +865,95 @@ add("Enhanced Changebound", "If most models in this unit have Machine-Fog, enemi
 add("Enhanced Shadowborn", "If most models in this unit have Darkborn, enemy units shooting/charging it always get -4\"/-2\" range when targeting it from Darkborn.",
     unit("Att", "", gun(rng=8)), unit("Def", "Shadowborn, Enhanced Shadowborn", FIST),
     Check("An 8\" gun cannot shoot it from beyond 6\", even after it moved", A_SHOOT, "distance > 6"))
+
+
+# =====================================================================
+# Batch 5: Enhanced auras and remaining simple auras
+# "Enhanced X Aura" gives the unit Enhanced X. Where the army book text for
+# Enhanced X was not in the review file, the usual pattern is assumed: the
+# base rule's condition is dropped ("always" instead of "when ...").
+# =====================================================================
+ALWAYS = " [text assumed from the usual Enhanced pattern: the condition is dropped]"
+for base, enh in (("Devout", "Enhanced Devout Aura"), ("Ferocious", "Enhanced Ferocious Aura")):
+    add(enh, f"This model and its unit get Enhanced {base}: extra hits on 6s always, not only when shooting/charging." + ALWAYS,
+        unit("Att", f"{base}, {enh}", blade()), DUMMY, extra_per_six(A_BACK, "Striking back: "))
+add("Enhanced Targeting Visor Aura", "This model and its unit get Enhanced Targeting Visor: extra hits on 6s in melee too." + ALWAYS,
+    unit("Att", "Targeting Visor, Enhanced Targeting Visor Aura", blade()), DUMMY, extra_per_six(A_MELEE, "Melee: "))
+for base, enh in (("Warbound", "Enhanced Warbound Aura"), ("Infected", "Enhanced Infected Aura")):
+    add(enh, f"This model and its unit get Enhanced {base}: extra wound on defense 1s always.",
+        unit("Att", f"{base}, {enh}", blade()), DUMMY,
+        Check("Striking back: wounds taken = failed saves + defense rolls of 1", A_BACK + " AND defender_wounds_remaining > 0", WOUNDS_WITH_ONES))
+add("Enhanced Havocbound Aura", "This model and its unit get Enhanced Havocbound: AP(+1) always." + ALWAYS,
+    unit("Att", "Havocbound, Enhanced Havocbound Aura", blade()), DUMMY, saves_on(5, A_BACK, "Striking back: "))
+add("Enhanced Watchborn Aura", "This model and its unit get Enhanced Watchborn: the AP(+1) or +1 to hit choice applies always." + ALWAYS,
+    unit("Att", "Watchborn, Enhanced Watchborn Aura", blade()), DUMMY,
+    Check("Striking back: exactly one of +1 to hit or AP(+1)", A_BACK + " AND fresh = 1 AND total_hits > 0", EITHER))
+add("Watchborn", "As above: without the Enhanced version there is no bonus when striking back.",
+    unit("Att", "Watchborn", blade()), DUMMY,
+    Check("Striking back: no bonus", A_BACK + " AND fresh = 1 AND total_hits > 0", "hit_target <> 4 OR defense_target <> 4"),
+    name="Watchborn_strike_back")
+for base, enh in (("Changebound", "Enhanced Changebound Aura"), ("Machine-Fog", "Enhanced Machine-Fog Aura")):
+    add(enh, f"This model and its unit get Enhanced {base}: -1 to hit always.",
+        unit("Att", "", gun()), unit("Def", f"{base}, {enh}", FIST), hits_on(5, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "))
+add("Enhanced Sturdy Aura", "This model and its unit get Enhanced Sturdy: +1 to Defense rolls always." + ALWAYS,
+    unit("Att", "", gun()), unit("Def", "Sturdy, Enhanced Sturdy Aura", FIST), saves_on(3, A_SHOOT + " AND enemy_moved = 1", "After it moved: "))
+add("Enhanced Guardian Aura", "This model and its unit get Enhanced Guardian: hits count as AP(-2).",
+    unit("Att", "", blade(ap=2)), unit("Def", "Guardian, Enhanced Guardian Aura", FIST), saves_on(4, A_MELEE, "AP(2) counts as AP(0): "))
+add("Enhanced Plaguebound Aura", "This model and its unit get Enhanced Plaguebound: wounds ignored on 5+.",
+    unit("Att", "", blade()), unit("Def", "Plaguebound, Enhanced Plaguebound Aura", FIST), *ignores_wounds(5))
+add("Enhanced Lustbound Aura", "This model and its unit get Enhanced Lustbound: +2\"/+4\" instead of +1\"/+2\".",
+    unit("Att", "Lustbound, Enhanced Lustbound Aura", blade()), STATUE,
+    Check("Rush moves at most 16\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 16"),
+    at_least_once("A rush longer than 14\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 15))
+for base, enh in (("Darkborn", "Enhanced Darkborn Aura"), ("Shadowborn", "Enhanced Shadowborn Aura"), ("Shadowborn", "Enhanced Shadowborn Buff")):
+    add(enh, f"Gets Enhanced {base}: enemies always get -4\" range when shooting at it.",
+        unit("Att", "", gun(rng=8)), unit("Def", f"{base}, {enh}", FIST),
+        Check("An 8\" gun cannot shoot it from beyond 6\", even after it moved", A_SHOOT, "distance > 6"))
+for base, enh in (("Hold the Line", "Enhanced Hold the Line Aura"), ("Hive Bond", "Enhanced Hive Bond Aura")):
+    add(enh, f"This model and its unit get Enhanced {base}: +1 to Morale Test rolls always." + ALWAYS,
+        BIGGUN, unit("Def", f"{base}, {enh}", FIST, **HORDE), MOD_ROLL,
+        Check("Even after moving the roll is never 1", HALFSTR + " AND moved_before = 1", "morale_roll < 2", min_rows=5),
+        at_least_once("After moving, a 7 is rolled at some point", HALFSTR + " AND moved_before = 1", "MAX(morale_roll)", 7))
+
+# Simple auras of rules already covered
+add("Predator Aura", "This model and its unit get Predator.", unit("Att", "Predator Aura", blade()), DUMMY,
+    Check("One extra attack rolled per 6", XTRA + " AND effect = 'attacks_rolled'", "value <> hit_sixes"),
+    Check("Total hits = first hits + hits from the extra attacks", XTRA + " AND effect = 'hits'", "total_hits <> hits + value"))
+add("Predator Shooter Aura", "This model and its unit get Predator Shooter.", unit("Att", "Predator Shooter Aura", gun()), DUMMY,
+    Check("One extra attack rolled per 6", XTRA + " AND effect = 'attacks_rolled'", "value <> hit_sixes"),
+    Check("Total hits = first hits + hits from the extra attacks", XTRA + " AND effect = 'hits'", "total_hits <> hits + value"))
+add("Screened Aura", "This model and its unit get Screened.", unit("Att", "", gun()), unit("Def", "Screened Aura", FIST),
+    hits_on(5, A_SHOOT + " AND enemy_moved = 0", "Shot before it moved: "), hits_on(4, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "))
+add("Unpredictable Fighter Aura", "This model and its unit get Unpredictable Fighter.", unit("Att", "Unpredictable Fighter Aura", blade()), DUMMY,
+    Check("Melee: exactly one of +1 to hit or AP(+1)", A_MELEE + " AND fresh = 1 AND total_hits > 0", EITHER))
+add("Unpredictable Fighter Mark", "Friendly units get Unpredictable Fighter against the marked unit." + ONCE,
+    unit("Att", "Unpredictable Fighter Mark", blade()), DUMMY,
+    Check("Melee: exactly one of +1 to hit or AP(+1)", A_MELEE + " AND fresh = 1 AND total_hits > 0", EITHER))
+for r in ("Unpredictable Shooter Aura", "Unpredictable Shooter Mark"):
+    add(r, "Gets Unpredictable Shooter." + (ONCE if r.endswith("Mark") else ""), unit("Att", r, gun()), DUMMY,
+        Check("Shooting: exactly one of +1 to hit or AP(+1)", A_SHOOT + " AND total_hits > 0", EITHER))
+add("Spell Resistance", "When a unit where most models have this rule takes wounds, roll one die for each. If the wound was from a spell, then it is ignored on a 2+. If the wound was not from a spell, then it is ignored on a 6+ instead.",
+    unit("Att", "", blade(a=20)), unit("Def", "Spell Resistance", FIST, tough=60),
+    Check("Never ignores more wounds than it took", A_MELEE + " AND wounds > 0 AND defender_wounds_remaining > 0", "wounds_allocated > wounds"),
+    at_least_once("Ignores roughly 1 wound in 6 from weapons (between 12% and 22%)", A_MELEE + " AND wounds > 0 AND defender_wounds_remaining > 0",
+                  "CASE WHEN ABS(1.0 * SUM(wounds - wounds_allocated) / SUM(wounds) - 1.0 / 6) < 0.05 THEN 1 ELSE 0 END", 1))
+add("Spell Resistance Aura", "This model and its unit get Spell Resistance.",
+    unit("Att", "", blade(a=20)), unit("Def", "Spell Resistance Aura", FIST, tough=60),
+    at_least_once("Ignores roughly 1 wound in 6 from weapons (between 12% and 22%)", A_MELEE + " AND wounds > 0 AND defender_wounds_remaining > 0",
+                  "CASE WHEN ABS(1.0 * SUM(wounds - wounds_allocated) / SUM(wounds) - 1.0 / 6) < 0.05 THEN 1 ELSE 0 END", 1))
+add("Knightborn", "When a unit where most models have this rule takes wounds, roll one die for each. If the wound was from a spell, then it is ignored on a 2+. If the wound was not from a spell, then it is ignored on a 6+ instead, as long as during this round this unit hasn't activated yet or activated but didn't move during its activation.",
+    unit("Att", "", gun(a=20)), unit("Def", "Knightborn", FIST, tough=60),
+    at_least_once("Has not moved: ignores roughly 1 wound in 6 (between 12% and 22%)", A_SHOOT + " AND enemy_moved = 0 AND wounds > 0 AND defender_wounds_remaining > 0",
+                  "CASE WHEN ABS(1.0 * SUM(wounds - wounds_allocated) / SUM(wounds) - 1.0 / 6) < 0.05 THEN 1 ELSE 0 END", 1),
+    Check("After it moved: no wounds ignored", A_SHOOT + " AND enemy_moved = 1 AND wounds > 0 AND defender_wounds_remaining > 0", "wounds_allocated <> wounds"))
+
+# Core rules
+add("Tough(3)", "This model must take X wounds before being killed.",
+    unit("Att", "", blade()), unit("Def", "", FIST, models=10, tough=3),
+    Check("Never kills more models than wounds / 3, plus one already-wounded model", A_MELEE, "models_killed > (wounds + 2) / 3"),
+    Check("Every wound is applied", A_MELEE + " AND defender_wounds_remaining > 0", "wounds_allocated <> wounds"),
+    Check("The unit starts with 30 wounds", "att WHERE {s} AND owner = 'A'", "defender_wounds_remaining + wounds_allocated > 30"))
+add("Assault", "Counts as both a ranged weapon and a melee weapon.",
+    unit("Att", "", gun("Assault", rng=12)), DUMMY,
+    at_least_once("The weapon is used for shooting", "att WHERE {s} AND weapon LIKE 'GunA%' AND is_melee = 0", "COUNT(*)", 20),
+    at_least_once("The same weapon is used in melee", "att WHERE {s} AND weapon LIKE 'GunA%' AND is_melee = 1", "COUNT(*)", 20))

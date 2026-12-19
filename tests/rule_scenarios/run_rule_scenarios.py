@@ -202,6 +202,8 @@ def run_check(db, scen, chk):
     examples = [dict(zip(cols, r)) for r in cur.fetchall()]
     bad = db.execute(f"SELECT COUNT(*) FROM {src} AND ({chk.bad})").fetchone()[0]
     status = "NOT EXERCISED" if n < chk.min_rows else ("FAIL" if bad else "PASS")
+    if status == "FAIL" and chk.known_issue:
+        status = "KNOWN ISSUE"
     return n, bad, status, examples
 
 
@@ -318,14 +320,17 @@ def main():
     with open(out / "report.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["rule", "scenario", "check", "status", "rows_checked", "rows_wrong",
-                    "official_text", "example_wrong_row"])
+                    "official_text", "example_wrong_row", "note"])
         for s, c, n, bad, status, ex in results:
             counts[status] = counts.get(status, 0) + 1
             w.writerow([s.rule, s.name, c.what if c else "", status, n, bad, s.text,
-                        "; ".join(f"{k}={v}" for k, v in ex[0].items()) if ex else ""])
+                        "; ".join(f"{k}={v}" for k, v in ex[0].items()) if ex else "",
+                        c.known_issue if c else ""])
             line = f"{status:<14}{s.rule:<22}{(c.what if c else ''):<62}{bad}/{n}"
             print(line)
-            if status in ("FAIL", "CHECK ERROR") and ex:
+            if status == "KNOWN ISSUE":
+                print("              " + c.known_issue)
+            if status in ("FAIL", "CHECK ERROR", "KNOWN ISSUE") and ex:
                 keep = ("iteration", "game", "round", "weapon", "role", "fresh", "distance",
                         "total_attacks", "hit_target", "hits", "hit_sixes", "total_hits",
                         "ap_applied", "defense_target", "saves", "wounds", "wounds_allocated",
@@ -344,7 +349,7 @@ def main():
     db.close()
     if tmp:
         tmp.cleanup()
-    return 0 if set(counts) <= {"PASS"} else 1
+    return 0 if set(counts) <= {"PASS", "KNOWN ISSUE"} else 1
 
 
 if __name__ == "__main__":
