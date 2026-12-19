@@ -15,6 +15,7 @@ namespace battle {
 // ==============================================================================
 
 constexpr i8 STARTING_DISTANCE = 12;   // Units start 12" from center (24" apart)
+constexpr i8 BACK_DEPLOY_DISTANCE = 24; // Shooting units deploy at the back of their zone
 constexpr i8 OBJECTIVE_CONTROL_RANGE = 3;  // Must be within 3" to control
 constexpr u8 MAX_ROUNDS = 4;
 // Movement constants kept for reference, but actual values from MovementCalculator

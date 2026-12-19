@@ -31,11 +31,12 @@ struct P1Scenarios {
         CHECK(state.pos_a == 1 && state.distance_between() == 1);
         dice.prescribe({6});
         game.execute_charge(true);
-        CHECK(state.pos_a == 1 && !state.state_b.is_fatigued);
-        CHECK(state.state_b.declined);
+        // A charged unit that has not activated still strikes back, then holds the
+        // objective and shoots on its own activation instead of falling back.
+        CHECK(state.pos_a == 1 && state.state_b.is_fatigued);
         dice.prescribe({4,1});
         game.activate_unit(false);
-        CHECK(state.pos_b == -6 && state.view(true).model_wounds_taken(0) == 1);
+        CHECK(state.pos_b == 0 && state.view(true).model_wounds_taken(0) == 1);
         state.pos_b = 0;
         state.state_b.activated = true;
         game.execute_charge(true);
@@ -57,6 +58,9 @@ struct P1Scenarios {
         b = make_unit("Repel Ambushers");
         state.init(a,b);
         DeploymentProcessor::apply_deployment(state,a,b);
+        // Shooting units deploy at the back of their zone.
+        CHECK(state.pos_b == BACK_DEPLOY_DISTANCE);
+        state.pos_b = STARTING_DISTANCE;
         state.current_round = 1;
         game.deploy_ambush_units();
         CHECK(state.present(true) && state.distance_between() == 13);
