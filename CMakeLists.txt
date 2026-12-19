@@ -263,6 +263,15 @@ if(BUILD_TESTING)
             $<TARGET_FILE:batch_sim> $<TARGET_FILE:chunk_sim>)
         add_test(NAME p2_inventory COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p2_inventory.py)
         add_test(NAME p0_catalog COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_catalog.py)
+        add_executable(test_army_forge_pipeline
+            tests/test_army_forge_pipeline.cpp src/pipeline/opr_pipeline.cpp)
+        target_include_directories(test_army_forge_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/include)
+        target_link_libraries(test_army_forge_pipeline PRIVATE battle_core Threads::Threads)
+        add_test(NAME army_forge_importer COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_import_army_forge.py)
+        add_test(NAME army_forge_pipeline COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_army_forge_pipeline.py
+            $<TARGET_FILE:test_army_forge_pipeline>)
     endif()
     add_test(NAME p0_paths COMMAND test_p0)
     add_test(NAME p0_negative_control COMMAND test_p0 --wrong-hit)

@@ -1,0 +1,3218 @@
+{
+ "uid": "z65fgu0l29i4lnlu",
+ "name": "Human Defense Force",
+ "versionString": "3.6.1",
+ "gameSystemId": 2,
+ "units": [
+  {
+   "id": "3Tk4911",
+   "cost": 45,
+   "name": "Company Leader",
+   "size": 1,
+   "bases": {
+    "round": "25",
+    "square": "20"
+   },
+   "items": [],
+   "rules": [
+    {
+     "id": "T08VkBuVmNZ_",
+     "name": "Hero",
+     "label": "Hero"
+    },
+    {
+     "id": "a0YtInGiUDd6",
+     "name": "Tough",
+     "rating": "3",
+     "label": "Tough(3)"
+    },
+    {
+     "id": "Sdcb8VAeTxji",
+     "name": "Hold the Line",
+     "label": "Hold the Line"
+    }
+   ],
+   "valid": true,
+   "defense": 5,
+   "quality": 4,
+   "weapons": [
+    {
+     "id": "h6yKj6RX",
+     "name": "Pistol",
+     "type": "ArmyBookWeapon",
+     "count": 1,
+     "range": 12,
+     "attacks": 1,
+     "weaponId": "oiMKk5vY",
+     "specialRules": [
+      {
+       "type": "ArmyBookRule",
+       "id": "FF5ddXgx75lI",
+       "name": "Assault",
+       "label": "Assault"
+      }
+     ],
+     "attacksMultiplier": 1,
+     "label": "Pistol (12\", A1, Assault)",
+     "originalCount": 1
+    },
+    {
+     "id": "DsmOuxNt",
+     "name": "Hand Weapon",
+     "type": "ArmyBookWeapon",
+     "count": 1,
+     "range": 0,
+     "attacks": 3,
+     "weaponId": "eF__M0-n",
+     "specialRules": [],
+     "attacksMultiplier": 1,
+     "label": "Hand Weapon (A3)",
+     "originalCount": 1
+    }
+   ],
+   "upgrades": [
+    "A1",
+    "C1"
+   ],
+   "genericName": "Veteran Infantry Leader",
+   "sizeSkirmish": 1,
+   "hasCustomRule": false,
+   "disabledSections": [],
+   "hasBalanceInvalid": false
+  },
+  {
+   "id": "_nbz3zj",
+   "cost": 110,
+   "name": "Infantry Squad",
+   "size": 10,
+   "bases": {
+    "round": "25",
+    "square": "20"
+   },
+   "items": [],
+   "rules": [
+    {
+     "id": "Sdcb8VAeTxji",
+     "name": "Hold the Line",
+     "label": "Hold the Line"
+    }
+   ],
+   "valid": true,
+   "defense": 5,
+   "quality": 5,
+   "weapons": [
+    {
+     "id": "ar_e50-g",
+     "name": "Battle Rifle",
+     "type": "ArmyBookWeapon",
+     "count": 10,
+     "range": 24,
+     "attacks": 1,
+     "weaponId": "uk1WGCHU",
+     "specialRules": [],
+     "attacksMultiplier": 1,
+     "label": "Battle Rifle (24\", A1)",
+     "originalCount": 10
+    },
+    {
+     "id": "N6qHx_Da",
+     "name": "Strike",
+     "type": "ArmyBookWeapon",
+     "count": 10,
+     "range": 0,
+     "attacks": 1,
+     "weaponId": "FOuoX5BA",
+     "specialRules": [],
+     "attacksMultiplier": 1,
+     "label": "Strike (A1)",
+     "originalCount": 10
+    }
+   ],
+   "upgrades": [
+    "E1",
+    "SmJiZ"
+   ],
+   "genericName": "Infantry",
+   "sizeSkirmish": 3,
+   "hasCustomRule": false,
+   "disabledSections": [],
+   "hasBalanceInvalid": false
+  },
+  {
+   "id": "UoYLgB-",
+   "cost": 60,
+   "name": "Combat Bikers",
+   "size": 5,
+   "bases": {
+    "round": "60x35",
+    "square": "50x25"
+   },
+   "items": [],
+   "rules": [
+    {
+     "id": "KdgwlPb8LuD2",
+     "name": "Fast",
+     "label": "Fast"
+    },
+    {
+     "id": "Sdcb8VAeTxji",
+     "name": "Hold the Line",
+     "label": "Hold the Line"
+    }
+   ],
+   "valid": true,
+   "defense": 5,
+   "quality": 5,
+   "weapons": [
+    {
+     "id": "D3icHVjI",
+     "name": "Battle Rifle",
+     "type": "ArmyBookWeapon",
+     "count": 5,
+     "range": 24,
+     "attacks": 1,
+     "weaponId": "uk1WGCHU",
+     "specialRules": [],
+     "attacksMultiplier": 1,
+     "label": "Battle Rifle (24\", A1)",
+     "originalCount": 5
+    },
+    {
+     "id": "3-PNlF8X",
+     "name": "Strike",
+     "type": "ArmyBookWeapon",
+     "count": 5,
+     "range": 0,
+     "attacks": 1,
+     "weaponId": "FOuoX5BA",
+     "specialRules": [],
+     "attacksMultiplier": 1,
+     "label": "Strike (A1)",
+     "originalCount": 5
+    }
+   ],
+   "upgrades": [
+    "J1"
+   ],
+   "genericName": "Combat Riders",
+   "sizeSkirmish": 1,
+   "hasCustomRule": false,
+   "disabledSections": [],
+   "hasBalanceInvalid": false
+  },
+  {
+   "id": "44TuRY_",
+   "cost": 165,
+   "name": "OGRE Robots",
+   "size": 3,
+   "bases": {
+    "round": "40",
+    "square": "40"
+   },
+   "items": [
+    {
+     "id": "9VxWrczY",
+     "name": "Combat Shield",
+     "type": "ArmyBookItem",
+     "bases": null,
+     "content": [
+      {
+       "id": "74RjQ1k41DoO",
+       "name": "Defense",
+       "type": "ArmyBookRule",
+       "rating": 3
+      }
+     ],
+     "count": 3
+    }
+   ],
+   "rules": [
+    {
+     "id": "2atvlmICQSCV",
+     "name": "Fearless",
+     "label": "Fearless"
+    },
+    {
+     "id": "a0YtInGiUDd6",
+     "name": "Tough",
+     "rating": "3",
+     "label": "Tough(3)"
+    },
+    {
+     "id": "Sdcb8VAeTxji",
+     "name": "Hold the Line",
+     "label": "Hold the Line"
+    },
+    {
+     "id": "JoOCVPx1xT1G",
+     "name": "Furious",
+     "label": "Furious"
+    }
+   ],
+   "valid": true,
+   "defense": 4,
+   "quality": 4,
+   "weapons": [
+    {
+     "id": "YwJLVdQK",
+     "name": "Shock Baton",
+     "type": "ArmyBookWeapon",
+     "count": 3,
+     "range": 0,
+     "attacks": 1,
+     "weaponId": "lBT6FBbW",
+     "specialRules": [
+      {
+       "type": "ArmyBookRule",
+       "id": "17crjK7P6_w6",
+       "name": "AP",
+       "rating": 1,
+       "label": "AP(1)"
+      },
+      {
+       "type": "ArmyBookRule",
+       "id": "w_vX0mi58KKt",
+       "name": "Blast",
+       "rating": 3,
+       "label": "Blast(3)"
+      }
+     ],
+     "attacksMultiplier": 1,
+     "label": "Shock Baton (A1, AP(1), Blast(3))",
+     "originalCount": 3
+    }
+   ],
+   "upgrades": [
+    "K1"
+   ],
+   "genericName": "Ogres",
+   "sizeSkirmish": 1,
+   "hasCustomRule": false,
+   "disabledSections": [
+    "8fRhfHB"
+   ],
+   "hasBalanceInvalid": false
+  }
+ ],
+ "upgradePackages": [
+  {
+   "uid": "A1",
+   "hint": "Company Leader",
+   "sections": [
+    {
+     "id": "O3mW30_",
+     "uid": "cTSErHhxRm",
+     "label": "Replace Pistol and Hand Weapon",
+     "options": [
+      {
+       "uid": "14tu8E5z4-",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 1.9,
+         "questCost": 5
+        }
+       ],
+       "gains": [
+        {
+         "id": "yDqnpvR",
+         "name": "Burst Battle Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 3,
+         "weaponId": "TQR-c-5K",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Burst Battle Rifle (24\", A3)"
+        },
+        {
+         "id": "odRKHS7",
+         "name": "Hand Weapon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "83nhlNHF",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Hand Weapon (A1)"
+        }
+       ],
+       "label": "Burst Battle Rifle (24\", A3), Hand Weapon (A1)",
+       "parentSectionId": "cTSErHhxRm",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "UwJ6q",
+       "id": "14tu8E5z4-"
+      },
+      {
+       "uid": "zAljU_etbQ",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 5.57,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "id": "h_o4Ptb",
+         "name": "Sniper Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 1,
+         "weaponId": "2Ox5FTEq",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 1
+          },
+          {
+           "id": "Zx4mWN0SbmK8",
+           "name": "Reliable",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "8Hjy54TYtwb7",
+           "name": "Takedown",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Sniper Rifle (30\", A1, AP(1), Reliable, Takedown)"
+        },
+        {
+         "id": "MKX4gn_",
+         "name": "Hand Weapon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "83nhlNHF",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Hand Weapon (A1)"
+        }
+       ],
+       "label": "Sniper Rifle (30\", A1, AP(1), Reliable, Takedown), Hand Weapon (A1)",
+       "parentSectionId": "cTSErHhxRm",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "UwJ6q",
+       "id": "zAljU_etbQ"
+      },
+      {
+       "uid": "0Wun0BdiNO",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "3Tk4911",
+         "exactCost": 9.56,
+         "questCost": 30
+        }
+       ],
+       "gains": [
+        {
+         "id": "L3kyhGDi",
+         "name": "Psy-Hacker Gear",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 2,
+         "weaponId": "sRf7hoGD",
+         "specialRules": [
+          {
+           "id": "4Q1owB6yNFz1",
+           "name": "Spell Amplifier",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Psy-Hacker Gear (A2, Spell Amplifier)"
+        }
+       ],
+       "label": "Psy-Hacker Gear (A2, Spell Amplifier)",
+       "parentSectionId": "cTSErHhxRm",
+       "id": "0Wun0BdiNO"
+      },
+      {
+       "uid": "eL0-l2a5P4",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "3Tk4911",
+         "exactCost": 7.58,
+         "questCost": 25
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Burst Shotgun",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 4,
+         "weaponId": "HjfgF9wo",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 1
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Burst Shotgun (12\", A4, AP(1))"
+        },
+        {
+         "id": null,
+         "name": "Hand Weapon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "83nhlNHF",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Hand Weapon (A1)"
+        }
+       ],
+       "label": "Burst Shotgun (12\", A4, AP(1)), Hand Weapon (A1)",
+       "parentSectionId": "cTSErHhxRm",
+       "id": "eL0-l2a5P4"
+      },
+      {
+       "uid": "C_D5Zwovvw",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "3Tk4911",
+         "exactCost": 14.69,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Burst Long Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 3,
+         "weaponId": "24vA6BIZ",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 1
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Burst Long Rifle (30\", A3, AP(1))"
+        },
+        {
+         "id": null,
+         "name": "Hand Weapon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "83nhlNHF",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Hand Weapon (A1)"
+        }
+       ],
+       "label": "Burst Long Rifle (30\", A3, AP(1)), Hand Weapon (A1)",
+       "parentSectionId": "cTSErHhxRm",
+       "id": "C_D5Zwovvw"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Pistol",
+      "Hand Weapon"
+     ]
+    },
+    {
+     "id": "NZMMcol",
+     "uid": "wxW9CcN",
+     "label": "Replace Pistol",
+     "options": [
+      {
+       "uid": "jubifhI",
+       "cost": 5,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 3.31,
+         "questCost": 10
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Shredder Drum-Pistol",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 9,
+         "attacks": 1,
+         "weaponId": "-ito_25n",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Shredder Drum-Pistol (9\", A1, Rending, Assault)"
+        }
+       ],
+       "label": "Shredder Drum-Pistol (9\", A1, Rending, Assault)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "wxW9CcN",
+       "parentSectionId": "wxW9CcN",
+       "id": "jubifhI"
+      },
+      {
+       "uid": "eOm7bL4",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 7.2,
+         "questCost": 20
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Plasma Pistol",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "dGKJc4Nn",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Plasma Pistol (12\", A1, AP(2), Assault)"
+        }
+       ],
+       "label": "Plasma Pistol (12\", A1, AP(2), Assault)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "wxW9CcN",
+       "parentSectionId": "wxW9CcN",
+       "id": "eOm7bL4"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Pistol"
+     ]
+    },
+    {
+     "id": "eMYqain",
+     "uid": "O0U5OGl",
+     "label": "Replace Hand Weapon",
+     "options": [
+      {
+       "uid": "MdH0R",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 4.81,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Heavy Lance",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "VLm7D5CU",
+         "specialRules": [
+          {
+           "id": "IEJp3a4vE0CB",
+           "name": "Shred",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Heavy Lance (A3, Shred)"
+        }
+       ],
+       "label": "Heavy Lance (A3, Shred)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "O0U5OGl",
+       "parentSectionId": "O0U5OGl",
+       "id": "MdH0R"
+      },
+      {
+       "uid": "6NhJc",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 5.69,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Hunting Lance",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "5MKzzplf",
+         "specialRules": [
+          {
+           "id": "umbiz4tnEyF8",
+           "name": "Thrust",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Hunting Lance (A3, Thrust)"
+        }
+       ],
+       "label": "Hunting Lance (A3, Thrust)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "O0U5OGl",
+       "parentSectionId": "O0U5OGl",
+       "id": "6NhJc"
+      },
+      {
+       "uid": "1f6_4ga",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 7.3,
+         "questCost": 20
+        }
+       ],
+       "gains": [
+        {
+         "id": "ofZSqmhj",
+         "name": "Energy Sword",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "RSuXx6NJ",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Energy Sword (A3, Rending)"
+        }
+       ],
+       "label": "Energy Sword (A3, Rending)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "O0U5OGl",
+       "parentSectionId": "O0U5OGl",
+       "id": "1f6_4ga"
+      },
+      {
+       "uid": "yKOK0P1",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "3Tk4911",
+         "exactCost": 10.8,
+         "questCost": 30
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Energy Axe",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "14G8zD-8",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Energy Axe (A3, AP(2))"
+        }
+       ],
+       "label": "Energy Axe (A3, AP(2))",
+       "parentSectionId": "O0U5OGl",
+       "id": "yKOK0P1"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Hand Weapon"
+     ]
+    },
+    {
+     "id": "qE1aQsv",
+     "uid": "F8Om0",
+     "label": "Upgrade with one",
+     "options": [
+      {
+       "uid": "6omIv",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 1.35,
+         "questCost": 5
+        }
+       ],
+       "gains": [
+        {
+         "name": "Ballistic Vest",
+         "type": "ArmyBookItem",
+         "bases": {
+          "round": "",
+          "square": ""
+         },
+         "content": [
+          {
+           "id": "IyLY1212wacW",
+           "name": "Fortified",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Ballistic Vest (Fortified)",
+         "count": 1
+        }
+       ],
+       "label": "Ballistic Vest (Fortified)",
+       "parentSectionId": "F8Om0",
+       "id": "6omIv"
+      },
+      {
+       "uid": "eQ8lpF3YHh",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 2.53,
+         "questCost": 10
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Demo Charge",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 6,
+         "attacks": 1,
+         "weaponId": "jroWZkx2",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 4
+          },
+          {
+           "id": "9042COVrLCsI",
+           "name": "Limited",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Demo Charge (6\", A1, AP(4), Limited, Assault)"
+        }
+       ],
+       "label": "Demo Charge (6\", A1, AP(4), Limited, Assault)",
+       "parentSectionId": "F8Om0",
+       "id": "eQ8lpF3YHh"
+      },
+      {
+       "uid": "C7spwQhB2W",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "3Tk4911",
+         "exactCost": 7.2,
+         "questCost": 20
+        }
+       ],
+       "gains": [
+        {
+         "name": "Camo Gear",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "9jyvRoBODD-O",
+           "name": "Stealth",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Camo Gear (Stealth)",
+         "count": 1
+        }
+       ],
+       "label": "Camo Gear (Stealth)",
+       "parentSectionId": "F8Om0",
+       "id": "C7spwQhB2W"
+      },
+      {
+       "uid": "pu4A7",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "3Tk4911",
+         "exactCost": 10.72,
+         "questCost": 30
+        }
+       ],
+       "gains": [
+        {
+         "name": "Combat Bike",
+         "type": "ArmyBookItem",
+         "bases": {
+          "round": "60x35",
+          "square": "50x25"
+         },
+         "content": [
+          {
+           "id": "KdgwlPb8LuD2",
+           "name": "Fast",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "62-mYKVM9MLd",
+           "name": "Impact",
+           "type": "ArmyBookRule",
+           "rating": 1
+          }
+         ],
+         "product": {
+          "imageUrls": [
+           "army-books/unitProduct/zGJQtlej27aHXmF0/RC2fy2TeFmT-zjDpYbs1d.png",
+           "army-books/unitProduct/zGJQtlej27aHXmF0/hrTJMfKqQeIKEsqnp-qkh.png",
+           "army-books/unitProduct/zGJQtlej27aHXmF0/NuGua3_0lA8x-NQcMB14B.png",
+           "army-books/unitProduct/zGJQtlej27aHXmF0/K_fca78_Ykrd1AljgsZIM.png"
+          ],
+          "description": "",
+          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/CYLgxcRJ2r9A10JhRcAKR.png",
+          "storeLinksDigital": [
+           {
+            "url": "https://www.myminifactory.com/object/3d-print-company-leader-on-combat-bike-human-defense-force-461266",
+            "label": "Company Leader on Combat Bike"
+           }
+          ],
+          "storeLinksPhysical": []
+         },
+         "label": "Combat Bike (Fast, Impact(1))",
+         "count": 1
+        }
+       ],
+       "label": "Combat Bike (Fast, Impact(1))",
+       "parentSectionId": "F8Om0",
+       "id": "pu4A7"
+      },
+      {
+       "uid": "UfWmtfP37F",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "3Tk4911",
+         "exactCost": 8.55,
+         "questCost": 25
+        }
+       ],
+       "gains": [
+        {
+         "name": "Recon Training",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "FAMbscK5vhSu",
+           "name": "Scout",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Recon Training (Scout)",
+         "count": 1
+        }
+       ],
+       "label": "Recon Training (Scout)",
+       "parentSectionId": "F8Om0",
+       "id": "UfWmtfP37F"
+      },
+      {
+       "uid": "PTIU9ldu55",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "3Tk4911",
+         "exactCost": 11.29,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": "HfGJs7T",
+         "name": "Wolf-Dog Companion",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "C6MzEy1CnxTs",
+           "name": "Repel Ambushers",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Wolf-Dog Companion (Repel Ambushers)",
+         "count": 1
+        }
+       ],
+       "label": "Wolf-Dog Companion (Repel Ambushers)",
+       "parentSectionId": "F8Om0",
+       "parentPackageUid": "_yDMcaQ6",
+       "id": "PTIU9ldu55"
+      },
+      {
+       "uid": "yXyxjFcbte",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "3Tk4911",
+         "exactCost": 15.75,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "name": "Sniper Leader",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "FAMbscK5vhSu",
+           "name": "Scout",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "9jyvRoBODD-O",
+           "name": "Stealth",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Sniper Leader (Scout, Stealth)",
+         "count": 1
+        }
+       ],
+       "label": "Sniper Leader (Scout, Stealth)",
+       "parentSectionId": "F8Om0",
+       "id": "yXyxjFcbte"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "upgrade",
+     "select": {
+      "type": "exactly",
+      "value": 1
+     }
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  },
+  {
+   "uid": "C1",
+   "hint": "Specialists - Company Leader",
+   "sections": [
+    {
+     "id": "iJYqPIm",
+     "uid": "r5XpHsA",
+     "label": "Upgrade with one",
+     "options": [
+      {
+       "uid": "uYmIyIN",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "3Tk4911",
+         "exactCost": 17.36,
+         "questCost": 50
+        }
+       ],
+       "gains": [
+        {
+         "name": "Drill Sergeant",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "iWuTcXAw2-5s",
+           "name": "Bane in Melee Buff",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "product": {
+          "imageUrls": [
+           "army-books/unitProduct/zGJQtlej27aHXmF0/UElCsWpQ8C9sjxyzpWtPw.png"
+          ],
+          "description": "",
+          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/0bKa5Td-9G6QZGfDhc-CV.png",
+          "storeLinksDigital": [
+           {
+            "url": "https://www.myminifactory.com/object/3d-print-company-leader-drill-sergeant-human-defense-force-421586",
+            "label": "Company Leader (Drill Sergeant)"
+           }
+          ],
+          "storeLinksPhysical": []
+         },
+         "label": "Drill Sergeant (Bane in Melee Buff)",
+         "count": 1
+        }
+       ],
+       "label": "Drill Sergeant (Bane in Melee Buff)",
+       "parentSectionId": "r5XpHsA",
+       "id": "uYmIyIN"
+      },
+      {
+       "uid": "8reDsp0",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 20,
+         "unitId": "3Tk4911",
+         "exactCost": 21.59,
+         "questCost": 65
+        }
+       ],
+       "gains": [
+        {
+         "name": "Forward Observer",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "55Si47u6jTtb",
+           "name": "Entrenched Buff",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "product": {
+          "imageUrls": [
+           "army-books/unitProduct/zGJQtlej27aHXmF0/FDUw24ofgVYtDROih8lz7.png"
+          ],
+          "description": "",
+          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/ngPSRKwmO61zxe10SOAfU.png",
+          "storeLinksDigital": [
+           {
+            "url": "https://www.myminifactory.com/object/3d-print-company-leader-forward-observer-human-defense-force-448323",
+            "label": "Company Leader (Forward Observer)"
+           }
+          ],
+          "storeLinksPhysical": []
+         },
+         "label": "Forward Observer (Entrenched Buff)",
+         "count": 1
+        }
+       ],
+       "label": "Forward Observer (Entrenched Buff)",
+       "parentSectionId": "r5XpHsA",
+       "id": "8reDsp0"
+      },
+      {
+       "uid": "wiz5LqW",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 25,
+         "unitId": "3Tk4911",
+         "exactCost": 23.94,
+         "questCost": 70
+        }
+       ],
+       "gains": [
+        {
+         "name": "Commander",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "xs0-u9qrV0xt",
+           "name": "Rapid Advance Buff",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "product": {
+          "imageUrls": [
+           "army-books/unitProduct/zGJQtlej27aHXmF0/FkNy0nbmjnsEYxesR5asE.png"
+          ],
+          "description": "",
+          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/JvtMPcLVpBR7pyJraEwzs.png",
+          "storeLinksDigital": [
+           {
+            "url": "https://www.myminifactory.com/object/3d-print-company-leader-commander-human-defense-force-438578",
+            "label": "Company Leader (Commander)"
+           }
+          ],
+          "storeLinksPhysical": []
+         },
+         "label": "Commander (Rapid Advance Buff)",
+         "count": 1
+        }
+       ],
+       "label": "Commander (Rapid Advance Buff)",
+       "parentSectionId": "r5XpHsA",
+       "id": "wiz5LqW"
+      },
+      {
+       "uid": "EExu_Lq",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 30,
+         "unitId": "3Tk4911",
+         "exactCost": 28.43,
+         "questCost": 85
+        }
+       ],
+       "gains": [
+        {
+         "name": "Munitioner",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "FDI5sLTtr3gC",
+           "name": "Precision Shooter Buff",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "product": {
+          "imageUrls": [
+           "army-books/unitProduct/zGJQtlej27aHXmF0/bcRZJNc9Qwvz7ZoNfaTaN.png"
+          ],
+          "description": "",
+          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/JsMR75IYoB-roFZysW1v_.png",
+          "storeLinksDigital": [
+           {
+            "url": "https://www.myminifactory.com/object/3d-print-company-leader-munitioner-human-defense-force-472723",
+            "label": "Company Leader (Munitioner)"
+           }
+          ],
+          "storeLinksPhysical": []
+         },
+         "label": "Munitioner (Precision Shooter Buff)",
+         "count": 1
+        }
+       ],
+       "label": "Munitioner (Precision Shooter Buff)",
+       "parentSectionId": "r5XpHsA",
+       "id": "EExu_Lq"
+      },
+      {
+       "uid": "OZdBEjq",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 30,
+         "unitId": "3Tk4911",
+         "exactCost": 31.4,
+         "questCost": 95
+        }
+       ],
+       "gains": [
+        {
+         "name": "Psy-Hacker",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "47CAqf7ySlfc",
+           "name": "Caster",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "product": {
+          "imageUrls": [
+           "army-books/unitProduct/zGJQtlej27aHXmF0/xaO2JMSm2NnU9iPMdT2AI.png"
+          ],
+          "description": "",
+          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/28p41Qtt_1fZCkq9gZFfZ.png",
+          "storeLinksDigital": [
+           {
+            "url": "https://www.myminifactory.com/object/3d-print-company-leader-psy-hacker-human-defense-force-421588",
+            "label": "Company Leader (Psy-Hacker)"
+           }
+          ],
+          "storeLinksPhysical": []
+         },
+         "label": "Psy-Hacker (Caster(2))",
+         "count": 1
+        }
+       ],
+       "label": "Psy-Hacker (Caster(2))",
+       "parentSectionId": "r5XpHsA",
+       "id": "OZdBEjq"
+      },
+      {
+       "uid": "EUJTz",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 35,
+         "unitId": "3Tk4911",
+         "exactCost": 34.2,
+         "questCost": 105
+        }
+       ],
+       "gains": [
+        {
+         "name": "Enforcer",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "MfDT3coYRS45",
+           "name": "No Retreat Buff",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "product": {
+          "imageUrls": [
+           "army-books/unitProduct/zGJQtlej27aHXmF0/_UyDCCO8NMiEWFItyY0-9.png"
+          ],
+          "description": "",
+          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/OtdZEDq0EgxZnXW8deHoq.png",
+          "storeLinksDigital": [
+           {
+            "url": "https://www.myminifactory.com/object/3d-print-company-leader-enforcer-human-defense-force-413738",
+            "label": "Company Leader (Enforcer)"
+           }
+          ],
+          "storeLinksPhysical": []
+         },
+         "label": "Enforcer (No Retreat Buff)",
+         "count": 1
+        }
+       ],
+       "label": "Enforcer (No Retreat Buff)",
+       "parentSectionId": "r5XpHsA",
+       "id": "EUJTz"
+      },
+      {
+       "uid": "sqQKk",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 70,
+         "unitId": "3Tk4911",
+         "exactCost": 68.4,
+         "questCost": 205
+        }
+       ],
+       "gains": [
+        {
+         "name": "General",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "FPlO2MymiMc0",
+           "name": "Coordinate",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "General (Coordinate)",
+         "count": 1
+        }
+       ],
+       "label": "General (Coordinate)",
+       "parentPackageUid": "C1",
+       "parentSectionUid": "r5XpHsA",
+       "parentSectionId": "r5XpHsA",
+       "id": "sqQKk"
+      }
+     ],
+     "isHeroUpgrade": true,
+     "parentPackageUid": "C1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "upgrade",
+     "select": {
+      "type": "exactly",
+      "value": 1
+     }
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  },
+  {
+   "uid": "E1",
+   "hint": "Infantry Squad",
+   "sections": [
+    {
+     "id": "uhG86ow",
+     "uid": "sJKDuFd",
+     "label": "Replace up to two Battle Rifles",
+     "options": [
+      {
+       "uid": "8kxQc_V",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 5.8,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "id": "C9Hnetww",
+         "name": "Grenade Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 1,
+         "weaponId": "C9Hnetww",
+         "specialRules": [
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Grenade Launcher (24\", A1, Blast(3))"
+        }
+       ],
+       "label": "Grenade Launcher (24\", A1, Blast(3))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "sJKDuFd",
+       "parentSectionId": "sJKDuFd",
+       "id": "8kxQc_V"
+      },
+      {
+       "uid": "yiQrzSL",
+       "cost": 5,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "_nbz3zj",
+         "exactCost": 10.99,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": "gN1LAzCn",
+         "name": "Plasma Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 2,
+         "weaponId": "gN1LAzCn",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Plasma Rifle (24\", A2, AP(2))"
+        }
+       ],
+       "label": "Plasma Rifle (24\", A2, AP(2))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "sJKDuFd",
+       "parentSectionId": "sJKDuFd",
+       "id": "yiQrzSL"
+      },
+      {
+       "uid": "t1--rNw",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "_nbz3zj",
+         "exactCost": 12.2,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": "-_T9wTAv",
+         "name": "Flamer",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "-_T9wTAv",
+         "specialRules": [
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "Zx4mWN0SbmK8",
+           "name": "Reliable",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Flamer (12\", A1, Blast(3), Reliable)"
+        }
+       ],
+       "label": "Flamer (12\", A1, Blast(3), Reliable)",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "sJKDuFd",
+       "parentSectionId": "sJKDuFd",
+       "id": "t1--rNw"
+      },
+      {
+       "uid": "RCCbE9q",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "_nbz3zj",
+         "exactCost": 14.81,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": "ZDqs6wvN",
+         "name": "Shredder Drum-Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 3,
+         "weaponId": "ZDqs6wvN",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Shredder Drum-Rifle (18\", A3, Rending)"
+        }
+       ],
+       "label": "Shredder Drum-Rifle (18\", A3, Rending)",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "sJKDuFd",
+       "parentSectionId": "sJKDuFd",
+       "id": "RCCbE9q"
+      },
+      {
+       "uid": "CEEUXa7",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "_nbz3zj",
+         "exactCost": 13.27,
+         "questCost": 40
+        }
+       ],
+       "gains": [
+        {
+         "id": "rWpAIWbo",
+         "name": "Fusion Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "rWpAIWbo",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 4
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Fusion Rifle (12\", A1, AP(4), Deadly(3))"
+        }
+       ],
+       "label": "Fusion Rifle (12\", A1, AP(4), Deadly(3))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "sJKDuFd",
+       "parentSectionId": "sJKDuFd",
+       "id": "CEEUXa7"
+      },
+      {
+       "uid": "_lsbp",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "_nbz3zj",
+         "exactCost": 14.77,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Laser Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 1,
+         "weaponId": "3gZywwWw",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Laser Rifle (18\", A1, AP(3), Deadly(3))"
+        }
+       ],
+       "label": "Laser Rifle (18\", A1, AP(3), Deadly(3))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "sJKDuFd",
+       "parentSectionId": "sJKDuFd",
+       "id": "_lsbp"
+      }
+     ],
+     "parentPackageUid": "E1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "up to",
+      "value": 2
+     },
+     "targets": [
+      "Battle Rifles"
+     ]
+    },
+    {
+     "id": "fmUc4g5",
+     "uid": "lSdZG",
+     "label": "Replace one Battle Rifle",
+     "options": [
+      {
+       "uid": "X91R5",
+       "cost": 35,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 30,
+         "unitId": "_nbz3zj",
+         "exactCost": 28.98,
+         "questCost": 85
+        }
+       ],
+       "gains": [
+        {
+         "name": "Weapon Team",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "_OuuPXyd",
+           "name": "Heavy Machinegun",
+           "type": "ArmyBookWeapon",
+           "count": 1,
+           "range": 30,
+           "attacks": 3,
+           "weaponId": "_OuuPXyd",
+           "specialRules": [
+            {
+             "id": "17crjK7P6_w6",
+             "name": "AP",
+             "type": "ArmyBookRule",
+             "rating": 1
+            }
+           ],
+           "attacksMultiplier": 1
+          },
+          {
+           "id": "a0YtInGiUDd6",
+           "name": "Tough",
+           "type": "ArmyBookRule",
+           "rating": "3"
+          }
+         ],
+         "label": "Weapon Team (Heavy Machinegun (30\", A3, AP(1)), Tough(3))",
+         "count": 1
+        }
+       ],
+       "label": "Weapon Team (Heavy Machinegun (30\", A3, AP(1)), Tough(3))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "lSdZG",
+       "parentSectionId": "lSdZG",
+       "id": "X91R5"
+      },
+      {
+       "uid": "zN9hQ",
+       "cost": 45,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 30,
+         "unitId": "_nbz3zj",
+         "exactCost": 31.89,
+         "questCost": 95
+        }
+       ],
+       "gains": [
+        {
+         "name": "Weapon Team",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "dn0IBXYw",
+           "name": "Missile Launcher",
+           "type": "ArmyBookWeapon",
+           "count": 1,
+           "range": 30,
+           "attacks": 1,
+           "weaponId": "dn0IBXYw",
+           "specialRules": [
+            {
+             "id": "17crjK7P6_w6",
+             "name": "AP",
+             "type": "ArmyBookRule",
+             "rating": 2
+            },
+            {
+             "id": "_mrPya5SXSqW",
+             "name": "Deadly",
+             "type": "ArmyBookRule",
+             "rating": 3
+            },
+            {
+             "id": "QXyt-zV_bjpg",
+             "name": "Unstoppable",
+             "type": "ArmyBookRule"
+            }
+           ],
+           "attacksMultiplier": 1
+          },
+          {
+           "id": "a0YtInGiUDd6",
+           "name": "Tough",
+           "type": "ArmyBookRule",
+           "rating": "3"
+          }
+         ],
+         "label": "Weapon Team (Missile Launcher (30\", A1, AP(2), Deadly(3), Unstoppable), Tough(3))",
+         "count": 1
+        }
+       ],
+       "label": "Weapon Team (Missile Launcher (30\", A1, AP(2), Deadly(3), Unstoppable), Tough(3))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "lSdZG",
+       "parentSectionId": "lSdZG",
+       "id": "zN9hQ"
+      },
+      {
+       "uid": "LXuKphE",
+       "cost": 30,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 35,
+         "unitId": "_nbz3zj",
+         "exactCost": 34.54,
+         "questCost": 105
+        }
+       ],
+       "gains": [
+        {
+         "name": "Weapon Team",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "iPNVsjGB",
+           "name": "Mortar",
+           "type": "ArmyBookWeapon",
+           "count": 1,
+           "range": 30,
+           "attacks": 1,
+           "weaponId": "u6fRnF3j",
+           "specialRules": [
+            {
+             "id": "17crjK7P6_w6",
+             "name": "AP",
+             "type": "ArmyBookRule",
+             "rating": 1
+            },
+            {
+             "id": "w_vX0mi58KKt",
+             "name": "Blast",
+             "type": "ArmyBookRule",
+             "rating": 3
+            },
+            {
+             "id": "8Ck9GAwUK824",
+             "name": "Indirect",
+             "type": "ArmyBookRule"
+            }
+           ],
+           "attacksMultiplier": 1
+          },
+          {
+           "id": "a0YtInGiUDd6",
+           "name": "Tough",
+           "type": "ArmyBookRule",
+           "rating": "3"
+          }
+         ],
+         "label": "Weapon Team (Mortar (30\", A1, AP(1), Blast(3), Indirect), Tough(3))",
+         "count": 1
+        }
+       ],
+       "label": "Weapon Team (Mortar (30\", A1, AP(1), Blast(3), Indirect), Tough(3))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "lSdZG",
+       "parentSectionId": "lSdZG",
+       "id": "LXuKphE"
+      },
+      {
+       "uid": "Ey5BN",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 40,
+         "unitId": "_nbz3zj",
+         "exactCost": 39.79,
+         "questCost": 120
+        }
+       ],
+       "gains": [
+        {
+         "name": "Weapon Team",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "n94LrYu6",
+           "name": "Wrecker-Cannon",
+           "type": "ArmyBookWeapon",
+           "count": 1,
+           "range": 36,
+           "attacks": 3,
+           "weaponId": "mKAEU3ut",
+           "specialRules": [
+            {
+             "id": "17crjK7P6_w6",
+             "name": "AP",
+             "type": "ArmyBookRule",
+             "rating": 1
+            },
+            {
+             "id": "efmjJPTe0Yzd",
+             "name": "Ignores Cover",
+             "type": "ArmyBookRule"
+            },
+            {
+             "id": "JSnFcm3SCiMD",
+             "name": "Fracture",
+             "type": "ArmyBookRule"
+            }
+           ],
+           "attacksMultiplier": 1
+          },
+          {
+           "id": "a0YtInGiUDd6",
+           "name": "Tough",
+           "type": "ArmyBookRule",
+           "rating": "3"
+          }
+         ],
+         "label": "Weapon Team (Wrecker-Cannon (36\", A3, AP(1), Ignores Cover, Fracture), Tough(3))",
+         "count": 1
+        }
+       ],
+       "label": "Weapon Team (Wrecker-Cannon (36\", A3, AP(1), Ignores Cover, Fracture), Tough(3))",
+       "parentSectionId": "lSdZG",
+       "id": "Ey5BN"
+      },
+      {
+       "uid": "97PyU",
+       "cost": 45,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 40,
+         "unitId": "_nbz3zj",
+         "exactCost": 38.78,
+         "questCost": 115
+        }
+       ],
+       "gains": [
+        {
+         "name": "Weapon Team",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "-mTDUQJk",
+           "name": "Laser Cannon",
+           "type": "ArmyBookWeapon",
+           "count": 1,
+           "range": 36,
+           "attacks": 1,
+           "weaponId": "-mTDUQJk",
+           "specialRules": [
+            {
+             "id": "17crjK7P6_w6",
+             "name": "AP",
+             "type": "ArmyBookRule",
+             "rating": 3
+            },
+            {
+             "id": "_mrPya5SXSqW",
+             "name": "Deadly",
+             "type": "ArmyBookRule",
+             "rating": 3
+            }
+           ],
+           "attacksMultiplier": 1
+          },
+          {
+           "id": "a0YtInGiUDd6",
+           "name": "Tough",
+           "type": "ArmyBookRule",
+           "rating": "3"
+          }
+         ],
+         "label": "Weapon Team (Laser Cannon (36\", A1, AP(3), Deadly(3)), Tough(3))",
+         "count": 1
+        }
+       ],
+       "label": "Weapon Team (Laser Cannon (36\", A1, AP(3), Deadly(3)), Tough(3))",
+       "parentPackageUid": "E1",
+       "parentSectionUid": "lSdZG",
+       "parentSectionId": "lSdZG",
+       "id": "97PyU"
+      },
+      {
+       "uid": "auIO5LPh79",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 40,
+         "unitId": "_nbz3zj",
+         "exactCost": 38.65,
+         "questCost": 115
+        }
+       ],
+       "gains": [
+        {
+         "name": "Weapon Team",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "Facq774F",
+           "name": "Autocannon",
+           "type": "ArmyBookWeapon",
+           "count": 1,
+           "range": 36,
+           "attacks": 3,
+           "weaponId": "FC6vz5VY",
+           "specialRules": [
+            {
+             "id": "17crjK7P6_w6",
+             "name": "AP",
+             "type": "ArmyBookRule",
+             "rating": 2
+            }
+           ],
+           "attacksMultiplier": 1
+          },
+          {
+           "id": "a0YtInGiUDd6",
+           "name": "Tough",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "label": "Weapon Team (Autocannon (36\", A3, AP(2)), Tough(3))",
+         "count": 1
+        }
+       ],
+       "label": "Weapon Team (Autocannon (36\", A3, AP(2)), Tough(3))",
+       "parentSectionId": "lSdZG",
+       "id": "auIO5LPh79"
+      }
+     ],
+     "parentPackageUid": "E1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "exactly",
+      "value": 1
+     },
+     "targets": [
+      "Battle Rifle"
+     ]
+    },
+    {
+     "id": "fgtTGGv",
+     "uid": "rDvmZwud",
+     "label": "Replace one Battle Rifle and Strike",
+     "options": [
+      {
+       "uid": "8YkhD7tb",
+       "cost": 0,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 1.26,
+         "questCost": 5
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Sgt. Pistol",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "P5NfiS4c",
+         "specialRules": [
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Sgt. Pistol (12\", A1, Assault)"
+        },
+        {
+         "id": null,
+         "name": "Sgt. Hand Weapon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "hhLukysh",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Sgt. Hand Weapon (A1)"
+        }
+       ],
+       "label": "Sgt. Pistol (12\", A1, Assault), Sgt. Hand Weapon (A1)",
+       "parentSectionId": "rDvmZwud",
+       "parentPackageUid": "aDayznGV",
+       "parentSectionUid": "XkpVk",
+       "id": "8YkhD7tb"
+      }
+     ],
+     "parentPackageUid": "aDayznGV",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "exactly",
+      "value": 1
+     },
+     "targets": [
+      "Battle Rifle",
+      "Strike"
+     ]
+    },
+    {
+     "id": "q6BZWUd",
+     "uid": "P1eN7yEi",
+     "label": "Replace Sgt. Pistol",
+     "options": [
+      {
+       "uid": "e5Ilc2Jq",
+       "cost": 5,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 3.63,
+         "questCost": 10
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Shredder Drum-Pistol",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 9,
+         "attacks": 1,
+         "weaponId": "-ito_25n",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Shredder Drum-Pistol (9\", A1, Rending, Assault)"
+        }
+       ],
+       "label": "Shredder Drum-Pistol (9\", A1, Rending, Assault)",
+       "parentSectionId": "P1eN7yEi",
+       "parentPackageUid": "aDayznGV",
+       "parentSectionUid": "RM8JI",
+       "id": "e5Ilc2Jq"
+      },
+      {
+       "uid": "MYe0yqDY",
+       "cost": 5,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 4.8,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Plasma Pistol",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "dGKJc4Nn",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Plasma Pistol (12\", A1, AP(2), Assault)"
+        }
+       ],
+       "label": "Plasma Pistol (12\", A1, AP(2), Assault)",
+       "parentSectionId": "P1eN7yEi",
+       "parentPackageUid": "aDayznGV",
+       "parentSectionUid": "RM8JI",
+       "id": "MYe0yqDY"
+      }
+     ],
+     "parentPackageUid": "aDayznGV",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Sgt. Pistol"
+     ]
+    },
+    {
+     "id": "KdEBOe0",
+     "uid": "4M2_KUCl",
+     "label": "Replace Sgt. Hand Weapon",
+     "options": [
+      {
+       "uid": "cDGe2qJ7",
+       "cost": 5,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 2.43,
+         "questCost": 5
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Energy Sword",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "jvTgqYhJ",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Energy Sword (A1, Rending)"
+        }
+       ],
+       "label": "Energy Sword (A1, Rending)",
+       "parentSectionId": "4M2_KUCl",
+       "parentPackageUid": "aDayznGV",
+       "parentSectionUid": "qBn-_",
+       "id": "cDGe2qJ7"
+      },
+      {
+       "uid": "CYmieANKpR",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 2.4,
+         "questCost": 5
+        }
+       ],
+       "gains": [
+        {
+         "id": "fJh7uBes",
+         "name": "Energy Axe",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "bZU5aV_h",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Energy Axe (A1, AP(2))"
+        }
+       ],
+       "label": "Energy Axe (A1, AP(2))",
+       "parentSectionId": "4M2_KUCl",
+       "id": "CYmieANKpR"
+      }
+     ],
+     "parentPackageUid": "aDayznGV",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Sgt. Hand Weapon"
+     ]
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  },
+  {
+   "uid": "J1",
+   "hint": "Combat Bikers",
+   "sections": [
+    {
+     "id": "fDcBYP1",
+     "uid": "xSiY8SR",
+     "label": "Replace all Battle Rifles and Strikes",
+     "options": [
+      {
+       "uid": "jP1VdTd0Qa",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "UoYLgB-",
+         "exactCost": 11.66,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": "5HrEUnYw",
+         "name": "Pistol",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "oiMKk5vY",
+         "specialRules": [
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Pistol (12\", A1, Assault)"
+        },
+        {
+         "id": "fECVssIa",
+         "name": "Heavy Lance",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "PO6f2OV9",
+         "specialRules": [
+          {
+           "id": "IEJp3a4vE0CB",
+           "name": "Shred",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Heavy Lance (A1, Shred)"
+        }
+       ],
+       "label": "Pistol (12\", A1, Assault), Heavy Lance (A1, Shred)",
+       "parentSectionId": "xSiY8SR",
+       "id": "jP1VdTd0Qa"
+      },
+      {
+       "uid": "oWjMDr1CxH",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "UoYLgB-",
+         "exactCost": 10.08,
+         "questCost": 30
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Heavy Lance",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "PO6f2OV9",
+         "specialRules": [
+          {
+           "id": "IEJp3a4vE0CB",
+           "name": "Shred",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Heavy Lance (A1, Shred)"
+        },
+        {
+         "name": "Shock Charge",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "62-mYKVM9MLd",
+           "name": "Impact",
+           "type": "ArmyBookRule",
+           "rating": 1
+          }
+         ],
+         "label": "Shock Charge (Impact(1))",
+         "count": 1
+        }
+       ],
+       "label": "Heavy Lance (A1, Shred), Shock Charge (Impact(1))",
+       "parentSectionId": "xSiY8SR",
+       "id": "oWjMDr1CxH"
+      },
+      {
+       "uid": "jHGG9QZViP",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "UoYLgB-",
+         "exactCost": 15.79,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": "wjLe8-h",
+         "name": "Pistol",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "oiMKk5vY",
+         "specialRules": [
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Pistol (12\", A1, Assault)"
+        },
+        {
+         "id": "tEnvdfi",
+         "name": "Hunting Lance",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "ms1CXcMV",
+         "specialRules": [
+          {
+           "id": "umbiz4tnEyF8",
+           "name": "Thrust",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Hunting Lance (A1, Thrust)"
+        }
+       ],
+       "label": "Pistol (12\", A1, Assault), Hunting Lance (A1, Thrust)",
+       "parentSectionId": "xSiY8SR",
+       "id": "jHGG9QZViP"
+      }
+     ],
+     "parentPackageUid": "J1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "all"
+     },
+     "targets": [
+      "Battle Rifles",
+      "Strikes"
+     ]
+    },
+    {
+     "id": "C-5xg4-",
+     "uid": "JnGNsKWlTb",
+     "label": "Replace one Battle Rifle and Strike",
+     "options": [
+      {
+       "uid": "BELCxsQ_mr",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "UoYLgB-",
+         "exactCost": 8.56,
+         "questCost": 25
+        }
+       ],
+       "gains": [
+        {
+         "id": "nVz02wt",
+         "name": "Energy Sword",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "RSuXx6NJ",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Energy Sword (A3, Rending)"
+        }
+       ],
+       "label": "Energy Sword (A3, Rending)",
+       "parentSectionId": "JnGNsKWlTb",
+       "id": "BELCxsQ_mr"
+      },
+      {
+       "uid": "JqZ886lYzD",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "UoYLgB-",
+         "exactCost": 13.42,
+         "questCost": 40
+        }
+       ],
+       "gains": [
+        {
+         "id": "pW0YYBT",
+         "name": "Anti-Tank Lance",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "4ngz11r7",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "umbiz4tnEyF8",
+           "name": "Thrust",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Anti-Tank Lance (A1, AP(2), Deadly(3), Thrust)"
+        }
+       ],
+       "label": "Anti-Tank Lance (A1, AP(2), Deadly(3), Thrust)",
+       "parentSectionId": "JnGNsKWlTb",
+       "id": "JqZ886lYzD"
+      }
+     ],
+     "parentPackageUid": "J1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "exactly",
+      "value": 1
+     },
+     "targets": [
+      "Battle Rifle",
+      "Strike"
+     ]
+    },
+    {
+     "id": "LDwYNy2",
+     "uid": "M6SZzP5",
+     "label": "Replace one Battle Rifle",
+     "options": [
+      {
+       "uid": "eqcdPXn",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "UoYLgB-",
+         "exactCost": 5.8,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "id": "C9Hnetww",
+         "name": "Grenade Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 1,
+         "weaponId": "C9Hnetww",
+         "specialRules": [
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Grenade Launcher (24\", A1, Blast(3))"
+        }
+       ],
+       "label": "Grenade Launcher (24\", A1, Blast(3))",
+       "parentPackageUid": "J1",
+       "parentSectionUid": "M6SZzP5",
+       "parentSectionId": "M6SZzP5",
+       "id": "eqcdPXn"
+      },
+      {
+       "uid": "Ii-Q6C0",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "UoYLgB-",
+         "exactCost": 10.99,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": "gN1LAzCn",
+         "name": "Plasma Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 2,
+         "weaponId": "gN1LAzCn",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Plasma Rifle (24\", A2, AP(2))"
+        }
+       ],
+       "label": "Plasma Rifle (24\", A2, AP(2))",
+       "parentPackageUid": "J1",
+       "parentSectionUid": "M6SZzP5",
+       "parentSectionId": "M6SZzP5",
+       "id": "Ii-Q6C0"
+      },
+      {
+       "uid": "bFKgRsW",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "UoYLgB-",
+         "exactCost": 12.2,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": "-_T9wTAv",
+         "name": "Flamer",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "-_T9wTAv",
+         "specialRules": [
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "Zx4mWN0SbmK8",
+           "name": "Reliable",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Flamer (12\", A1, Blast(3), Reliable)"
+        }
+       ],
+       "label": "Flamer (12\", A1, Blast(3), Reliable)",
+       "parentPackageUid": "J1",
+       "parentSectionUid": "M6SZzP5",
+       "parentSectionId": "M6SZzP5",
+       "id": "bFKgRsW"
+      },
+      {
+       "uid": "jCtAFJ0",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "UoYLgB-",
+         "exactCost": 14.81,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": "ZDqs6wvN",
+         "name": "Shredder Drum-Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 3,
+         "weaponId": "ZDqs6wvN",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Shredder Drum-Rifle (18\", A3, Rending)"
+        }
+       ],
+       "label": "Shredder Drum-Rifle (18\", A3, Rending)",
+       "parentPackageUid": "J1",
+       "parentSectionUid": "M6SZzP5",
+       "parentSectionId": "M6SZzP5",
+       "id": "jCtAFJ0"
+      },
+      {
+       "uid": "X7FmBfZ",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "UoYLgB-",
+         "exactCost": 13.27,
+         "questCost": 40
+        }
+       ],
+       "gains": [
+        {
+         "id": "rWpAIWbo",
+         "name": "Fusion Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 1,
+         "weaponId": "rWpAIWbo",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 4
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Fusion Rifle (12\", A1, AP(4), Deadly(3))"
+        }
+       ],
+       "label": "Fusion Rifle (12\", A1, AP(4), Deadly(3))",
+       "parentPackageUid": "J1",
+       "parentSectionUid": "M6SZzP5",
+       "parentSectionId": "M6SZzP5",
+       "id": "X7FmBfZ"
+      },
+      {
+       "uid": "xTCW8",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "UoYLgB-",
+         "exactCost": 14.77,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Laser Rifle",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 1,
+         "weaponId": "3gZywwWw",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Laser Rifle (18\", A1, AP(3), Deadly(3))"
+        }
+       ],
+       "label": "Laser Rifle (18\", A1, AP(3), Deadly(3))",
+       "parentPackageUid": "J1",
+       "parentSectionUid": "M6SZzP5",
+       "parentSectionId": "M6SZzP5",
+       "id": "xTCW8"
+      }
+     ],
+     "parentPackageUid": "J1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "exactly",
+      "value": 1
+     },
+     "targets": [
+      "Battle Rifle"
+     ]
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  },
+  {
+   "uid": "K1",
+   "hint": "OGRE Robots",
+   "sections": [
+    {
+     "id": "W2Cd3Uy",
+     "uid": "xTowqMt",
+     "label": "Replace all Shock Batons and Combat Shields",
+     "options": [
+      {
+       "uid": "CMZBRXdMfa",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "44TuRY_",
+         "exactCost": 7.19,
+         "questCost": 20
+        }
+       ],
+       "gains": [
+        {
+         "id": "RNuJBJJ",
+         "name": "Grenade Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 1,
+         "weaponId": "C9Hnetww",
+         "specialRules": [
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Grenade Launcher (24\", A1, Blast(3))"
+        },
+        {
+         "id": "2jUBsLg",
+         "name": "Strike",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "FOuoX5BA",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Strike (A1)"
+        },
+        {
+         "id": "lzrtU9R",
+         "name": "Combat Shield",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "74RjQ1k41DoO",
+           "name": "Defense",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "label": "Combat Shield (Defense(3))",
+         "count": 1
+        }
+       ],
+       "label": "Grenade Launcher (24\", A1, Blast(3)), Strike (A1), Combat Shield (Defense(3))",
+       "parentSectionId": "xTowqMt",
+       "id": "CMZBRXdMfa"
+      },
+      {
+       "uid": "hQUlmwnqKO",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "44TuRY_",
+         "exactCost": 11.71,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Gatling Gun",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 3,
+         "weaponId": "f1a3TYou",
+         "specialRules": [
+          {
+           "id": "efmjJPTe0Yzd",
+           "name": "Ignores Cover",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "5v6oaGfrdf29",
+           "name": "Surge",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Gatling Gun (18\", A3, Ignores Cover, Surge)"
+        },
+        {
+         "id": null,
+         "name": "Strike",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "FOuoX5BA",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Strike (A1)"
+        }
+       ],
+       "label": "Gatling Gun (18\", A3, Ignores Cover, Surge), Strike (A1)",
+       "parentSectionId": "xTowqMt",
+       "id": "hQUlmwnqKO"
+      },
+      {
+       "uid": "M6-9P-vNSJ",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 40,
+         "unitId": "44TuRY_",
+         "exactCost": 37.5,
+         "questCost": 115
+        }
+       ],
+       "gains": [
+        {
+         "id": "pLFf7pi",
+         "name": "Energy Axe",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "14G8zD-8",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Energy Axe (A3, AP(2))"
+        },
+        {
+         "id": "mM5RdnR",
+         "name": "Combat Shield",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "74RjQ1k41DoO",
+           "name": "Defense",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "label": "Combat Shield (Defense(3))",
+         "count": 1
+        }
+       ],
+       "label": "Energy Axe (A3, AP(2)), Combat Shield (Defense(3))",
+       "parentSectionId": "xTowqMt",
+       "id": "M6-9P-vNSJ"
+      }
+     ],
+     "parentPackageUid": "K1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "all"
+     },
+     "targets": [
+      "Shock Batons",
+      "Combat Shields"
+     ]
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  },
+  {
+   "uid": "SmJiZ",
+   "hint": "Squad Upgrades",
+   "sections": [
+    {
+     "id": "_QsuGxl",
+     "uid": "znb1L",
+     "label": "Upgrade up to two models with one each",
+     "options": [
+      {
+       "uid": "rEzyL",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 1.96,
+         "questCost": 5
+        },
+        {
+         "cost": 5,
+         "unitId": "SScXOqX",
+         "exactCost": 2.14,
+         "questCost": 5
+        },
+        {
+         "cost": 5,
+         "unitId": "Xuu-drz",
+         "exactCost": 2.14,
+         "questCost": 5
+        }
+       ],
+       "gains": [
+        {
+         "name": "Company Standard",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "ozw_t3SA8IDu",
+           "name": "Enhanced Hold the Line Aura",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Company Standard (Enhanced Hold the Line Aura)",
+         "count": 1
+        }
+       ],
+       "label": "Company Standard (Enhanced Hold the Line Aura)",
+       "parentSectionId": "znb1L",
+       "id": "rEzyL"
+      },
+      {
+       "uid": "0WqP6",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "_nbz3zj",
+         "exactCost": 4.75,
+         "questCost": 15
+        },
+        {
+         "cost": 5,
+         "unitId": "SScXOqX",
+         "exactCost": 4.75,
+         "questCost": 15
+        },
+        {
+         "cost": 5,
+         "unitId": "Xuu-drz",
+         "exactCost": 4.75,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "name": "Field Radio",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "eU6uz90H82Sw",
+           "name": "Extended Buff Range",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Field Radio (Extended Buff Range)",
+         "count": 1
+        }
+       ],
+       "label": "Field Radio (Extended Buff Range)",
+       "parentSectionId": "znb1L",
+       "id": "0WqP6"
+      },
+      {
+       "uid": "vn9Q1",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 45,
+         "unitId": "_nbz3zj",
+         "exactCost": 47.02,
+         "questCost": 140
+        },
+        {
+         "cost": 25,
+         "unitId": "SScXOqX",
+         "exactCost": 25.65,
+         "questCost": 75
+        },
+        {
+         "cost": 25,
+         "unitId": "Xuu-drz",
+         "exactCost": 25.65,
+         "questCost": 75
+        }
+       ],
+       "gains": [
+        {
+         "name": "Medical Training",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "V3YzPPkZm8at",
+           "name": "Regeneration Aura",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Medical Training (Regeneration Aura)",
+         "count": 1
+        }
+       ],
+       "label": "Medical Training (Regeneration Aura)",
+       "parentSectionId": "znb1L",
+       "id": "vn9Q1"
+      }
+     ],
+     "isLowPrio": true,
+     "parentPackageUid": "SmJiZ",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "upgrade",
+     "model": true,
+     "affects": {
+      "type": "up to",
+      "value": 2
+     },
+     "select": {
+      "type": "exactly",
+      "value": 1
+     }
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  }
+ ]
+}

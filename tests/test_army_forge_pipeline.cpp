@@ -1,0 +1,239 @@
+// End-to-end check of Army Forge data through the loadout pipeline and unit parser.
+//
+// Usage: test_army_forge_pipeline <dir with *_units.json from import_army_forge.py>
+//
+// Run by tests/check_army_forge_pipeline.py, which converts the pinned samples in
+// tests/data/army_forge first. Checks that structured upgrade groups expand into the
+// loadouts the army book allows, then that every generated loadout parses cleanly.
+
+#include "pipeline/opr_pipeline.hpp"
+#include "parser/unit_parser.hpp"
+#include "core/faction_rules.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace battle;
+using namespace battle::pipeline;
+namespace fs = std::filesystem;
+
+static int failures = 0;
+
+#define CHECK(cond, msg)                                                   \
+    do {                                                                   \
+        if (!(cond)) {                                                     \
+            std::cerr << "FAIL: " << msg << " (" #cond ")\n";              \
+            ++failures;                                                    \
+        }                                                                  \
+    } while (0)
+
+// weapon name (lowercase) -> total count, keyed with attacks to tell
+// "hand weapon (A3)" from "hand weapon (A1)".
+using Gear = std::map<std::string, int>;
+
+static Gear gear_of(const RawLoadout& l) {
+    Gear g;
+    for (const auto& w : l.weapons) {
+        g[w.name + "/A" + std::to_string(w.attacks)] += w.count;
+    }
+    return g;
+}
+
+static bool has_rule(const RawLoadout& l, const std::string& r) {
+    return std::find(l.rules.begin(), l.rules.end(), r) != l.rules.end();
+}
+
+static const UnitData& find_unit(const std::vector<UnitData>& units, const std::string& name) {
+    for (const auto& u : units) {
+        if (u.name == name) return u;
+    }
+    std::cerr << "FATAL: unit not found: " << name << "\n";
+    std::exit(2);
+}
+
+// The loadout with exactly this gear and these rules (none if absent).
+static const RawLoadout* find_loadout(const UnitPipelineResult& r, const Gear& gear,
+                                      const std::vector<std::string>& rules) {
+    std::vector<std::string> want = rules;
+    std::sort(want.begin(), want.end());
+    for (const auto& l : r.raw_loadouts) {
+        std::vector<std::string> got = l.rules;
+        std::sort(got.begin(), got.end());
+        if (gear_of(l) == gear && got == want) return &l;
+    }
+    return nullptr;
+}
+
+static void check_points(const UnitPipelineResult& r, const Gear& gear,
+                         const std::vector<std::string>& rules, int points, const std::string& what) {
+    const RawLoadout* l = find_loadout(r, gear, rules);
+    CHECK(l != nullptr, what << ": loadout missing");
+    if (l) CHECK(l->points == points, what << ": points " << l->points << " != " << points);
+}
+
+int main(int argc, char* argv[]) {
+    if (argc < 2) {
+        std::cerr << "usage: test_army_forge_pipeline <converted json dir>\n";
+        return 2;
+    }
+    const fs::path dir = argv[1];
+    initialize_faction_rules();
+
+    PipelineConfig config;
+    config.output_dir = (dir / "pipeline_output").string();
+    OprPipeline pipeline(config);
+
+    std::map<std::string, std::vector<UnitData>> books;
+    for (const auto& entry : fs::directory_iterator(dir)) {
+        if (entry.path().extension() == ".json") {
+            books[entry.path().filename().string()] = pipeline.load_units(entry.path());
+        }
+    }
+    auto book = [&](const std::string& needle) -> const std::vector<UnitData>& {
+        for (const auto& [name, units] : books) {
+            if (name.find(needle) != std::string::npos) return units;
+        }
+        std::cerr << "FATAL: book not found: " << needle << "\n";
+        std::exit(2);
+    };
+
+    const auto& hdf = book("Human_Defense_Force");
+
+    // --- Structured fields survive loading ------------------------------------
+    {
+        const auto& u = find_unit(hdf, "Company Leader");
+        const auto& g = u.options.at(0);
+        CHECK(g.variant == "replace", "variant loaded");
+        CHECK(g.targets.size() == 2 && g.targets[1] == "Hand Weapon", "targets loaded");
+        const auto& squad = find_unit(hdf, "Infantry Squad");
+        CHECK(squad.options.at(0).affects_type == "up to" && squad.options.at(0).affects_value == 2,
+              "affects loaded");
+    }
+
+    // --- Replacing two items at once removes both ----------------------------
+    {
+        auto r = pipeline.process_unit(find_unit(hdf, "Company Leader"));
+        Gear base{{"pistol/A1", 1}, {"hand weapon/A3", 1}};
+        std::vector<std::string> rules{"Hero", "Hold the Line", "Tough(3)"};
+        check_points(r, base, rules, 45, "Company Leader base");
+        check_points(r, {{"burst battle rifle/A3", 1}, {"hand weapon/A1", 1}}, rules, 50,
+                     "Company Leader: Replace Pistol and Hand Weapon");
+        // Rule-only upgrade
+        check_points(r, base, {"Hero", "Hold the Line", "Tough(3)", "Stealth"}, 50,
+                     "Company Leader: Camo Gear");
+    }
+
+    // --- "Replace up to two" on a ten-model squad -----------------------------
+    {
+        auto r = pipeline.process_unit(find_unit(hdf, "Infantry Squad"));
+        std::vector<std::string> rules{"Hold the Line"};
+        check_points(r, {{"battle rifle/A1", 10}, {"strike/A1", 10}}, rules, 110, "Infantry Squad base");
+        check_points(r, {{"battle rifle/A1", 8}, {"plasma rifle/A2", 2}, {"strike/A1", 10}}, rules, 130,
+                     "Infantry Squad: two plasma rifles");
+        check_points(r, {{"battle rifle/A1", 8}, {"plasma rifle/A2", 1}, {"flamer/A1", 1}, {"strike/A1", 10}},
+                     rules, 130, "Infantry Squad: plasma rifle + flamer");
+        int most = 0;
+        for (const auto& l : r.raw_loadouts) {
+            auto g = gear_of(l);
+            int specials = g["grenade launcher/A1"] + g["plasma rifle/A2"] + g["flamer/A1"] +
+                           g["shredder drum-rifle/A3"] + g["fusion rifle/A1"] + g["laser rifle/A1"];
+            most = std::max(most, specials);
+        }
+        bool three = most > 2;
+        CHECK(!three, "Infantry Squad: never more than two special weapons from 'up to two'");
+    }
+
+    // --- "Replace all X and Y" swaps every model's gear -----------------------
+    {
+        auto r = pipeline.process_unit(find_unit(hdf, "Combat Bikers"));
+        std::vector<std::string> rules{"Fast", "Hold the Line"};
+        check_points(r, {{"pistol/A1", 5}, {"heavy lance/A1", 5}}, rules, 70,
+                     "Combat Bikers: Replace all Battle Rifles and Strikes");
+    }
+
+    // --- Item upgrade grants a weapon and rules; cost is per unit -------------
+    {
+        const auto& bb = book("Battle_Brothers");
+        auto r = pipeline.process_unit(find_unit(bb, "Master Brother"));
+        bool found = false;
+        for (const auto& l : r.raw_loadouts) {
+            auto g = gear_of(l);
+            if (g.count("heavy bike-rifle/A3") && has_rule(l, "Fast") && l.points == 80 + 95) {
+                // nothing else chosen: base gear plus the bike rifle
+                if (g.size() == 3) found = true;
+            }
+        }
+        CHECK(found, "Master Brother: Combat Bike adds Heavy Bike-Rifle and Fast for 95pts");
+    }
+
+    // --- "Upgrade all models": Army Forge cost is the unit total --------------
+    {
+        const auto& ah = book("Alien_Hives");
+        const auto& u = find_unit(ah, "Hive Warriors");
+        auto r = pipeline.process_unit(u);
+        bool found = false;
+        for (const auto& l : r.raw_loadouts) {
+            if (has_rule(l, "Flying") && !has_rule(l, "Ambush") && l.rules.size() == u.special_rules.size() + 1 &&
+                gear_of(l) == gear_of(r.raw_loadouts.at(0)) && l.points == u.base_points + 20) {
+                found = true;
+            }
+        }
+        CHECK(found, "Hive Warriors: Wings for all three models costs 20pts total");
+    }
+
+    // --- Equipment "Defense(X)" sets the defense stat --------------------------
+    {
+        auto parsed = UnitParser::parse_string(
+            "OGRE Robots [3] Q4+ D4+ | 165pts | Defense(3), Fearless, Furious, Hold the Line, Tough(3)\n"
+            "3x shock baton (A1, AP(1), Blast(3))\n");
+        CHECK(parsed.units.size() == 1, "OGRE Robots parsed");
+        if (!parsed.units.empty()) {
+            const auto& u = parsed.units[0];
+            CHECK(u.defense == 3 && u.models[0].defense == 3, "Combat Shield gives Defense 3+");
+            CHECK(u.input_issue.view().empty(), "Defense(3) is not an unsupported token");
+        }
+    }
+
+    // --- Every generated loadout parses -------------------------------------
+    {
+        PipelineConfig cfg;
+        cfg.input_path = dir.string();
+        cfg.output_dir = (dir / "pipeline_output").string();
+        cfg.max_loadouts_per_unit = 2000;  // parsing every combo is slow; a sample is enough
+        OprPipeline full(cfg);
+        full.run();
+        size_t files = 0;
+        for (const auto& entry : fs::recursive_directory_iterator(cfg.output_dir)) {
+            const auto name = entry.path().filename().string();
+            if (!name.ends_with(".final.merged.txt")) continue;
+            ++files;
+            auto parsed = UnitParser::parse_file(entry.path().string());
+            CHECK(parsed.units_parsed > 0, name << ": no units parsed");
+            CHECK(parsed.errors.empty(), name << ": " << parsed.errors.size() << " parse errors");
+            // Tokens the simulator doesn't implement mark a loadout as unrankable
+            // (Unit::input_issue). That's expected for some rules; report them.
+            std::map<std::string, size_t> unsupported;
+            for (const auto& u : parsed.units) {
+                if (!u.input_issue.view().empty()) ++unsupported[std::string(u.input_issue.view())];
+            }
+            std::cout << name << ": " << parsed.units_parsed << " loadouts parsed";
+            if (!unsupported.empty()) {
+                std::cout << "; unsupported tokens:";
+                for (const auto& [tok, n] : unsupported) std::cout << " '" << tok << "' x" << n;
+            }
+            std::cout << "\n";
+        }
+        CHECK(files == books.size(), "one merged file per book");
+    }
+
+    if (failures) {
+        std::cerr << failures << " check(s) failed\n";
+        return 1;
+    }
+    std::cout << "Army Forge pipeline checks passed\n";
+    return 0;
+}

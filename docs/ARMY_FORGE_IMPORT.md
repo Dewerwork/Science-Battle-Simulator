@@ -1,0 +1,58 @@
+# Importing units from Army Forge
+
+`scripts/import_army_forge.py` replaces the PDF scraper (`scripts/parse_pdf_loadouts.py`).
+Army Forge serves every army book as structured JSON, so unit stats, weapon profiles,
+per-unit upgrade costs and upgrade semantics come straight from the source.
+
+```bash
+python scripts/import_army_forge.py --list                      # official Grimdark Future books
+python scripts/import_army_forge.py "Human Defense Force" -o army_data
+python scripts/import_army_forge.py --all -o army_data           # every official book
+build/opr_pipeline army_data -o pipeline_output                   # expand loadouts as before
+```
+
+Only the Python standard library is needed. `--save-raw DIR` keeps the raw Army Forge
+JSON, and `--from-file` converts a saved book without network access.
+
+## Output
+
+The same `*_units.json` schema `opr_pipeline` already reads, plus structured fields on
+each upgrade group taken from Army Forge:
+
+| field     | meaning |
+|-----------|---------|
+| `variant` | `replace`, `upgrade` or `attachment` |
+| `targets` | equipment names being replaced |
+| `affects` | which models/items: `all`, `any`, `exactly N`, `up to N` |
+| `select`  | how many options may be picked: `any`, `exactly N`, `up to N` |
+
+When `variant` is present `opr_pipeline` uses these fields instead of guessing from the
+header text. PDF-parser output has no `variant` and expands exactly as before.
+
+What the structured path handles that the header heuristics did not:
+
+- Replacing several items at once ("Replace Pistol and Hand Weapon") removes all of them.
+- "Replace all X" gives every model the new gear (e.g. 5x Heavy Lance on Combat Bikers).
+- Upgrades and attachments that grant weapons (Combat Bike, Demo Charge) add the weapon.
+- Costs are the unit total, as Army Forge prices them, so "all models" costs aren't multiplied.
+- Replacements can target gear granted by another option (e.g. "Replace Sgt. Pistol").
+
+The unit parser now also applies `Defense(X)` from equipment such as Combat Shields to the
+defense stat.
+
+## Known limits
+
+- Upgrade groups are still expanded independently, so two groups that replace the same item
+  can both be applied in one loadout (pre-existing pipeline behaviour).
+- Rules are never removed: replacing a Combat Shield keeps its `Defense(X)`.
+- Duplicate rule strings are de-duplicated, so a hero with Tough(3) who takes a Combat Bike
+  (Tough(3)) ends up with Tough(3), not Tough(6).
+- Several v3.6.1 rule names in Army Forge data are not in the parser's rule map yet (for
+  example Assault, Ignores Cover, Spell Amplifier, Transport). Loadouts with them parse but
+  are flagged as unrankable via `Unit::input_issue`.
+
+## Tests
+
+`ctest -R army_forge` runs the importer unit tests and an end-to-end check that converts
+pinned samples in `tests/data/army_forge/`, expands them with the pipeline, checks specific
+loadouts and points, and parses every generated loadout.

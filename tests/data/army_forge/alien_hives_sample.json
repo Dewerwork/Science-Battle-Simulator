@@ -1,0 +1,1187 @@
+{
+ "uid": "w7qor7b2kuifcyvk",
+ "name": "Alien Hives",
+ "versionString": "3.6.1",
+ "gameSystemId": 2,
+ "units": [
+  {
+   "id": "01LG2ML",
+   "cost": 110,
+   "name": "Hive Warriors",
+   "size": 3,
+   "bases": {
+    "round": "40",
+    "square": "40"
+   },
+   "items": [],
+   "rules": [
+    {
+     "id": "a0YtInGiUDd6",
+     "name": "Tough",
+     "rating": 3,
+     "label": "Tough(3)"
+    },
+    {
+     "id": "cgCroTrOmiv-",
+     "name": "Hive Bond",
+     "label": "Hive Bond"
+    }
+   ],
+   "valid": true,
+   "defense": 4,
+   "quality": 4,
+   "weapons": [
+    {
+     "id": "EJxewz_6",
+     "name": "Dual Smashing Clubs",
+     "type": "ArmyBookWeapon",
+     "count": 3,
+     "range": 0,
+     "attacks": 1,
+     "weaponId": "v2YAHlyi",
+     "specialRules": [
+      {
+       "type": "ArmyBookRule",
+       "id": "17crjK7P6_w6",
+       "name": "AP",
+       "rating": 1,
+       "label": "AP(1)"
+      },
+      {
+       "type": "ArmyBookRule",
+       "id": "w_vX0mi58KKt",
+       "name": "Blast",
+       "rating": 3,
+       "label": "Blast(3)"
+      }
+     ],
+     "attacksMultiplier": 1,
+     "label": "Dual Smashing Clubs (A1, AP(1), Blast(3))",
+     "originalCount": 3
+    }
+   ],
+   "upgrades": [
+    "J1"
+   ],
+   "genericName": "Warriors",
+   "sizeSkirmish": 1,
+   "hasCustomRule": false,
+   "disabledSections": [],
+   "hasBalanceInvalid": false
+  }
+ ],
+ "upgradePackages": [
+  {
+   "uid": "J1",
+   "hint": "Hive Warriors",
+   "sections": [
+    {
+     "id": "3sV0Z5c",
+     "uid": "hjwLIRNQw2",
+     "label": "Replace all Dual Smashing Clubs",
+     "options": [
+      {
+       "uid": "89jlhLBJcL",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "01LG2ML",
+         "exactCost": 16.17,
+         "questCost": 50
+        }
+       ],
+       "gains": [
+        {
+         "id": "kzgDOnK",
+         "name": "Bug-Spewer",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 1,
+         "weaponId": "Byi27DL3",
+         "specialRules": [
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Bug-Spewer (24\", A1, Blast(3))"
+        },
+        {
+         "id": "MU53vKP",
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Claws (A1)"
+        }
+       ],
+       "label": "Bug-Spewer (24\", A1, Blast(3)), Claws (A1)",
+       "parentSectionId": "hjwLIRNQw2",
+       "id": "89jlhLBJcL"
+      },
+      {
+       "uid": "brsCGzl8eR",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 30,
+         "unitId": "01LG2ML",
+         "exactCost": 29.85,
+         "questCost": 90
+        }
+       ],
+       "gains": [
+        {
+         "id": "8Z13GPb",
+         "name": "Ravager Gun",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 4,
+         "weaponId": "7OJHbTb1",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Ravager Gun (18\", A4)"
+        },
+        {
+         "id": "dJyioxO",
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Claws (A1)"
+        }
+       ],
+       "label": "Ravager Gun (18\", A4), Claws (A1)",
+       "parentSectionId": "hjwLIRNQw2",
+       "parentPackageUid": "SLqn2ZGD",
+       "id": "brsCGzl8eR"
+      },
+      {
+       "uid": "Sz9c5HxNmF",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 55,
+         "unitId": "01LG2ML",
+         "exactCost": 52.59,
+         "questCost": 160
+        }
+       ],
+       "gains": [
+        {
+         "id": "91qtOHZ",
+         "name": "Dual Spike-Shooters",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 4,
+         "weaponId": "2LecFTJx",
+         "specialRules": [
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Dual Spike-Shooters (12\", A4, Assault)"
+        }
+       ],
+       "label": "Dual Spike-Shooters (12\", A4, Assault)",
+       "parentSectionId": "hjwLIRNQw2",
+       "id": "Sz9c5HxNmF"
+      }
+     ],
+     "parentPackageUid": "J1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "all"
+     },
+     "targets": [
+      "Dual Smashing Clubs"
+     ]
+    },
+    {
+     "id": "FH0JKxz",
+     "uid": "NicFbKSc",
+     "label": "Replace one Dual Smashing Clubs",
+     "options": [
+      {
+       "uid": "h3W8ewcl",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 30,
+         "unitId": "01LG2ML",
+         "exactCost": 30.09,
+         "questCost": 90
+        }
+       ],
+       "gains": [
+        {
+         "id": "HyJeuklz",
+         "name": "Ripper Gun",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 6,
+         "weaponId": "HyJeuklz",
+         "specialRules": [
+          {
+           "id": "RHkw66BqDjUp",
+           "name": "Fragment",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Ripper Gun (18\", A6, Fragment)"
+        },
+        {
+         "id": null,
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Claws (A1)"
+        }
+       ],
+       "label": "Ripper Gun (18\", A6, Fragment), Claws (A1)",
+       "parentSectionId": "NicFbKSc",
+       "parentPackageUid": "SLqn2ZGD",
+       "parentSectionUid": "fQBmVR8",
+       "id": "h3W8ewcl"
+      },
+      {
+       "uid": "IjOrvzBb",
+       "cost": 5,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 40,
+         "unitId": "01LG2ML",
+         "exactCost": 37.67,
+         "questCost": 115
+        }
+       ],
+       "gains": [
+        {
+         "id": "_R96qvT0",
+         "name": "Shredder Gun",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 6,
+         "weaponId": "_R96qvT0",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Shredder Gun (18\", A6, Rending)"
+        },
+        {
+         "id": null,
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Claws (A1)"
+        }
+       ],
+       "label": "Shredder Gun (18\", A6, Rending), Claws (A1)",
+       "parentSectionId": "NicFbKSc",
+       "parentPackageUid": "SLqn2ZGD",
+       "parentSectionUid": "fQBmVR8",
+       "id": "IjOrvzBb"
+      },
+      {
+       "uid": "LLZ6Wyls1D",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 45,
+         "unitId": "01LG2ML",
+         "exactCost": 46.43,
+         "questCost": 140
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Heavy Ravager Gun",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 6,
+         "weaponId": "qZmfKdGU",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Heavy Ravager Gun (18\", A6, AP(2))"
+        },
+        {
+         "id": null,
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Claws (A1)"
+        }
+       ],
+       "label": "Heavy Ravager Gun (18\", A6, AP(2)), Claws (A1)",
+       "parentSectionId": "NicFbKSc",
+       "id": "LLZ6Wyls1D"
+      },
+      {
+       "uid": "vbHrI8ua",
+       "cost": 25,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 50,
+         "unitId": "01LG2ML",
+         "exactCost": 52.19,
+         "questCost": 155
+        }
+       ],
+       "gains": [
+        {
+         "id": "Nbl4sZY0",
+         "name": "Hook-Claw Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 2,
+         "weaponId": "Nbl4sZY0",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Hook-Claw Launcher (30\", A2, AP(2), Blast(3))"
+        },
+        {
+         "id": null,
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Claws (A1)"
+        }
+       ],
+       "label": "Hook-Claw Launcher (30\", A2, AP(2), Blast(3)), Claws (A1)",
+       "parentSectionId": "NicFbKSc",
+       "parentPackageUid": "SLqn2ZGD",
+       "parentSectionUid": "fQBmVR8",
+       "id": "vbHrI8ua"
+      },
+      {
+       "uid": "84MkhizP",
+       "cost": 35,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 60,
+         "unitId": "01LG2ML",
+         "exactCost": 58.16,
+         "questCost": 175
+        }
+       ],
+       "gains": [
+        {
+         "id": "-9C2hX3K",
+         "name": "Acid Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 2,
+         "weaponId": "-9C2hX3K",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "QXyt-zV_bjpg",
+           "name": "Unstoppable",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Acid Launcher (30\", A2, AP(2), Deadly(3), Unstoppable)"
+        },
+        {
+         "id": null,
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Claws (A1)"
+        }
+       ],
+       "label": "Acid Launcher (30\", A2, AP(2), Deadly(3), Unstoppable), Claws (A1)",
+       "parentSectionId": "NicFbKSc",
+       "parentPackageUid": "SLqn2ZGD",
+       "parentSectionUid": "fQBmVR8",
+       "id": "84MkhizP"
+      }
+     ],
+     "parentPackageUid": "SLqn2ZGD",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "exactly",
+      "value": 1
+     },
+     "targets": [
+      "Dual Smashing Clubs"
+     ]
+    },
+    {
+     "id": "KBS3Xl0",
+     "uid": "atc35Lhu",
+     "label": "Replace all Dual Smashing Clubs",
+     "options": [
+      {
+       "uid": "SPGgQJ2a",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "01LG2ML",
+         "exactCost": 4.41,
+         "questCost": 15
+        }
+       ],
+       "gains": [
+        {
+         "id": "Z3giJCLK",
+         "name": "Dual Toxin Whips",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "wZGeb1dR",
+         "specialRules": [
+          {
+           "id": "Naqc5mga9Uha",
+           "name": "Bane",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Dual Toxin Whips (A3, Bane)"
+        }
+       ],
+       "label": "Dual Toxin Whips (A3, Bane)",
+       "parentSectionId": "atc35Lhu",
+       "parentPackageUid": "TJsXuAtV",
+       "parentSectionUid": "HcgSsOq",
+       "id": "SPGgQJ2a"
+      },
+      {
+       "uid": "iRpEBV6u",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "01LG2ML",
+         "exactCost": 7.11,
+         "questCost": 20
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Dual Razor Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 4,
+         "weaponId": "qanUuV85",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Dual Razor Claws (A4)"
+        }
+       ],
+       "label": "Dual Razor Claws (A4)",
+       "parentSectionId": "atc35Lhu",
+       "parentPackageUid": "TJsXuAtV",
+       "id": "iRpEBV6u"
+      },
+      {
+       "uid": "6eEFS9nxkK",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "01LG2ML",
+         "exactCost": 15.64,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": "oaJ6p8o0",
+         "name": "Toxin Whip & Slashing Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 2,
+         "weaponId": "TYNlc_yY",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "Naqc5mga9Uha",
+           "name": "Bane",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "09SoiR1HuW7u",
+           "name": "Precise",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Toxin Whip & Slashing Blade (A2, Rending, Bane, Precise)"
+        }
+       ],
+       "label": "Toxin Whip & Slashing Blade (A2, Rending, Bane, Precise)",
+       "parentSectionId": "atc35Lhu",
+       "id": "6eEFS9nxkK"
+      },
+      {
+       "uid": "ZwVSFXdh",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "01LG2ML",
+         "exactCost": 15.36,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Toxin Whip & Serrated Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 2,
+         "weaponId": "ancvZ-tL",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "Naqc5mga9Uha",
+           "name": "Bane",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Toxin Whip & Serrated Blade (A2, AP(2), Bane)"
+        }
+       ],
+       "label": "Toxin Whip & Serrated Blade (A2, AP(2), Bane)",
+       "parentSectionId": "atc35Lhu",
+       "parentPackageUid": "TJsXuAtV",
+       "id": "ZwVSFXdh"
+      },
+      {
+       "uid": "EOuuNddL",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 20,
+         "unitId": "01LG2ML",
+         "exactCost": 17.63,
+         "questCost": 55
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Dual Slashing Blades",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "doOSAdqo",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Dual Slashing Blades (A3, Rending)"
+        }
+       ],
+       "label": "Dual Slashing Blades (A3, Rending)",
+       "parentSectionId": "atc35Lhu",
+       "parentPackageUid": "TJsXuAtV",
+       "parentSectionUid": "HcgSsOq",
+       "id": "EOuuNddL"
+      },
+      {
+       "uid": "7EBeJeNS",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 30,
+         "unitId": "01LG2ML",
+         "exactCost": 28.14,
+         "questCost": 85
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Dual Serrated Blades",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "eR9zyPnj",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Dual Serrated Blades (A3, AP(2))"
+        }
+       ],
+       "label": "Dual Serrated Blades (A3, AP(2))",
+       "parentSectionId": "atc35Lhu",
+       "parentPackageUid": "TJsXuAtV",
+       "parentSectionUid": "HcgSsOq",
+       "id": "7EBeJeNS"
+      },
+      {
+       "uid": "_70eUyMk",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 40,
+         "unitId": "01LG2ML",
+         "exactCost": 38.38,
+         "questCost": 115
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Dual Piercing Spikes",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "wFX3sB3A",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 4
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Dual Piercing Spikes (A1, AP(4), Deadly(3))"
+        }
+       ],
+       "label": "Dual Piercing Spikes (A1, AP(4), Deadly(3))",
+       "parentSectionId": "atc35Lhu",
+       "parentPackageUid": "TJsXuAtV",
+       "id": "_70eUyMk"
+      }
+     ],
+     "parentPackageUid": "TJsXuAtV",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "all"
+     },
+     "targets": [
+      "Dual Smashing Clubs"
+     ]
+    },
+    {
+     "id": "dBIU_vO",
+     "uid": "oPaYcoLRw1",
+     "label": "Replace all Claws",
+     "options": [
+      {
+       "uid": "MvPyLPwb4e",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "01LG2ML",
+         "exactCost": 2.89,
+         "questCost": 10
+        }
+       ],
+       "gains": [
+        {
+         "id": "PWOKMKD",
+         "name": "Toxin Whip",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "--aJH9tY",
+         "specialRules": [
+          {
+           "id": "Naqc5mga9Uha",
+           "name": "Bane",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Toxin Whip (A1, Bane)"
+        }
+       ],
+       "label": "Toxin Whip (A1, Bane)",
+       "parentSectionId": "oPaYcoLRw1",
+       "parentPackageUid": "TJsXuAtV",
+       "parentSectionUid": "HcgSsOq",
+       "id": "MvPyLPwb4e"
+      },
+      {
+       "uid": "OFI4KAhKNQ",
+       "cost": 10,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "01LG2ML",
+         "exactCost": 7.3,
+         "questCost": 20
+        }
+       ],
+       "gains": [
+        {
+         "id": "iARo-6K4",
+         "name": "Slashing Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "dUqG8w6-",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Slashing Blade (A1, Rending)"
+        }
+       ],
+       "label": "Slashing Blade (A1, Rending)",
+       "parentSectionId": "oPaYcoLRw1",
+       "parentPackageUid": "TJsXuAtV",
+       "parentSectionUid": "HcgSsOq",
+       "id": "OFI4KAhKNQ"
+      },
+      {
+       "uid": "xHpJkD89bf",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "01LG2ML",
+         "exactCost": 9.14,
+         "questCost": 25
+        }
+       ],
+       "gains": [
+        {
+         "id": "LCNZrfFJ",
+         "name": "Toxin Whip & Slashing Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "zb4-V2wq",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "Naqc5mga9Uha",
+           "name": "Bane",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "09SoiR1HuW7u",
+           "name": "Precise",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "GgPKQ4tKFRIC",
+           "name": "Unwieldy",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Toxin Whip & Slashing Blade (A1, Rending, Bane, Precise, Unwieldy)"
+        }
+       ],
+       "label": "Toxin Whip & Slashing Blade (A1, Rending, Bane, Precise, Unwieldy)",
+       "parentSectionId": "oPaYcoLRw1",
+       "id": "xHpJkD89bf"
+      },
+      {
+       "uid": "t0Y7dDer-D",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "01LG2ML",
+         "exactCost": 9.03,
+         "questCost": 25
+        }
+       ],
+       "gains": [
+        {
+         "id": "rvOStdTp",
+         "name": "Toxin Whip & Serrated Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "andKR2Op",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "Naqc5mga9Uha",
+           "name": "Bane",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "GgPKQ4tKFRIC",
+           "name": "Unwieldy",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Toxin Whip & Serrated Blade (A1, AP(2), Bane, Unwieldy)"
+        }
+       ],
+       "label": "Toxin Whip & Serrated Blade (A1, AP(2), Bane, Unwieldy)",
+       "parentSectionId": "oPaYcoLRw1",
+       "parentPackageUid": "TJsXuAtV",
+       "id": "t0Y7dDer-D"
+      },
+      {
+       "uid": "9TVfEn1A8z",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "01LG2ML",
+         "exactCost": 9.1,
+         "questCost": 25
+        }
+       ],
+       "gains": [
+        {
+         "id": "xXaHo3pz",
+         "name": "Piercing Spike",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "m71kcl0I",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 4
+          },
+          {
+           "id": "BOqSaZoY3ewJ",
+           "name": "Imprecise",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Piercing Spike (A1, AP(4), Imprecise)"
+        }
+       ],
+       "label": "Piercing Spike (A1, AP(4), Imprecise)",
+       "parentSectionId": "oPaYcoLRw1",
+       "parentPackageUid": "TJsXuAtV",
+       "id": "9TVfEn1A8z"
+      },
+      {
+       "uid": "ykLZwTV6PO",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "01LG2ML",
+         "exactCost": 10.8,
+         "questCost": 30
+        }
+       ],
+       "gains": [
+        {
+         "id": "EVFt-4uP",
+         "name": "Serrated Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "BolpKyC5",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Serrated Blade (A1, AP(2))"
+        }
+       ],
+       "label": "Serrated Blade (A1, AP(2))",
+       "parentSectionId": "oPaYcoLRw1",
+       "parentPackageUid": "TJsXuAtV",
+       "parentSectionUid": "HcgSsOq",
+       "id": "ykLZwTV6PO"
+      },
+      {
+       "uid": "PgGDKkicm2",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "01LG2ML",
+         "exactCost": 11.37,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": "4IFmC3g",
+         "name": "Razor Claws",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 2,
+         "weaponId": "Q47Qlon8",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "Razor Claws (A2)"
+        }
+       ],
+       "label": "Razor Claws (A2)",
+       "parentSectionId": "oPaYcoLRw1",
+       "parentPackageUid": "TJsXuAtV",
+       "id": "PgGDKkicm2"
+      }
+     ],
+     "parentPackageUid": "J1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "all"
+     },
+     "targets": [
+      "Claws"
+     ]
+    },
+    {
+     "id": "jGJStsR",
+     "uid": "OFogXML",
+     "label": "Upgrade all models with one",
+     "options": [
+      {
+       "uid": "2hmCe6FNcd",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 20,
+         "unitId": "01LG2ML",
+         "exactCost": 19.24,
+         "questCost": 60
+        }
+       ],
+       "gains": [
+        {
+         "name": "Wings",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "-QJdqJEKjIpE",
+           "name": "Flying",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Wings (Flying)",
+         "count": 1
+        }
+       ],
+       "label": "Wings (Flying)",
+       "parentSectionId": "OFogXML",
+       "id": "2hmCe6FNcd"
+      },
+      {
+       "uid": "pRH6ELq",
+       "cost": 35,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 45,
+         "unitId": "01LG2ML",
+         "exactCost": 44.89,
+         "questCost": 135
+        }
+       ],
+       "gains": [
+        {
+         "name": "Raider Wings",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "6mJw5IdqSqNC",
+           "name": "Ambush",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "-QJdqJEKjIpE",
+           "name": "Flying",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Raider Wings (Ambush, Flying)",
+         "count": 1
+        }
+       ],
+       "label": "Raider Wings (Ambush, Flying)",
+       "parentPackageUid": "J1",
+       "parentSectionUid": "OFogXML",
+       "parentSectionId": "OFogXML",
+       "id": "pRH6ELq"
+      }
+     ],
+     "parentPackageUid": "J1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "upgrade",
+     "model": true,
+     "affects": {
+      "type": "all"
+     },
+     "select": {
+      "type": "exactly",
+      "value": 1
+     }
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  }
+ ]
+}
