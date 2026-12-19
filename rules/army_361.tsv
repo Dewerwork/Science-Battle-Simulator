@@ -8,7 +8,7 @@ Alien Hives	FR-006	Special	Enhanced Hive Bond	parser-key
 Alien Hives	FR-007	Special	Fragment	parser-key
 Alien Hives	FR-008	Special	Furious Buff	excluded-unmapped
 Alien Hives	FR-009	Special	Hit & Run Fighter	parser-key
-Alien Hives	FR-010	Special	Imprecise	excluded-unmapped
+Alien Hives	FR-010	Special	Imprecise	parser-key
 Alien Hives	FR-011	Special	Infiltrate	parser-key
 Alien Hives	FR-012	Special	No Retreat	parser-key
 Alien Hives	FR-013	Special	Piercing Growth	parser-key
@@ -73,7 +73,7 @@ Blessed Sisters	FR-068	Special	Enhanced Devout	parser-key
 Blessed Sisters	FR-069	Special	Fortified	parser-key
 Blessed Sisters	FR-070	Special	Guarded Buff	parser-key
 Blessed Sisters	FR-071	Special	Increased Shooting Range	parser-key
-Blessed Sisters	FR-072	Special	Piercing Charge	excluded-unmapped
+Blessed Sisters	FR-072	Special	Piercing Charge	parser-key
 Blessed Sisters	FR-073	Special	Piercing Marksman	parser-key
 Blessed Sisters	FR-074	Special	Precision Fighter Buff	parser-key
 Blessed Sisters	FR-075	Special	Precision Shooter Buff	parser-key
@@ -263,8 +263,8 @@ Daemons of Lust	FR-009	Special	Hit & Run Fighter	parser-key
 Daemons of Lust	FR-171	Special	Melee Evasion	parser-key
 Daemons of Lust	FR-172	Special	Mind Control	parser-key
 Daemons of Lust	FR-173	Special	Obliterate	excluded-unmapped
-Daemons of Lust	FR-072	Special	Piercing Charge	excluded-unmapped
-Daemons of Lust	FR-174	Special	Quick Shot	excluded-unmapped
+Daemons of Lust	FR-072	Special	Piercing Charge	parser-key
+Daemons of Lust	FR-174	Special	Quick Shot	parser-key
 Daemons of Lust	FR-175	Special	Quick Shot Mark	parser-key
 Daemons of Lust	FR-021	Special	Retaliate(X)	parser-key
 Daemons of Lust	FR-023	Special	Spawn(X)	excluded-multi-unit
@@ -373,7 +373,7 @@ Dark Elf Raiders	FR-011	Special	Infiltrate	parser-key
 Dark Elf Raiders	FR-106	Special	Lacerate	parser-key
 Dark Elf Raiders	FR-233	Special	Martial Prowess	parser-key
 Dark Elf Raiders	FR-099	Special	Melee Slayer	parser-key
-Dark Elf Raiders	FR-234	Special	Piercing Frenzy	excluded-unmapped
+Dark Elf Raiders	FR-234	Special	Piercing Frenzy	parser-key
 Dark Elf Raiders	FR-235	Special	Precision Fighting Mark	parser-key
 Dark Elf Raiders	FR-194	Special	Regeneration Buff	parser-key
 Dark Elf Raiders	FR-020	Special	Regenerative Strength	parser-key
@@ -428,7 +428,7 @@ Dwarf Guilds	FR-069	Special	Fortified	parser-key
 Dwarf Guilds	FR-011	Special	Infiltrate	parser-key
 Dwarf Guilds	FR-099	Special	Melee Slayer	parser-key
 Dwarf Guilds	FR-048	Special	Mend	parser-key
-Dwarf Guilds	FR-246	Special	Precision Frenzy	excluded-unmapped
+Dwarf Guilds	FR-246	Special	Precision Frenzy	parser-key
 Dwarf Guilds	FR-107	Special	Scourge	excluded-unmapped
 Dwarf Guilds	FR-247	Special	Speed Debuff	parser-key
 Dwarf Guilds	FR-248	Special	Swift	parser-key
@@ -456,7 +456,7 @@ Elven Jesters	FR-263	Special	Destructive	parser-key
 Elven Jesters	FR-264	Special	Enhanced Rapid Blink	parser-key
 Elven Jesters	FR-265	Special	Infiltrating Precision Strike	parser-key
 Elven Jesters	FR-210	Special	Repel Ambushers	parser-key
-Elven Jesters	FR-266	Special	Slayer	excluded-unmapped
+Elven Jesters	FR-266	Special	Slayer	parser-key
 Elven Jesters	FR-267	Special	Slayer Mark	parser-key
 Elven Jesters	FR-268	Special	Takedown Shot(X)	parser-key
 Elven Jesters	FR-028	Special	Takedown Strike(X)	parser-key
@@ -478,9 +478,9 @@ Eternal Dynasty	FR-278	Special	Casting Buff	parser-key
 Eternal Dynasty	FR-263	Special	Destructive	parser-key
 Eternal Dynasty	FR-279	Special	Enhanced Clan Warrior	parser-key
 Eternal Dynasty	FR-069	Special	Fortified	parser-key
-Eternal Dynasty	FR-010	Special	Imprecise	excluded-unmapped
+Eternal Dynasty	FR-010	Special	Imprecise	parser-key
 Eternal Dynasty	FR-280	Special	Increased Shooting Range Mark	parser-key
-Eternal Dynasty	FR-281	Special	Precision Fighter	excluded-unmapped
+Eternal Dynasty	FR-281	Special	Precision Fighter	parser-key
 Eternal Dynasty	FR-282	Special	Rapid Advance	excluded-unmapped
 Eternal Dynasty	FR-210	Special	Repel Ambushers	parser-key
 Eternal Dynasty	FR-162	Special	Teleport	parser-key
@@ -513,7 +513,7 @@ Goblin Reclaimers	FR-295	Special	Deathstrike(X)	parser-key
 Goblin Reclaimers	FR-296	Special	Enhanced Mischievous	parser-key
 Goblin Reclaimers	FR-145	Special	Good Shot	parser-key
 Goblin Reclaimers	FR-297	Special	Hazardous	parser-key
-Goblin Reclaimers	FR-010	Special	Imprecise	excluded-unmapped
+Goblin Reclaimers	FR-010	Special	Imprecise	parser-key
 Goblin Reclaimers	FR-298	Special	Instinctive	parser-key
 Goblin Reclaimers	FR-049	Special	Re-Deployment	parser-key
 Goblin Reclaimers	FR-021	Special	Retaliate(X)	parser-key
@@ -626,7 +626,7 @@ Human Inquisition	FR-350	Special	Hit & Run	parser-key
 Human Inquisition	FR-011	Special	Infiltrate	parser-key
 Human Inquisition	FR-351	Special	Piercing Tag(X)	parser-key
 Human Inquisition	FR-159	Special	Protected	parser-key
-Human Inquisition	FR-352	Special	Quick Throw	excluded-unmapped
+Human Inquisition	FR-352	Special	Quick Throw	parser-key
 Human Inquisition	FR-210	Special	Repel Ambushers	parser-key
 Human Inquisition	FR-160	Special	Spell Accumulator(X)	parser-key
 Human Inquisition	FR-024	Special	Spell Conduit	parser-key
@@ -771,7 +771,7 @@ Lust Disciples	FR-171	Special	Melee Evasion	parser-key
 Lust Disciples	FR-099	Special	Melee Slayer	parser-key
 Lust Disciples	FR-048	Special	Mend	parser-key
 Lust Disciples	FR-173	Special	Obliterate	excluded-unmapped
-Lust Disciples	FR-174	Special	Quick Shot	excluded-unmapped
+Lust Disciples	FR-174	Special	Quick Shot	parser-key
 Lust Disciples	FR-107	Special	Scourge	excluded-unmapped
 Lust Disciples	FR-108	Special	Unpredictable	parser-key
 Lust Disciples	FR-030	Special	Unpredictable Fighter	parser-key
@@ -803,7 +803,7 @@ Machine Cults	FR-099	Special	Melee Slayer	parser-key
 Machine Cults	FR-048	Special	Mend	parser-key
 Machine Cults	FR-395	Special	Piercing Debuff	excluded-unmapped
 Machine Cults	FR-032	Special	Unstoppable	parser-key
-Machine Cults	FR-396	Special	Versatile Warrior	excluded-unmapped
+Machine Cults	FR-396	Special	Versatile Warrior	parser-key
 Machine Cults	FR-397	Aura	Enhanced Machine-Fog Aura	excluded-unmapped
 Machine Cults	FR-057	Aura	Melee Shrouding Aura	parser-key
 Machine Cults	FR-398	Aura	Rending when Shooting Aura	parser-key
@@ -824,7 +824,7 @@ Orc Marauders	FR-407	Special	Enhanced Ferocious	parser-key
 Orc Marauders	FR-105	Special	Heavy Impact(X)	parser-key
 Orc Marauders	FR-048	Special	Mend	parser-key
 Orc Marauders	FR-100	Special	Pierce	excluded-unmapped
-Orc Marauders	FR-408	Special	Precision Charge	excluded-unmapped
+Orc Marauders	FR-408	Special	Precision Charge	parser-key
 Orc Marauders	FR-159	Special	Protected	parser-key
 Orc Marauders	FR-409	Special	Rending Mark	excluded-unmapped
 Orc Marauders	FR-210	Special	Repel Ambushers	parser-key
@@ -908,7 +908,7 @@ Ratmen Clans	FR-297	Special	Hazardous	parser-key
 Ratmen Clans	FR-105	Special	Heavy Impact(X)	parser-key
 Ratmen Clans	FR-012	Special	No Retreat	parser-key
 Ratmen Clans	FR-424	Special	Predator Shooter	parser-key
-Ratmen Clans	FR-352	Special	Quick Throw	excluded-unmapped
+Ratmen Clans	FR-352	Special	Quick Throw	parser-key
 Ratmen Clans	FR-019	Special	Ravage(X)	parser-key
 Ratmen Clans	FR-425	Special	Reinforcement	parser-key
 Ratmen Clans	FR-022	Special	Self-Destruct(X)	parser-key
@@ -959,7 +959,7 @@ Robot Legions	FR-262	Special	Ambushing Piercing Shot	parser-key
 Robot Legions	FR-278	Special	Casting Buff	parser-key
 Robot Legions	FR-446	Special	Enhanced Self-Repair	parser-key
 Robot Legions	FR-447	Special	Enhanced Self-Repair Buff	excluded-unmapped
-Robot Legions	FR-010	Special	Imprecise	excluded-unmapped
+Robot Legions	FR-010	Special	Imprecise	parser-key
 Robot Legions	FR-448	Special	Indirect Mark	parser-key
 Robot Legions	FR-011	Special	Infiltrate	parser-key
 Robot Legions	FR-048	Special	Mend	parser-key
@@ -1071,7 +1071,7 @@ Titan Lords Lust Disciples	FR-170	Special	Enhanced Lustbound	parser-key
 Titan Lords Lust Disciples	FR-069	Special	Fortified	parser-key
 Titan Lords Lust Disciples	FR-171	Special	Melee Evasion	parser-key
 Titan Lords Lust Disciples	FR-173	Special	Obliterate	excluded-unmapped
-Titan Lords Lust Disciples	FR-174	Special	Quick Shot	excluded-unmapped
+Titan Lords Lust Disciples	FR-174	Special	Quick Shot	parser-key
 Titan Lords Lust Disciples	FR-032	Special	Unstoppable	parser-key
 Titan Lords Lust Disciples	FR-181	Spell	Combat Ecstasy (1)	spell
 Titan Lords Lust Disciples	FR-182	Spell	Total Seizure (1)	spell
@@ -1140,7 +1140,7 @@ War Disciples	FR-208	Special	Enhanced Warbound	parser-key
 War Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 War Disciples	FR-171	Special	Melee Evasion	parser-key
 War Disciples	FR-048	Special	Mend	parser-key
-War Disciples	FR-072	Special	Piercing Charge	excluded-unmapped
+War Disciples	FR-072	Special	Piercing Charge	parser-key
 War Disciples	FR-077	Special	Purge	parser-key
 War Disciples	FR-107	Special	Scourge	excluded-unmapped
 War Disciples	FR-108	Special	Unpredictable	parser-key

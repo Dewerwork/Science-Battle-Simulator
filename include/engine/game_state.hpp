@@ -244,9 +244,11 @@ struct GameState {
     static int adjusted_range(int base, bool charge, const Unit& source, const Unit& target,
                               const UnitSimState& target_state, const UnitSimState* shooter = nullptr) {
         if (!base) return 0;
+        if (!charge && source.has_rule(RuleId::IncreasedShootingRange)) base += 6;
         if (source.has_rule(RuleId::Highborn)) base += (charge ? 2 : 4) * (source.has_rule(RuleId::EnhancedHighborn) || (shooter && shooter->modifiers.has_rule(RuleId::EnhancedHighborn)) ? 2 : 1);
         bool stationary = !target_state.activated || !target_state.moved;
-        if ((target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn) || target_state.modifiers.has_rule(RuleId::EnhancedDarkborn))) ||
+        if ((charge && stationary && target.faction.view() == "DAO Union" && target.has_rule(RuleId::MeleeShrouding)) ||
+            (target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn) || target_state.modifiers.has_rule(RuleId::EnhancedDarkborn))) ||
             (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn) || target_state.modifiers.has_rule(RuleId::EnhancedShadowborn))))
             base = std::min(base, std::max(6, base - (charge ? 2 : 4)));
         return base;

@@ -27,6 +27,7 @@ class GameRunner {
 #ifdef BATTLE_TEST_DICE
     friend struct BattleScenarios;
     friend struct P1Scenarios;
+    friend struct P2Scenarios;
 #endif
 public:
     explicit GameRunner(DiceRoller& dice, MatchLogger* logger = nullptr)
@@ -212,9 +213,9 @@ private:
                 u.has_rule(RuleId::FortifiedGrowth) || u.has_rule(RuleId::PrecisionGrowth)))
                 u.state->growth = std::min(4, u.state->growth + 1);
         }
-        // Grant tokens to deployed casters.
-        if (state_.present(true)) spell_caster_.grant_round_tokens(state_.state_a, true);
-        if (state_.present(false)) spell_caster_.grant_round_tokens(state_.state_b, false);
+        // Reserve casters bank tokens but cannot act or interfere off the table.
+        if (!state_.state_a.is_out_of_action()) spell_caster_.grant_round_tokens(state_.state_a, true);
+        if (!state_.state_b.is_out_of_action()) spell_caster_.grant_round_tokens(state_.state_b, false);
 
         // Determine activation order (random for round 1, alternating after)
         const bool a_goes_first = state_.current_round % 2 == 1;
@@ -236,7 +237,7 @@ private:
 
         for (bool a : {a_goes_first,!a_goes_first}) {
             auto u = state_.view(a);
-            if (state_.present(a) && u.has_rule(RuleId::InquisitorialAgent) && !u.state->extra_used) {
+            if (state_.present(a) && (u.has_rule(RuleId::InquisitorialAgent) || u.has_rule(RuleId::MartialProwess)) && !u.state->extra_used) {
                 u.state->extra_used = true;
                 u.set_fatigued(false);
                 activate_unit(a);
@@ -280,6 +281,46 @@ private:
         }
 
         state_.next_round();
+    }
+
+    static void record_kill(UnitView killer, UnitView victim) {
+        auto& r = killer.state->resources;
+        r.kills = std::min(2,r.kills+1);
+        if (victim.has_rule(RuleId::Vengeance)) r.vengeance += victim.unit->model_count;
+    }
+
+    void prepare_faction(bool a) {
+        auto u = state_.view(a);
+        if (u.has_rule(RuleId::Mend)) {
+            for (u8 i=0; i<u.unit->model_count; ++i) {
+                if (!u.model_is_alive(i) || !u.model_wounds_taken(i) || u.unit->models[i].tough < 2) continue;
+                auto& wounds = u.state->models[i].wounds_taken;
+                wounds = std::max(0,wounds-(dice_.roll_d6()+1)/2);
+                if (!wounds) u.state->models[i].state = ModelState::Healthy;
+                break;
+            }
+        }
+        if (!state_.present(!a)) return;
+        auto& r = u.state->resources;
+        int d = state_.distance_between();
+        if (d <= 18) {
+            r.precision_target |= u.get_rule_value(RuleId::PrecisionTarget)>0;
+            r.piercing_target |= u.get_rule_value(RuleId::PiercingTarget)>0;
+        }
+        if (d <= 24) {
+            if (!r.precision_used && u.has_rule(RuleId::PrecisionTag)) {
+                r.precision_tags = u.get_rule_value(RuleId::PrecisionTag);
+                r.precision_used = true;
+            }
+            if (!r.piercing_used && u.has_rule(RuleId::PiercingTag)) {
+                r.piercing_tags = u.get_rule_value(RuleId::PiercingTag);
+                r.piercing_used = true;
+            }
+        }
+        if (d <= 30) {
+            if (u.has_rule(RuleId::PrecisionSpotter) && dice_.roll_d6() >= 4) ++r.precision_spots;
+            if (u.has_rule(RuleId::PiercingSpotter) && dice_.roll_d6() >= 4) ++r.piercing_spots;
+        }
     }
 
     void activate_unit(bool is_unit_a) {
@@ -403,6 +444,8 @@ private:
             inflict(!is_unit_a,wounds);
             if (!state_.present(is_unit_a)) return;
         }
+        if (action != ActionType::Rally && action != ActionType::Idle)
+            prepare_faction(is_unit_a);
         // Execute action
         switch (action) {
             case ActionType::Hold:
@@ -438,6 +481,8 @@ private:
             combat_.check_morale(enemy,false,0,0,!is_unit_a);
         enemy.state->pending_morale = false;
         unit.state->instinct = false;
+        if (had_enemy && enemy.is_destroyed()) record_kill(unit,enemy);
+        if (unit.is_destroyed() && had_enemy) record_kill(enemy,unit);
         if (had_enemy && enemy.is_destroyed() && unit.has_rule(RuleId::DefensiveFrenzy))
             unit.state->frenzy = std::min(2,unit.state->frenzy+1);
         if (moving) {
@@ -603,7 +648,7 @@ private:
         auto enemy = state_.view(!is_unit_a);
         if (state_.present(!is_unit_a)) cast(unit,enemy,state_.distance_between(),is_unit_a);
         else cast_without_opponent(unit,enemy,is_unit_a);
-        if (state_.can_shoot(is_unit_a) && unit.modifiers().use(RuleId::QuickShotMark)) {
+        if (state_.can_shoot(is_unit_a) && (unit.has_rule(RuleId::QuickShot) || unit.modifiers().use(RuleId::QuickShotMark))) {
             auto result = combat_.resolve_shooting_phased(unit,enemy,state_.distance_between(),true);
             state_.stats.record_wounds(is_unit_a,result.wounds_dealt,result.models_killed);
             enemy.state->pending_morale |= result.wounds_dealt > 0;
@@ -831,6 +876,7 @@ private:
         // once, whether killed during a strike or removed voluntarily below.
         auto deaths = [](UnitView side, u8 bearers, u16 wounds) -> u32 {
             u32 hits = wounds * side.get_rule_value(RuleId::Retaliate);
+            hits += (bearers-side.alive_count()) * side.get_rule_value(RuleId::Deathstrike);
             if (side.has_rule(RuleId::SelfDestruct)) {
                 hits += bearers * side.get_rule_value(RuleId::SelfDestruct);
                 for (u8 i=0; i<side.unit->model_count; ++i)
@@ -981,7 +1027,7 @@ private:
         bool rallied = roll >= 4;
 
         if (logger_) {
-            logger_->on_round_start_rule(is_unit_a, "Battleborn", rallied ? "rallied" : "failed", roll);
+            logger_->on_round_start_rule(is_unit_a, unit.has_rule(RuleId::Battleborn) ? "Battleborn" : "Steadfast", rallied ? "rallied" : "failed", roll);
         }
 
         if (rallied) {
@@ -1058,8 +1104,10 @@ private:
             int enemy = a ? state_.pos_b : state_.pos_a;
             int gap = foe.has_rule(RuleId::RepelAmbushers) ? 13 :
                 u.has_rule(RuleId::Infiltrate) || u.has_rule(RuleId::SurpriseAttack) ||
-                u.has_rule(RuleId::InfiltratingPrecisionStrike) ? 4 : 10;
+                u.has_rule(RuleId::InfiltratingPrecisionStrike) ? 4 : 9;
             pos = !state_.present(!a) ? 0 : a ? std::min(0, enemy-gap) : std::max(0, enemy+gap);
+            if (gap == 9 && u.unit->ai_type == AIType::Shooting)
+                pos = a ? std::min<int>(-6,pos) : std::max<int>(6,pos);
             reserve = false;
             u.state->ambushed = !u.state->redeployed;
             (a ? state_.unit_a_deployed_this_round : state_.unit_b_deployed_this_round) = true;

@@ -41,6 +41,10 @@ public:
 
     void enable_roll_recording(bool enable) {
         record_rolls_ = enable;
+#ifdef BATTLE_TEST_DICE
+        // A logger ending a phase must not bypass the rest of a scripted volley.
+        if (!script_.empty()) record_rolls_ = true;
+#endif
         if (enable) {
             recorded_rolls_.clear();
             recorded_rolls_.reserve(256);

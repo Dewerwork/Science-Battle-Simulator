@@ -1,0 +1,374 @@
+item	source	category	reviewed_behavior
+B48	1.01	Battlefield	Play takes place on a one-dimensional line.
+B48	1.02	Battlefield	A starts at −12″.
+B48	1.03	Battlefield	B starts at +12″.
+B48	1.04	Battlefield	Standard deployment puts units 24″ apart.
+B48	1.05	Battlefield	The battlefield has one objective.
+B48	1.06	Battlefield	The objective sits at 0″.
+B48	1.07	Battlefield	Units within 3″ of center qualify by distance, including exactly 3″.
+B48	1.08	Battlefield	Each side fields one unit.
+B48	1.09	Battlefield	All models in a unit share one position.
+B48	1.10	Battlefield	Base size does not affect distance or movement.
+B48	1.11	Battlefield	Shared positions automatically satisfy coherency.
+B48	1.12	Battlefield	Ordinary movement has no general battlefield boundary.
+B48	1.13	Battlefield	The game generates no terrain.
+B48	1.14	Battlefield	The environment grants no cover. Special modifiers can still apply.
+B48	1.15	Battlefield	Units effectively always have line of sight.
+B48	1.16	Battlefield	Elevation has no effect.
+B48	1.17	Battlefield	Facing does not restrict fire.
+B48	1.18	Battlefield	Positions and ordinary distances use whole inches.
+B48	2.01	Deployment	Units deploy at fixed starting positions.
+B48	2.02	Deployment	The simulator places both units automatically without alternating choices.
+B48	2.03	Deployment	Units cannot choose to deploy farther back.
+B48	2.04	Deployment	Scout moves a unit 6″ toward center before play.
+B48	2.05	Deployment	Two Scouts start 12″ apart.
+B48	2.06	Deployment	Ambush automatically puts a unit in reserve.
+B48	2.08	Deployment	Ambushers enter automatically at the start of round two.
+B48	2.09	Deployment	Ambushers may deploy exactly 9″ from the enemy.
+B48	2.10	Deployment	Melee and hybrid ambushers deploy as close as allowed without crossing center.
+B48	2.11	Deployment	Shooting ambushers also stay at least 6″ from center on their own side.
+B48	2.12	Deployment	When both ambush, A deploys first. B uses A’s new position.
+B48	2.13	Deployment	Arriving units activate normally that round.
+B48	2.14	Deployment	Arriving units cannot seize or contest that round.
+B48	2.16	Deployment	Reserve units skip their activation.
+B48	3.01	Initiative	A game lasts up to four rounds.
+B48	3.06	Initiative	Each eligible unit activates once per round.
+B48	3.07	Initiative	The first unit finishes its activation before the second starts.
+B48	3.08	Initiative	Destroyed units skip activation.
+B48	3.09	Initiative	Routed units skip activation.
+B48	3.10	Initiative	Play continues when only one unit remains.
+B48	4.01	Round sequence	Reserves arrive before initiative.
+B48	4.03	Round sequence	Battleborn recovery occurs before initiative.
+B48	4.04	Round sequence	Both sides gain spell tokens before initiative.
+B48	4.05	Round sequence	Reserve casters can accumulate tokens.
+B48	4.06	Round sequence	The dedicated end-of-round function currently applies no additional effects.
+B48	4.08	Round sequence	Fatigue clears at round end.
+B48	4.09	Round sequence	Spell attempt limits reset at round end.
+B48	4.10	Round sequence	Shaken carries over until recovery.
+B48	5.01	Action selection	Destroyed or routed units idle.
+B48	5.02	Action selection	Shaken units must Rally.
+B48	5.03	Action selection	Immobile units Hold unless a higher-priority condition applies.
+B48	5.04	Action selection	Engaged units Hold and resolve melee.
+B48	5.05	Action selection	After eliminating the enemy, the AI tries to reach the objective.
+B48	5.06	Action selection	With a live enemy, the AI scores Charge, Advance, Hold and Rush and chooses the highest.
+B48	5.07	Action selection	Ties favor Charge, then Advance, then Hold, then Rush.
+B48	5.08	Action selection	Healthy units normally cannot choose Idle.
+B48	5.10	Action selection	The selected action finishes before the opponent activates.
+B48	5.11	Action selection	The AI classifies units with no ranged attacks as Melee.
+B48	5.14	Action selection	The AI checks shooting range before moving. It may Rush when an Advance would allow a shot.
+B48	5.15	Action selection	The AI can replace Hold or Advance with Rush when unable to shoot, even on an objective.
+B48	6.01	Movement	Standard Advance is 6″. Fast advances 8″.
+B48	6.02	Movement	Standard Rush is 12″. Fast rushes 16″.
+B48	6.03	Movement	Standard Charge reaches 12″. Fast charges 16″.
+B48	6.04	Movement	A moves toward increasing coordinates and B toward decreasing coordinates.
+B48	6.07	Movement	Ordinary movement cannot pass through an enemy.
+B48	6.10	Movement	Units have no ordinary retreat action.
+B48	6.11	Movement	Units cannot move laterally.
+B48	6.12	Movement	Difficult terrain does not slow movement.
+B48	6.13	Movement	Dangerous terrain causes no movement damage test.
+B48	6.14	Movement	Calculated movement has a 1″ minimum. The AI handles Immobile separately.
+B48	6.16	Movement	An eligible charge succeeds without a roll.
+B48	7.01	Shooting	Hold permits shooting.
+B48	7.02	Shooting	Advance permits shooting after moving.
+B48	7.03	Shooting	Rush prohibits ordinary shooting.
+B48	7.04	Shooting	Charge prohibits ordinary shooting.
+B48	7.05	Shooting	Shaken units Rally instead of shooting.
+B48	7.06	Shooting	Engaged units cannot shoot normally.
+B48	7.07	Shooting	A weapon can shoot at or within its effective range.
+B48	7.08	Shooting	Ordinary shooting has no minimum range.
+B48	7.09	Shooting	Range uses unit coordinates.
+B48	7.10	Shooting	The unit fires every eligible ranged weapon profile.
+B48	7.11	Shooting	All attacks target the single enemy unit.
+B48	7.12	Shooting	Units cannot split fire.
+B48	7.13	Shooting	Advancing has no general hit penalty. Indirect can impose one.
+B48	7.14	Shooting	Weapons resolve in stored order.
+B48	7.15	Shooting	Each Limited weapon index can fire once per game.
+B48	8.01	Hit rolls	Roll one D6 per attack.
+B48	8.02	Hit rolls	The attacker’s Quality sets the base target.
+B48	8.03	Hit rolls	A roll at or above the effective target hits.
+B48	8.04	Hit rolls	Positive hit modifiers lower the target.
+B48	8.05	Hit rolls	Negative hit modifiers raise the target.
+B48	8.06	Hit rolls	The best ordinary hit target is 2+.
+B48	8.07	Hit rolls	The worst ordinary hit target is 6+.
+B48	8.08	Hit rolls	Natural ones always miss ordinary attacks.
+B48	8.09	Hit rolls	Natural sixes always hit ordinary attacks.
+B48	8.10	Hit rolls	The simulator counts unmodified sixes separately for special effects.
+B48	8.11	Hit rolls	It also counts unmodified fives separately.
+B48	8.12	Hit rolls	Hit modifiers stack before the simulator limits the target to 2+ through 6+.
+B48	8.13	Hit rolls	Melee and shooting use the same phased hit calculation.
+B48	8.14	Hit rolls	The final hit calculation has no universal ±1 modifier cap.
+B48	9.01	Defense and AP	Roll one defense die per resolved hit.
+B48	9.02	Defense and AP	The defending unit’s Defense sets the base target.
+B48	9.03	Defense and AP	A roll at or above the target saves.
+B48	9.04	Defense and AP	Each failed save produces one unsaved wound before wound effects.
+B48	9.05	Defense and AP	AP raises the required defense roll.
+B48	9.06	Defense and AP	Positive defense modifiers lower the required roll.
+B48	9.07	Defense and AP	Negative defense modifiers raise the required roll.
+B48	9.08	Defense and AP	The best ordinary save is 2+.
+B48	9.09	Defense and AP	The worst ordinary save is 6+.
+B48	9.10	Defense and AP	Natural ones fail ordinary saves.
+B48	9.11	Defense and AP	Natural sixes initially save but may require rerolls.
+B48	9.12	Defense and AP	Excess AP cannot worsen an ordinary save beyond 6+.
+B48	9.13	Defense and AP	Mixed units use unit-level Defense during attack resolution.
+B48	9.14	Defense and AP	Forced rerolls of defense sixes happen once. The replacement stands.
+B48	10.01	Wounds	Models take one wound unless Tough increases durability.
+B48	10.02	Wounds	Damage persists across activations and rounds.
+B48	10.03	Wounds	A model dies when accumulated wounds reach Tough.
+B48	10.04	Wounds	A unit is destroyed when no models remain alive.
+B48	10.05	Wounds	The simulator assigns ordinary wounds in a fixed sequence.
+B48	10.06	Wounds	Non-hero models with one wound of durability take damage first. Attached heroes are excluded.
+B48	10.07	Wounds	Non-hero Tough models follow single-wound models. Attached heroes are excluded.
+B48	10.08	Wounds	Within a Tough category, models with more wounds already taken go first.
+B48	10.09	Wounds	Heroes take damage after ordinary models. Attached heroes are excluded.
+B48	10.10	Wounds	Extra ordinary wounds pass to the next living model.
+B48	10.11	Wounds	One Deadly wound deals at most the selected model’s remaining durability.
+B48	10.12	Wounds	Excess Deadly damage cannot spill over to another model.
+B48	10.13	Wounds	Eligible Regeneration rolls occur before ordinary wound allocation.
+B48	10.15	Wounds	Players cannot choose which models take casualties.
+B48	11.01	Charging	The enemy must be within calculated charge range.
+B48	11.02	Charging	A standard unit may charge at exactly 12″.
+B48	11.03	Charging	Charges have no general minimum distance.
+B48	11.04	Charging	The AI decides whether to declare a charge.
+B48	11.05	Charging	Eligible charges do not have a failure roll.
+B48	11.06	Charging	The charger moves directly to the defender’s coordinate.
+B48	11.07	Charging	The simulator records distance traveled for conditional effects.
+B48	11.08	Charging	Both units temporarily share the same position.
+B48	11.09	Charging	Charging units do not fire ordinary ranged weapons.
+B48	11.11	Charging	Charges trigger no universal defensive shooting or reaction.
+B48	11.12	Charging	Charge eligibility does not require a melee weapon.
+B48	12.01	Melee	The charger normally attacks first.
+B48	12.02	Melee	Impact resolves before the charging unit’s ordinary melee weapons.
+B48	12.03	Melee	All eligible melee profiles attack.
+B48	12.04	Melee	All eligible survivors participate regardless of base contact.
+B48	12.05	Melee	After each melee strike step remove casualties before the next strikes. Only surviving defenders retaliate.
+B48	12.08	Melee	Destroyed defenders cannot retaliate.
+B48	12.09	Melee	Shaken defenders may retaliate and receive fatigue before attacking.
+B48	12.10	Melee	Eligible unshaken Counter Attack defenders strike first with all weapons.
+B48	12.11	Melee	Counter weapons strike first, then the attacker, then remaining defensive weapons.
+B48	12.12	Melee	Ordinary melee attacks resolve sequentially.
+B48	12.13	Melee	Melee uses the shooting Quality calculation.
+B48	12.14	Melee	Melee uses the shooting Defense and AP calculation.
+B48	12.15	Melee	Retaliation does not consume the defender’s activation.
+B48	12.16	Melee	A surviving defender may activate and charge later that round.
+B48	13.01	Fatigue	Attackers become fatigued after striking in melee.
+B48	13.02	Fatigue	Defenders become fatigued after striking back.
+B48	13.03	Fatigue	Fatigue lasts for the rest of the round.
+B48	13.04	Fatigue	Round end clears fatigue automatically.
+B48	13.05	Fatigue	Fatigue does not prevent charging.
+B48	13.06	Fatigue	Fatigue does not prevent retaliation.
+B48	14.01	Melee outcome	The simulator compares wounds suffered during the exchange.
+B48	14.02	Melee outcome	Model kills give no separate combat bonus.
+B48	14.03	Melee outcome	Enemy Fear adds to effective wounds suffered when deciding the loser.
+B48	14.04	Melee outcome	Impact wounds count toward melee results.
+B48	14.05	Melee outcome	Self-destruct wounds count toward melee results.
+B48	14.06	Melee outcome	Pre-melee spell damage does not count toward the melee comparison.
+B48	14.07	Melee outcome	A tie causes no loss-based morale test.
+B48	14.08	Melee outcome	A surviving loser tests morale.
+B48	14.09	Melee outcome	The winner skips loss-based morale.
+B48	15.01	Separation	If both survive a charge, the charger withdraws 1″.
+B48	15.02	Separation	The charger withdraws toward its original side.
+B48	15.03	Separation	A surviving losing charger withdraws 1″ when both remain.
+B48	15.04	Separation	A winning charger also withdraws 1″ when both remain.
+B48	15.05	Separation	Ordinary charge combat ends with separation.
+B48	15.06	Separation	After destroying the enemy, the survivor consolidates up to 3″.
+B48	15.07	Separation	Routing the enemy also permits consolidation.
+B48	15.08	Separation	Consolidation always moves toward center.
+B48	15.09	Separation	Consolidation stops at center if less than 3″ away.
+B48	15.10	Separation	A surviving defender also consolidates after eliminating the attacker.
+B48	15.11	Separation	The survivor cannot decline consolidation or choose a different direction.
+B48	16.01	Morale	A multi-model unit reaches half strength at or below half its starting model count.
+B48	16.02	Morale	A single model reaches half strength at or below half its original Tough in remaining wounds.
+B48	16.03	Morale	Odd starting counts round down. Five models reach half strength at two survivors.
+B48	16.05	Morale	Damaging shooting triggers morale if the target ends at or below half strength and is eligible.
+B48	16.06	Morale	Further damaging shooting can trigger another test below half strength.
+B48	16.07	Morale	Already shaken units skip ordinary shooting morale.
+B48	16.08	Morale	A melee loss triggers morale regardless of strength.
+B48	16.09	Morale	Already shaken melee losers can test again.
+B48	16.10	Morale	Quality sets the morale target.
+B48	16.11	Morale	Roll one D6 for morale.
+B48	16.12	Morale	Passing preserves the existing status.
+B48	16.13	Morale	Failing shooting morale causes Shaken.
+B48	16.14	Morale	Failing melee morale above half strength causes Shaken.
+B48	16.15	Morale	Failing melee morale at or below half strength causes routing.
+B48	16.16	Morale	Ordinary shooting morale failure cannot directly rout a unit.
+B48	16.17	Morale	Morale bonuses add to the die result.
+B48	16.18	Morale	Morale checks lack explicit automatic failure on a natural one or success on a natural six.
+B48	16.19	Morale	Fearless gives a new roll after failure that passes on 4+.
+B48	17.01	Shaken and routed	A shaken unit must Rally on activation.
+B48	17.02	Shaken and routed	Rally automatically succeeds without a Quality roll.
+B48	17.03	Shaken and routed	Rally consumes the full activation.
+B48	17.04	Shaken and routed	Shaken units cannot voluntarily Advance, Rush or Charge.
+B48	17.05	Shaken and routed	Shaken units cannot shoot normally.
+B48	17.06	Shaken and routed	Mandatory Rally prevents ordinary spellcasting.
+B48	17.07	Shaken and routed	Shaken defenders may strike back.
+B48	17.09	Shaken and routed	Shaken imposes no general Defense penalty.
+B48	17.10	Shaken and routed	Shaken lasts until Rally or another recovery ability.
+B48	17.11	Shaken and routed	Shaken units cannot contest an eligible opponent’s control.
+B48	17.13	Shaken and routed	Routed units cannot activate.
+B48	17.14	Shaken and routed	Routed units cannot control or contest objectives.
+B48	17.15	Shaken and routed	Routed units have no ordinary recovery.
+B48	18.01	Spellcasting	Casters start with zero tokens.
+B48	18.02	Spellcasting	Caster(X) generates X tokens each round.
+B48	18.03	Spellcasting	A caster holds up to six tokens.
+B48	18.04	Spellcasting	Unused tokens carry into later rounds.
+B48	18.05	Spellcasting	The AI prefers the costliest eligible direct damage spell, then an enemy spell, then a self spell.
+B48	18.06	Spellcasting	The caster pays before rolling.
+B48	18.07	Spellcasting	Failed casts still spend tokens.
+B48	18.08	Spellcasting	Casting normally succeeds on 4+.
+B48	18.09	Spellcasting	An eligible enemy caster automatically spends one available token to impose −1.
+B48	18.10	Spellcasting	Interference has no explicit distance limit.
+B48	18.11	Spellcasting	The enemy AI cannot choose to save its interference token.
+B48	18.12	Spellcasting	Each spell may be attempted once per round.
+B48	18.13	Spellcasting	Casting continues while eligible affordable spells remain.
+B48	18.14	Spellcasting	Hold allows casting before shooting.
+B48	18.18	Spellcasting	Rally skips spellcasting.
+B48	18.19	Spellcasting	Direct damage spells generate defined hits and use a separate defense and damage process.
+B48	18.21	Spellcasting	Direct spell damage skips ordinary shooting morale.
+B48	19.01	Objective control	The battlefield has one permanent central objective.
+B48	19.02	Objective control	Control range includes exactly 3″.
+B48	19.03	Objective control	Distance to the objective equals the absolute unit coordinate.
+B48	19.04	Objective control	One surviving model suffices to claim control if otherwise eligible.
+B48	19.05	Objective control	Relative model counts do not affect control.
+B48	19.06	Objective control	Relative points costs do not affect control.
+B48	19.07	Objective control	Relative remaining health does not affect control.
+B48	19.12	Objective control	Destroyed units cannot control or contest.
+B48	19.13	Objective control	Routed units cannot control or contest.
+B48	19.14	Objective control	Reserve units cannot control or contest.
+B48	19.15	Objective control	Ambushers cannot control or contest in their arrival round.
+B48	19.17	Objective control	The simulator records control at the end of each round.
+B48	19.18	Objective control	Rounds of control accumulate for match tiebreakers.
+B48	20.01	After elimination	Eliminating the enemy does not immediately win the game.
+B48	20.02	After elimination	The survivor continues to activate in remaining rounds.
+B48	20.04	After elimination	An unrestricted survivor outside objective range chooses Rush.
+B48	21.01	Game victory	A normal game ends after four rounds.
+B48	21.10	Game victory	Wounds dealt do not decide an individual game.
+B48	21.11	Game victory	Models killed do not decide an individual game.
+B48	21.12	Game victory	Earlier control does not decide an individual game.
+B48	21.13	Game victory	Remaining points and models do not decide an individual game.
+B48	22.01	Match victory	A match includes up to three games.
+B48	22.02	Match victory	Two wins end the match early.
+B48	22.03	Match victory	Game one uses the original side assignments.
+B48	22.04	Match victory	Game two swaps sides.
+B48	22.05	Match victory	Game three restores the original sides.
+B48	22.06	Match victory	Health, statuses and weapon usage reset before each game.
+B48	22.07	Match victory	The side with more game wins takes the match.
+B48	22.08	Match victory	Total wounds dealt break a tie in game wins.
+B48	22.09	Match victory	Total models killed break a remaining tie.
+B48	22.10	Match victory	Total rounds holding the objective break the next tie.
+B48	22.11	Match victory	If all measures tie, the match is a draw.
+B48	22.12	Match victory	Draws count toward the game limit but award neither side a win.
+B48	22.13	Match victory	In a three-game match, each unit plays its original side twice. B always opens round four.
+B48	22.14	Match victory	Raw damage and kill totals can favor units facing more available enemy wounds and models.
+B48	23.01	Dice	The simulator uses six-sided dice.
+B48	23.02	Dice	The pseudorandom generator accepts a seed.
+B48	23.03	Dice	Optimized rolls can extract eight dice from a single 64-bit value.
+B48	23.04	Dice	Recording uses a separate path to capture individual rolls.
+B48	23.05	Dice	Recording can change the random sequence even with the same starting seed.
+B48	23.06	Dice	Byte conversion gives faces 3 and 6 about 16.4063% each and other faces about 16.7969% each. Accepted for this project.
+B48	23.07	Dice	Forced rerolls consume additional random dice.
+B48	24.01	Excluded mechanics	Each side lacks additional friendly units.
+B48	24.02	Excluded mechanics	A unit faces only one opposing unit.
+B48	24.03	Excluded mechanics	The game has no additional objectives.
+B48	24.04	Excluded mechanics	The simulator omits two-dimensional positioning.
+B48	24.05	Excluded mechanics	Models have no independent positions.
+B48	24.06	Excluded mechanics	The simulator does not measure coherency.
+B48	24.07	Excluded mechanics	Physical base contact is unnecessary.
+B48	24.08	Excluded mechanics	Friendly units cannot obstruct movement.
+B48	24.09	Excluded mechanics	Intervening units cannot block shooting.
+B48	24.10	Excluded mechanics	The environment cannot block line of sight.
+B48	24.11	Excluded mechanics	The battlefield provides no environmental cover.
+B48	24.12	Excluded mechanics	The battlefield has no difficult terrain.
+B48	24.13	Excluded mechanics	The battlefield has no dangerous terrain.
+B48	24.14	Excluded mechanics	The battlefield has no elevation.
+B48	24.15	Excluded mechanics	Players cannot place objectives.
+B48	24.16	Excluded mechanics	Players cannot choose deployment zones.
+B48	24.17	Excluded mechanics	Units cannot split attacks among enemies.
+B48	24.18	Excluded mechanics	Units cannot maneuver around opponents.
+B48	24.19	Excluded mechanics	The AI has no general withdrawal from enemy threat range.
+B48	24.20	Excluded mechanics	Players cannot allocate casualties.
+B48	24.21	Excluded mechanics	Players cannot choose firing order.
+B48	24.22	Excluded mechanics	Players cannot choose the order of friendly unit activations.
+B48	24.23	Excluded mechanics	The game omits general multi-unit transport and disembarkation.
+B48	24.24	Excluded mechanics	Melee cannot involve additional units.
+B48	24.25	Excluded mechanics	Players cannot position friendly support units.
+B49	SR-001	Precise	The weapon gains +1 to hit in shooting and melee.
+B49	SR-003	Good Shot	The attacker gains +1 to hit when shooting.
+B49	SR-004	Bad Shot	The attacker suffers −1 to hit when shooting.
+B49	SR-005	Stealth	Shots against the unit suffer −1 to hit beyond 9″.
+B49	SR-006	Ranged Shrouding	Incoming shooting suffers −1 to hit at any range.
+B49	SR-007	Melee Evasion	Incoming melee attacks suffer −1 to hit.
+B49	SR-008	Melee Shrouding	Incoming melee attacks suffer −1 to hit.
+B51	SR-009	Purge	Apply AP(+2) once against Shaken or Fatigued targets, including those with both conditions. Tough alone gives no hit bonus.
+B49	SR-010	Versatile Attack	Each weapon attack sequence rolls a D6. A 1–3 adds 1 AP and a 4–6 adds 1 to hit.
+B49	SR-016	Furious	Each natural six in charging melee adds one hit.
+B49	SR-017	Relentless	Shooting beyond 9″ adds one hit per natural six, even after moving.
+B49	SR-018	Point Blank Surge	Shooting at 9″ or less adds one hit per natural six.
+B49	SR-019	Surge	The weapon gains one extra hit per natural six in shooting or melee.
+B49	SR-020	Predator Fighter	Every natural six in melee adds one hit, including retaliation.
+B49	SR-021	Furious + Surge	Both effects use the original natural sixes.
+B49	SR-024	Blast + Surge	Bonus hits enter the total before Blast multiplies it.
+B49	SR-025	Blast + Rending	Blast multiplies separated Rending hits too.
+B49	SR-026	Furious + Rending	The bonus hit enters the ordinary hit pool. Only the original six gets Rending.
+B49	SR-032	Piercing Assault	On a melee charge the weapon gets at least AP(1).
+B49	SR-034	Bane	The defender rerolls defense sixes and cannot use Regeneration against this weapon.
+B49	SR-035	Bane in Melee	The attacking unit applies both Bane effects in melee only.
+B49	SR-036	Shielded	Ordinary shooting and melee saves improve by 1. Spell and Impact saves use separate calculations.
+B49	SR-037	Shield Wall	Melee saves improve by 1.
+B49	SR-043	Deadly	Each failed save that survives prevention deals up to X damage to one model. Excess damage disappears.
+B49	SR-044	Deadly + Regeneration	Regeneration rolls once per unsaved hit before Deadly expands damage.
+B49	SR-046	Resistance	Remaining wounds get a separate 6+ prevention roll even when Regeneration is bypassed.
+B49	SR-047	Tough	Each model retains wounds until it reaches its Tough value and dies.
+B49	SR-048	Hero	Ordinary allocation puts heroes last. Weapon counts still use unit-wide survivors.
+B49	SR-052	Limited	A weapon profile can be used once per game. The first eligible attack spends it.
+B49	SR-053	Impact	Each charging survivor generates X attacks before ordinary melee. These hit on 2+ with AP(1).
+B49	SR-055	Counter + Impact	The simulator subtracts the full defending model count from X before multiplying by surviving chargers, with a minimum of zero.
+B49	SR-058	Fear	Fear(X) adds X to the opponent’s wounds suffered for melee comparison only.
+B49	SR-059	Fearless	After failing morale the unit gets a fresh 4+ roll regardless of Quality.
+B49	SR-060	Morale Boost	Add 1 to the initial morale die.
+B49	SR-063	Battleborn	At round start a shaken unit recovers on 4+ before initiative.
+B49	SR-064	Fast	Advance 8″, Rush 16″ and Charge 16″.
+B49	SR-067	Rapid Charge	Adds 4″ to charge range only.
+B49	SR-068	Flying	Sets terrain and engagement flags. Normal movement still stops at the opponent.
+B49	SR-069	Strider	Sets a flag to ignore difficult terrain. The current battlefield has no terrain.
+B49	SR-070	Immobile	The AI selects Hold after checking for mandatory Rally.
+B49	SR-071	Scout	Moves the starting position 6″ toward center.
+B49	SR-073	Ambush	Deploys at least 9″ from the enemy without crossing center. Shooting units also stay at least 6″ from center.
+B49	SR-074	Ambush	The arriving unit activates but cannot claim or contest in the arrival round.
+B49	SR-075	Scout + Ambush	Ambush takes precedence and suppresses Scout movement for that unit.
+B49	SR-077	Casting	A cast costs tokens even on failure and normally succeeds on 4+.
+B47	SR-078	Linked	Keep Linked out of scope.
+B50	FR-010	Imprecise	Gets -1 to hit rolls when attacking.
+B50	FR-014	Piercing Target(X)	"Once per game, during this model's activation, before attacking, pick X enemy units within 18"" and in line of sight of it, and place one token on them. Friendly units get AP(+1) on their weapons when attacking them."
+B49	FR-015	Precise	Gets +1 to hit rolls when attacking.
+B50	FR-024	Spell Conduit	"Casters within 12"" that are from other friendly units may cast spells as if they were in this model's position, and get +1 to casting rolls when doing so. Friendly casters may only use this rule if this unit isn't Shaken."
+B50	FR-030	Unpredictable Fighter	When in melee, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.
+B50	FR-048	Mend	"Once per activation, before attacking, pick one friendly model within 3"" with Tough, and remove D3 wounds from it."
+B50	FR-071	Increased Shooting Range	"This model gets +6"" range on its weapons when shooting."
+B50	FR-072	Piercing Charge	This model gets AP(+1) on its weapons when charging.
+B50	FR-076	Precision Target(X)	"Once per game, during this model's activation, before attacking, pick X enemy units within 18"" and in line of sight of it, and place one token on them. Friendly units get +1 to hit rolls when attacking them."
+B51	FR-077	Purge	When attacking units that are Shaken or Fatigued, this weapon gets AP(+2).
+B50	FR-099	Melee Slayer	When charging, this model's weapons get AP(+2) if most models in the target have Tough(3) or higher.
+B50	FR-108	Unpredictable	When attacking, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.
+B49	FR-145	Good Shot	This model gets +1 to hit rolls when shooting.
+B49	FR-146	Melee Shrouding	"If most models in this unit have this rule, when they are targeted by an enemy unit for charging, that unit gets -2"" range to a min. of 6"", as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
+B50	FR-148	Precision Spotter	"Once per activation, before attacking, pick one enemy unit within 30"" and in line of sight of this model and roll one die, on a 4+ place a token on it. Friendly units may remove tokens from their target before rolling to hit to get +X to hit rolls when attacking, where X is the number of removed tokens."
+B49	FR-171	Melee Evasion	Enemies get -1 to hit rolls in melee when attacking units where most models have this rule.
+B50	FR-174	Quick Shot	This model may shoot after using Rush actions.
+B49	FR-211	Shielded	Units where most models have this rule get +1 to Defense rolls against hits that are not from spells.
+B50	FR-233	Martial Prowess	Once per game, if all models in this unit have this rule, it may be activated even if it had already activated this round (stops being Fatigued when activated again). Only up to one third of the units in the army with this rule at the beginning of the game (rounding up) may use it in a single round.
+B50	FR-234	Piercing Frenzy	Place one token on this unit when it fully destroys an enemy unit, up to a max. of two tokens. For each token all models with this rule in this unit get AP(+1) on their weapons when attacking until the end of the game.
+B50	FR-246	Precision Frenzy	Place one token on this unit when it fully destroys an enemy unit, up to a max. of two tokens. For each token all models with this rule in this unit get +1 to hit rolls until the end of the game.
+B50	FR-266	Slayer	When using Hold actions and shooting, or when charging, this model's weapons get AP(+2) if most models in the target have Tough(3) or higher.
+B50	FR-281	Precision Fighter	This model gets +1 to hit rolls in melee.
+B50	FR-283	Vengeance	When this unit is fully destroyed, place as many Vengeance tokens on the unit that destroyed it as models with this rule in this unit at the beginning of the game. Friendly units get +X to hit rolls when attacking that unit, where X is the number of tokens on it.
+B50	FR-295	Deathstrike(X)	If this model is killed in melee, the attacking unit takes X hits.
+B50	FR-299	Unpredictable Shooter	When shooting, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.
+B50	FR-322	Piercing Spotter	"Once per activation, before attacking, pick one enemy unit within 30"" and in line of sight of this model and roll one die, on a 4+ place a token on it. When attacking, friendly units may remove tokens from their target before rolling to block to get +AP(X) on their weapons, where X is the number of removed tokens."
+B50	FR-333	Coordinate	"At the end of this unit's activation, another friendly unit within 12"" that hasn't activated yet may be activated immediately. May not be used if this unit was activated via Coordinate."
+B50	FR-351	Piercing Tag(X)	"Once per game, during this model's activation, before attacking, place X tokens on one enemy unit within 24"" and in line of sight, or one token on X enemy units within 24"" and in line of sight. When attacking, friendly units may remove one token from their target before rolling to block to get AP(+1) on their weapons."
+B50	FR-352	Quick Throw	This model may always target enemies that are not in line of sight when shooting with Indirect weapons (instead of only when using Hold actions).
+B50	FR-372	Precision Tag(X)	"Once per game, during this model's activation, before attacking, place X tokens on one enemy unit within 24"" and in line of sight, or one token on X enemy units within 24"" and in line of sight. When attacking, friendly units may remove one token from their target before rolling to hit to get +1 to hit rolls."
+B50	FR-396	Versatile Warrior	When this unit is activated, pick one effect: until the end of the activation, when shooting/charging the closest valid target, all models with this rule in it either get AP(+1) on their weapons or get +1 to hit rolls.
+B49	FR-406	Bad Shot	This model gets -1 to hit rolls when shooting.
+B50	FR-408	Precision Charge	This model gets +1 to hit rolls when charging.
+B50	FR-449	Protection Feat	Once per game, when this unit takes wounds and most of its models have this rule, you may use this rule and roll one die per wound, and on a 5+ it is ignored.

@@ -41,7 +41,7 @@ void good_shot_effect(CombatContextCore& ctx, CombatContextExtended* ext, u8 val
 // BadShot: -1 to hit when shooting
 void bad_shot_effect(CombatContextCore& ctx, CombatContextExtended* ext, u8 value);
 
-// Purge: +1 to hit vs Tough(3+)
+// Purge: AP(+2) vs Shaken or Fatigued
 void purge_effect(CombatContextCore& ctx, CombatContextExtended* ext, u8 value);
 bool purge_condition(const CombatContextCore& ctx);
 

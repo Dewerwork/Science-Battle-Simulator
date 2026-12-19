@@ -24,7 +24,7 @@ namespace battle {
 // Solves the RuleMask overflow problem where u64 can only hold 64 rules.
 // Uses a tiered approach:
 //   - PrimaryRuleMask (u64): Hot path rules 0-63, fits in single cache line
-//   - ExtendedRuleMask (bitset<256>): Cold path rules 64+, lazily allocated
+//   - ExtendedRuleMask (bitset<320>): Cold path rules 64+, lazily allocated
 //
 // Performance characteristics:
 //   - Primary rule lookup: O(1), single bitwise AND, no indirection
@@ -32,7 +32,7 @@ namespace battle {
 //   - Memory: 8 bytes base, +32 bytes if extended rules used
 
 // Extended rule mask capacity (supports rules 64-319)
-constexpr size_t EXTENDED_RULE_CAPACITY = 256;
+constexpr size_t EXTENDED_RULE_CAPACITY = 320;
 
 // Maximum total rules supported
 constexpr size_t MAX_RULES = PRIMARY_RULE_LIMIT + EXTENDED_RULE_CAPACITY;

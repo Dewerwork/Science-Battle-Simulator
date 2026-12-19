@@ -42,6 +42,12 @@ struct UnitSimState {
 
     bool cast_window = false, group_caster = false, push_pending = false;
     i8 speed_spell = 0, shooting_ap = 0;
+    struct FactionResources {
+        bool protection_used = false, precision_used = false, piercing_used = false;
+        bool precision_target = false, piercing_target = false;
+        u8 precision_tags = 0, piercing_tags = 0, precision_spots = 0, piercing_spots = 0;
+        u8 kills = 0, vengeance = 0;
+    } resources;
     bool declined = false, dashed = false, ambushed = false;
     u8 advance_spell = 0, rush_spell = 0, range_spell = 0;
     bool defense_penalty = false, morale_penalty = false;
@@ -70,6 +76,7 @@ struct UnitSimState {
         first_activation = true;
         growth = accumulator = ignored = frenzy = 0;
         shot_used = cast_window = push_pending = defense_penalty = morale_penalty = false;
+        resources = {};
         shooting_ap = 0;
         speed_spell = advance_spell = rush_spell = range_spell = 0;
         group_caster = unit.has_rule(RuleId::CasterGroup);

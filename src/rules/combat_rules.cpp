@@ -5191,8 +5191,8 @@ const RuleColdData Purge_ColdData{
     "Purge",
     nullptr,
     0,
-    "Purge: +1 to hit vs Tough(3+)",
-    "Weapons with this rule get +1 to hit against targets with Tough(3+)."
+    "Purge: AP(+2) vs Shaken or Fatigued",
+    "Gain AP(+2) once against a Shaken or Fatigued target."
 };
 
 const RuleColdData Thrust_ColdData{
@@ -5577,6 +5577,9 @@ void register_combat_rules(RuleRegistry& registry) {
     registry.register_cold_data(RuleId::Fear, Fear_ColdData);
     registry.register_cold_data(RuleId::Unstoppable, Unstoppable_ColdData);
     registry.register_cold_data(RuleId::PiercingAssault, PiercingAssault_ColdData);
+    registry.register_cold_data(RuleId::Furious, {"Furious",nullptr,0,"Furious","Extra hits on charge."});
+    registry.register_cold_data(RuleId::Relentless, {"Relentless",nullptr,0,"Relentless","Extra shooting hits beyond 9 inches."});
+    registry.register_cold_data(RuleId::CounterAttack, {"Counter-Attack",nullptr,0,"Counter-Attack","Strike before chargers."});
     registry.register_cold_data(RuleId::Surge, Surge_ColdData);
     registry.register_cold_data(RuleId::PointBlankSurge, PointBlankSurge_ColdData);
     registry.register_cold_data(RuleId::Rupture, Rupture_ColdData);

@@ -1,0 +1,285 @@
+book	name	disposition	existing_parser_key
+Alien Hives	Agile	current-name-other-book	Agile
+Alien Hives	Breath Attack	legacy-key-only	BreathAttack
+Alien Hives	Increased Shooting Range	current-name-other-book	IncreasedShootingRange
+Alien Hives	Predator Fighter	legacy-key-only	PredatorFighter
+Alien Hives	Resistance	legacy-key-only	Resistance
+Alien Hives	Rupture	legacy-key-only	Rupture
+Alien Hives	Shielded	current-name-other-book	Shielded
+Alien Hives	Shred	legacy-key-only	Shred
+Alien Hives	Strafing	legacy-key-only	Strafing
+Alien Hives	Hive Bond Boost Aura	unconfirmed-excluded	-
+Alien Hives	Shielded Aura	current-name-other-book	Shielded
+Battle Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Battle Brothers	Shielded	current-name-other-book	Shielded
+Battle Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Battle Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Battle Brothers	Courage Aura	legacy-key-only	CourageAura
+Blood Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Blood Brothers	Shielded	current-name-other-book	Shielded
+Blood Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Blood Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Blood Brothers	Courage Aura	legacy-key-only	CourageAura
+Blood Brothers	Piercing Assault Aura	legacy-key-only	PiercingAssault
+Dark Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Dark Brothers	Shielded	current-name-other-book	Shielded
+Dark Brothers	Strafing	legacy-key-only	Strafing
+Dark Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Dark Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Dark Brothers	Courage Aura	legacy-key-only	CourageAura
+Dark Brothers	Blessed Ammo (2)	unconfirmed-excluded	-
+Knight Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Knight Brothers	Shielded	current-name-other-book	Shielded
+Knight Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Knight Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Knight Brothers	Courage Aura	legacy-key-only	CourageAura
+Knight Brothers	Unpredictable Fighter Aura	current-name-other-book	UnpredictableFighterAura
+Watch Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Watch Brothers	Shielded	current-name-other-book	Shielded
+Watch Brothers	Strafing	legacy-key-only	Strafing
+Watch Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Watch Brothers	Courage Aura	legacy-key-only	CourageAura
+Watch Brothers	Shred when Shooting Aura	current-name-other-book	Shred
+Wolf Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Wolf Brothers	Shielded	current-name-other-book	Shielded
+Wolf Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Wolf Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Wolf Brothers	Counter-Attack Aura	legacy-key-only	CounterAttack
+Wolf Brothers	Courage Aura	legacy-key-only	CourageAura
+Blessed Sisters	Casting Debuff	legacy-key-only	CastingDebuff
+Blessed Sisters	Courage Buff	legacy-key-only	CourageBuff
+Blessed Sisters	Devout Boost	legacy-key-only	DevoutBoost
+Blessed Sisters	Piercing Assault	legacy-key-only	PiercingAssault
+Blessed Sisters	Point-Blank Surge	legacy-key-only	PointBlankSurge
+Blessed Sisters	Shielded	current-name-other-book	Shielded
+Blessed Sisters	Courage Aura	legacy-key-only	CourageAura
+Blessed Sisters	Devout Boost Aura	legacy-key-only	DevoutBoostAura
+Blessed Sisters	Point-Blank Piercing Aura	legacy-key-only	PointBlankPiercingAura
+Custodian Brothers	Guardian Boost	legacy-key-only	GuardianBoost
+Custodian Brothers	Shielded	current-name-other-book	Shielded
+Custodian Brothers	Tear	legacy-key-only	Tear
+Custodian Brothers	Teleport	current-name-other-book	Teleport
+Custodian Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Custodian Brothers	Guardian Boost Aura	legacy-key-only	GuardianBoost
+Custodian Brothers	Teleport Aura	current-name-other-book	-
+DAO Union	Decimate	current-name-other-book	Decimate
+DAO Union	Shielded	current-name-other-book	Shielded
+DAO Union	Strafing	legacy-key-only	Strafing
+DAO Union	Counter-Attack Aura	legacy-key-only	CounterAttack
+DAO Union	Targeting Visor Boost Aura	legacy-key-only	TargetingVisorBoostAura
+Dark Elf Raiders	Melee Evasion	current-name-other-book	MeleeEvasion
+Dark Elf Raiders	Ruinous Frenzy	legacy-key-only	RuinousFrenzy
+Dark Elf Raiders	Strafing	legacy-key-only	Strafing
+Dark Elf Raiders	Courage Aura	legacy-key-only	CourageAura
+Dark Elf Raiders	Harassing Boost Aura	legacy-key-only	HarassingBoostAura
+Dark Elf Raiders	Piercing Hunter Aura	legacy-key-only	PiercingHunterAura
+Dwarf Guilds	Devastating Frenzy	legacy-key-only	DevastatingFrenzy
+Dwarf Guilds	Quake	legacy-key-only	Quake
+Dwarf Guilds	Quake when Shooting	legacy-key-only	QuakeWhenShooting
+Dwarf Guilds	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Dwarf Guilds	Surge	legacy-key-only	Surge
+Dwarf Guilds	Sturdy Boost Aura	legacy-key-only	SturdyBoostAura
+Elven Jesters	Evasive	current-name-other-book	Evasive
+Elven Jesters	Fragment	current-name-other-book	Fragment
+Elven Jesters	Point-Blank Surge	legacy-key-only	PointBlankSurge
+Elven Jesters	Rapid Blink Boost Aura	legacy-key-only	RapidBlinkBoostAura
+Elven Jesters	Shred when Shooting Aura	current-name-other-book	Shred
+Eternal Dynasty	Puncture	current-name-other-book	Puncture
+Eternal Dynasty	Shielded	current-name-other-book	Shielded
+Eternal Dynasty	Shred	legacy-key-only	Shred
+Eternal Dynasty	Surge	legacy-key-only	Surge
+Eternal Dynasty	Versatile Attack	legacy-key-only	VersatileAttack
+Eternal Dynasty	Clan Warrior Boost Aura	legacy-key-only	ClanWarriorBoostAura
+Eternal Dynasty	Counter-Attack Aura	legacy-key-only	CounterAttack
+Eternal Dynasty	Melee Evasion Aura	current-name-other-book	MeleeEvasion
+Eternal Dynasty	Piercing Hunter Aura	legacy-key-only	PiercingHunterAura
+Goblin Reclaimers	Piercing Shooting Mark	current-name-other-book	PiercingShootingMark
+Goblin Reclaimers	Shred	legacy-key-only	Shred
+Goblin Reclaimers	Skewer	legacy-key-only	Skewer
+Goblin Reclaimers	Courage Aura	legacy-key-only	CourageAura
+Goblin Reclaimers	Mischievous Boost Aura	legacy-key-only	MischievousBoostAura
+Havoc Brothers	Resistance	legacy-key-only	Resistance
+Havoc Brothers	Slam	legacy-key-only	Slam
+Havoc Brothers	Steadfast Buff	legacy-key-only	SteadfastBuff
+Havoc Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Havoc Brothers	Havocbound Boost Aura	legacy-key-only	HavocboundBoostAura
+Havoc Brothers	Resistance Aura	legacy-key-only	Resistance
+Change Disciples	Changebound Boost Aura	legacy-key-only	ChangeboundBoostAura
+Change Disciples	Shred	legacy-key-only	Shred
+Change Disciples	Slam	legacy-key-only	Slam
+Change Disciples	Steadfast Buff	legacy-key-only	SteadfastBuff
+Change Disciples	Versatile Attack	legacy-key-only	VersatileAttack
+Change Disciples	Resistance Aura	legacy-key-only	Resistance
+Lust Disciples	Slam	legacy-key-only	Slam
+Lust Disciples	Steadfast Buff	legacy-key-only	SteadfastBuff
+Lust Disciples	Versatile Attack	legacy-key-only	VersatileAttack
+Lust Disciples	Lustbound Boost Aura	legacy-key-only	LustboundBoostAura
+Lust Disciples	Resistance Aura	legacy-key-only	Resistance
+Plague Disciples	Slam	legacy-key-only	Slam
+Plague Disciples	Steadfast Buff	legacy-key-only	SteadfastBuff
+Plague Disciples	Versatile Attack	legacy-key-only	VersatileAttack
+Plague Disciples	Plaguebound Boost Aura	legacy-key-only	PlageboundBoostAura
+Plague Disciples	Resistance Aura	legacy-key-only	Resistance
+War Disciples	Piercing Assault	legacy-key-only	PiercingAssault
+War Disciples	Slam	legacy-key-only	Slam
+War Disciples	Steadfast Buff	legacy-key-only	SteadfastBuff
+War Disciples	Versatile Attack	legacy-key-only	VersatileAttack
+War Disciples	Resistance Aura	legacy-key-only	Resistance
+War Disciples	Warbound Boost Aura	legacy-key-only	WarboundBoostAura
+High Elf Fleets	Crack	legacy-key-only	Crack
+High Elf Fleets	Re-Position Artillery	legacy-key-only	RePositionArtillery
+High Elf Fleets	Shielded	current-name-other-book	Shielded
+High Elf Fleets	Highborn Boost Aura	legacy-key-only	HighbornBoostAura
+High Elf Fleets	Increased Shooting Range Aura	current-name-other-book	-
+High Elf Fleets	Resistance Aura	legacy-key-only	Resistance
+Human Defense Force	Mobile Artillery	legacy-key-only	MobileArtillery
+Human Defense Force	Shielded	current-name-other-book	Shielded
+Human Defense Force	Hold the Line Boost Aura	legacy-key-only	HoldTheLineBoostAura
+Human Inquisition	Brutal Fighter	legacy-key-only	BrutalFighter
+Human Inquisition	Casting Debuff	legacy-key-only	CastingDebuff
+Human Inquisition	Quick Readjustment	legacy-key-only	QuickReadjustment
+Human Inquisition	Resistance	legacy-key-only	Resistance
+Human Inquisition	Shred	legacy-key-only	Shred
+Human Inquisition	Surge	legacy-key-only	Surge
+Human Inquisition	Courage Aura	legacy-key-only	CourageAura
+Human Inquisition	Resistance Aura	legacy-key-only	Resistance
+Infected Colonies	Bash	legacy-key-only	Bash
+Infected Colonies	Infected Boost Aura	legacy-key-only	InfectedBoostAura
+Jackals	Crossing Strike	current-name-other-book	CrossingStrike
+Jackals	Destructive	current-name-other-book	Destructive
+Jackals	Fortified	current-name-other-book	Fortified
+Jackals	Melee Evasion	current-name-other-book	MeleeEvasion
+Jackals	Scratch	legacy-key-only	Scratch
+Jackals	Surge	legacy-key-only	Surge
+Jackals	Surprise Piercing Shot	legacy-key-only	SurprisePiercingShot
+Jackals	Scrapper Boost Aura	legacy-key-only	ScrapperBoostAura
+Machine Cults	Grounded Stealth	legacy-key-only	GroundedStealth
+Machine Cults	Piercing Shooting Debuff	legacy-key-only	PiercingShootingDebuff
+Machine Cults	Shred	legacy-key-only	Shred
+Machine Cults	Strafing	legacy-key-only	Strafing
+Machine Cults	Surge	legacy-key-only	Surge
+Machine Cults	Versatile Attack	legacy-key-only	VersatileAttack
+Machine Cults	Wreck	legacy-key-only	Wreck
+Machine Cults	Machine-Fog Boost Aura	legacy-key-only	MachineFogBoostAura
+Orc Marauders	Crossing Barrage	unconfirmed-excluded	-
+Orc Marauders	Ferocious Boost	legacy-key-only	FerociousBoost
+Orc Marauders	Impale	legacy-key-only	Impale
+Orc Marauders	Piercing Assault	legacy-key-only	PiercingAssault
+Orc Marauders	Ravage	legacy-key-only	Ravage
+Orc Marauders	Rending in Melee Mark	legacy-key-only	RendingInMeleeMark
+Orc Marauders	Shielded	current-name-other-book	Shielded
+Orc Marauders	Shred	legacy-key-only	Shred
+Orc Marauders	Strafing	legacy-key-only	Strafing
+Orc Marauders	Surge	legacy-key-only	Surge
+Orc Marauders	Ferocious Boost Aura	legacy-key-only	FerociousBoostAura
+Prime Brothers	Battleborn	current-name-other-book	Battleborn
+Prime Brothers	Reinforced	legacy-key-only	Guardian
+Prime Brothers	Demolish	current-name-other-book	Demolish
+Prime Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Prime Brothers	Shielded	current-name-other-book	Shielded
+Prime Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Prime Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Prime Brothers	Courage Aura	legacy-key-only	CourageAura
+Blood Prime Brothers	Reinforced	legacy-key-only	Guardian
+Blood Prime Brothers	Demolish	current-name-other-book	Demolish
+Blood Prime Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Blood Prime Brothers	Shielded	current-name-other-book	Shielded
+Blood Prime Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Blood Prime Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Blood Prime Brothers	Courage Aura	legacy-key-only	CourageAura
+Blood Prime Brothers	Piercing Assault Aura	legacy-key-only	PiercingAssault
+Dark Prime Brothers	Reinforced	legacy-key-only	Guardian
+Dark Prime Brothers	Demolish	current-name-other-book	Demolish
+Dark Prime Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Dark Prime Brothers	Shielded	current-name-other-book	Shielded
+Dark Prime Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Dark Prime Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Dark Prime Brothers	Courage Aura	legacy-key-only	CourageAura
+Dark Prime Brothers	Blessed Ammo (2)	unconfirmed-excluded	-
+Knight Prime Brothers	Reinforced	legacy-key-only	Guardian
+Knight Prime Brothers	Demolish	current-name-other-book	Demolish
+Knight Prime Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Knight Prime Brothers	Shielded	current-name-other-book	Shielded
+Knight Prime Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Knight Prime Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Knight Prime Brothers	Courage Aura	legacy-key-only	CourageAura
+Knight Prime Brothers	Unpredictable Fighter Aura	current-name-other-book	UnpredictableFighterAura
+Watch Prime Brothers	Reinforced	legacy-key-only	Guardian
+Watch Prime Brothers	Demolish	current-name-other-book	Demolish
+Watch Prime Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Watch Prime Brothers	Shielded	current-name-other-book	Shielded
+Watch Prime Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Watch Prime Brothers	Courage Aura	legacy-key-only	CourageAura
+Watch Prime Brothers	Shred when Shooting Aura	current-name-other-book	Shred
+Wolf Prime Brothers	Reinforced	legacy-key-only	Guardian
+Wolf Prime Brothers	Demolish	current-name-other-book	Demolish
+Wolf Prime Brothers	Re-Position Artillery	legacy-key-only	RePositionArtillery
+Wolf Prime Brothers	Shielded	current-name-other-book	Shielded
+Wolf Prime Brothers	Unstoppable Shooting Mark	legacy-key-only	UnstoppableShootingMark
+Wolf Prime Brothers	Versatile Attack	legacy-key-only	VersatileAttack
+Wolf Prime Brothers	Counter-Attack Aura	legacy-key-only	CounterAttack
+Wolf Prime Brothers	Courage Aura	legacy-key-only	CourageAura
+Ratmen Clans	Crush	legacy-key-only	Crush
+Ratmen Clans	Quick Readjustment	legacy-key-only	QuickReadjustment
+Ratmen Clans	Shielded	current-name-other-book	Shielded
+Ratmen Clans	Shred	legacy-key-only	Shred
+Ratmen Clans	Surge	legacy-key-only	Surge
+Ratmen Clans	Piercing Assault Aura	legacy-key-only	PiercingAssault
+Ratmen Clans	Scurry Boost Aura	legacy-key-only	ScurryBoostAura
+Ratmen Clans	Weapon Booster (1)	unconfirmed-excluded	-
+Ratmen Clans	Enhance Serum (3)	unconfirmed-excluded	-
+Rebel Guerrillas	Counter-Attack	legacy-key-only	CounterAttack
+Rebel Guerrillas	Courage Buff	legacy-key-only	CourageBuff
+Rebel Guerrillas	Fortified	current-name-other-book	Fortified
+Rebel Guerrillas	Surprise Piercing Shot	legacy-key-only	SurprisePiercingShot
+Rebel Guerrillas	Thrash	legacy-key-only	Thrash
+Rebel Guerrillas	Guerrilla Boost Aura	legacy-key-only	GuerrillaBoostAura
+Robot Legions	Destructive	current-name-other-book	Destructive
+Robot Legions	Mobile Artillery	legacy-key-only	MobileArtillery
+Robot Legions	Self-Repair Boost Buff	legacy-key-only	SelfRepairBoostBuff
+Robot Legions	Shielded	current-name-other-book	Shielded
+Robot Legions	Shred	legacy-key-only	Shred
+Robot Legions	Surge	legacy-key-only	Surge
+Robot Legions	Surprise Piercing Shot	legacy-key-only	SurprisePiercingShot
+Robot Legions	Piercing Assault Aura	legacy-key-only	PiercingAssault
+Saurian Starhosts	Ambush Beacon	current-name-other-book	AmbushBeacon
+Saurian Starhosts	Breath Attack	legacy-key-only	BreathAttack
+Saurian Starhosts	Disintegrate	current-name-other-book	Disintegrate
+Saurian Starhosts	Primal Boost Buff	legacy-key-only	PrimalBoostBuff
+Saurian Starhosts	Ravage	legacy-key-only	Ravage
+Saurian Starhosts	Shielded	current-name-other-book	Shielded
+Saurian Starhosts	Counter-Attack Aura	legacy-key-only	CounterAttack
+Soul-Snatcher Cults	Grounded Reinforcement Aura	legacy-key-only	GroundedReinforcementAura
+Titan Lords	Changebound	current-name-other-book	Changebound
+Titan Lords	Lustbound	current-name-other-book	Lustbound
+Titan Lords	Plaguebound	current-name-other-book	Plaguebound
+Titan Lords	Warbound	current-name-other-book	Warbound
+Daemons of Change	Casting Debuff	legacy-key-only	CastingDebuff
+Daemons of Change	Changebound Boost	legacy-key-only	ChangeboundBoost
+Daemons of Change	Changebound Boost Aura	legacy-key-only	ChangeboundBoostAura
+Daemons of Change	Resistance	legacy-key-only	Resistance
+Daemons of Change	Shred	legacy-key-only	Shred
+Daemons of Change	Slash	legacy-key-only	Slash
+Daemons of Change	Storm of Change	legacy-key-only	StormOfChange
+Daemons of Change	Resistance Aura	legacy-key-only	Resistance
+Daemons of Lust	Counter-Attack	legacy-key-only	CounterAttack
+Daemons of Lust	Lustbound Boost	legacy-key-only	LustboundBoost
+Daemons of Lust	Piercing Assault	legacy-key-only	PiercingAssault
+Daemons of Lust	Resistance	legacy-key-only	Resistance
+Daemons of Lust	Shatter	current-name-other-book	Shatter
+Daemons of Lust	Storm of Lust	legacy-key-only	StormOfLust
+Daemons of Lust	Surge	legacy-key-only	Surge
+Daemons of Lust	Counter-Attack Aura	legacy-key-only	CounterAttack
+Daemons of Lust	Lustbound Boost Aura	legacy-key-only	LustboundBoostAura
+Daemons of Lust	Piercing Assault Aura	legacy-key-only	PiercingAssault
+Daemons of Plague	Butcher	legacy-key-only	Butcher
+Daemons of Plague	Plaguebound Boost	legacy-key-only	PlaegueboundBoost
+Daemons of Plague	Storm of Plague	legacy-key-only	StormOfPlague
+Daemons of Plague	Plaguebound Boost Aura	legacy-key-only	PlageboundBoostAura
+Daemons of War	Break	legacy-key-only	Break
+Daemons of War	Crush	legacy-key-only	Crush
+Daemons of War	Destructive Frenzy	legacy-key-only	DestructiveFrenzy
+Daemons of War	Resistance	legacy-key-only	Resistance
+Daemons of War	Storm of War	legacy-key-only	StormOfWar
+Daemons of War	Warbound Boost	legacy-key-only	WarboundBoost
+Daemons of War	Warbound Boost Aura	legacy-key-only	WarboundBoostAura
