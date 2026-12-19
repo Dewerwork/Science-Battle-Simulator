@@ -307,7 +307,8 @@ TOOLS: List[Tool] = [
              Field("out", "Output JSON", SAVE, "-o", filetypes=JSON),
          ]),
     Tool("extract_base", DATA, "Extract base units", "scripts/extract_base_units.py", SCRIPT,
-         "Write the base (no upgrade) loadout of every unit to one text file.",
+         "Write the default (no upgrade) loadout of every unit to one file. Save as .json "
+         "to keep faction names in batch_sim and analyze_results output.",
          fields=[
              Field("src", "Input is", MODE, modes={"A folder": [], "A file or pattern": []},
                    default="A folder"),
@@ -315,7 +316,8 @@ TOOLS: List[Tool] = [
                    when={"src": ["A folder"]}, default="army_data"),
              Field("input", "File or glob pattern", FILE, "--input", filetypes=JSON,
                    when={"src": ["A file or pattern"]}),
-             Field("out", "Output file", SAVE, "-o", True, filetypes=TXT),
+             Field("out", "Output file", SAVE, "-o", True, "default_loadouts.json",
+                   filetypes=[JSON[0], TXT[0], ("All files", "*.*")]),
          ]),
     Tool("validate_merged", DATA, "Validate reduced loadouts",
          "scripts/validate_merged_loadouts.py", SCRIPT,
