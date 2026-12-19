@@ -293,6 +293,25 @@ std::vector<UnitData> OprPipeline::load_units_from_json(const std::filesystem::p
                 UpgradeGroup group;
                 group.header = ug.get<std::string>("header", "");
 
+                // Structured Army Forge fields (absent in PDF-parser output)
+                if (ug.contains("variant") && ug["variant"].is_string()) {
+                    group.variant = ug["variant"].as_string();
+                }
+                if (ug.contains("targets") && ug["targets"].is_array()) {
+                    for (const auto& t : ug["targets"].as_array()) {
+                        if (t.is_string()) group.targets.push_back(t.as_string());
+                    }
+                }
+                auto read_count_spec = [&](const char* key, std::string& type, int& value) {
+                    if (ug.contains(key) && ug[key].is_object()) {
+                        const auto& spec = ug[key];
+                        type = spec.template get<std::string>("type", "");
+                        value = static_cast<int>(spec.template get<int64_t>("value", 0));
+                    }
+                };
+                read_count_spec("affects", group.affects_type, group.affects_value);
+                read_count_spec("select", group.select_type, group.select_value);
+
                 if (ug.contains("options") && ug["options"].is_array()) {
                     for (const auto& opt : ug["options"].as_array()) {
                         UpgradeOption option;
@@ -682,6 +701,10 @@ std::vector<Variant> OprPipeline::generate_group_variants(
     const UpgradeGroup& group,
     const std::map<std::string, std::string>& name_to_key)
 {
+    if (group.is_structured()) {
+        return generate_structured_variants(unit, group, name_to_key);
+    }
+
     std::vector<Variant> out;
     std::string h = group.header;
     std::transform(h.begin(), h.end(), h.begin(),
@@ -1001,6 +1024,242 @@ std::vector<Variant> OprPipeline::generate_group_variants(
 }
 
 // ==============================================================================
+// Structured (Army Forge) Variant Generation
+// ==============================================================================
+
+namespace {
+
+// "2x Claws" -> {2, "Claws"}; "Claws" -> {0, "Claws"} (0 = no explicit count)
+std::pair<int, std::string> split_target_count(const std::string& target) {
+    static const std::regex re(R"(^\s*(\d+)\s*[x×]\s*(.+)$)", std::regex::icase);
+    std::smatch m;
+    if (std::regex_match(target, m, re)) {
+        return {std::stoi(m[1].str()), m[2].str()};
+    }
+    return {0, target};
+}
+
+// Candidate spellings for a target: as written, then singular forms
+// ("Battle Rifles" -> "battle rifle", "Combat Shields" -> "combat shield").
+std::vector<std::string> target_name_candidates(const std::string& name) {
+    std::string n = OprPipeline::normalize_name(name);
+    std::vector<std::string> out{n};
+    auto ends_with = [&](const std::string& suf) {
+        return n.size() > suf.size() && n.compare(n.size() - suf.size(), suf.size(), suf) == 0;
+    };
+    if (ends_with("es")) out.push_back(n.substr(0, n.size() - 2));
+    if (ends_with("s")) out.push_back(n.substr(0, n.size() - 1));
+    return out;
+}
+
+struct ResolvedTarget {
+    std::string key;   // weapon key, empty when the target isn't a weapon (e.g. a rule or item)
+    int occurrences;   // how many the base loadout carries
+    int explicit_count;
+};
+
+ResolvedTarget resolve_target(const UnitData& unit, const std::string& target,
+                              const std::map<std::string, std::string>& name_to_key) {
+    auto [count, name] = split_target_count(target);
+    ResolvedTarget r{"", 0, count};
+    for (const auto& cand : target_name_candidates(name)) {
+        auto it = name_to_key.find(cand);
+        if (it == name_to_key.end()) continue;
+        r.key = it->second;
+        for (const auto& w : unit.weapons) {
+            if (OprPipeline::normalize_name(w.name) == cand) r.occurrences += w.count;
+        }
+        break;
+    }
+    return r;
+}
+
+void add_option_gains(const UpgradeOption& opt, int multiplier,
+                      std::map<std::string, int>& weapon_delta,
+                      std::vector<std::string>& rules) {
+    for (const auto& w : opt.weapons) {
+        weapon_delta[w.to_key()] += w.count * multiplier;
+    }
+    rules.insert(rules.end(), opt.rules_granted.begin(), opt.rules_granted.end());
+}
+
+Variant finish_variant(int pts, std::vector<std::string> rules,
+                       const std::map<std::string, int>& delta) {
+    Variant v;
+    v.pts_delta = pts;
+    v.add_rules = std::move(rules);
+    for (const auto& [k, d] : delta) {
+        if (d != 0) v.weapon_delta[k] = d;
+    }
+    return v;
+}
+
+// All multisets of size 0..slots drawn from n options (combinations with
+// replacement), as vectors of option indices.
+void for_each_multiset(size_t n, int slots,
+                       const std::function<void(const std::vector<size_t>&)>& fn) {
+    std::vector<size_t> current;
+    std::function<void(size_t)> rec = [&](size_t start) {
+        fn(current);
+        if (static_cast<int>(current.size()) == slots) return;
+        for (size_t i = start; i < n; ++i) {
+            current.push_back(i);
+            rec(i);
+            current.pop_back();
+        }
+    };
+    rec(0);
+}
+
+// All subsets of size 0..max_pick (max_pick < 0 = unlimited).
+void for_each_subset(size_t n, int max_pick,
+                     const std::function<void(const std::vector<size_t>&)>& fn) {
+    std::vector<size_t> current;
+    std::function<void(size_t)> rec = [&](size_t start) {
+        fn(current);
+        if (max_pick >= 0 && static_cast<int>(current.size()) == max_pick) return;
+        for (size_t i = start; i < n; ++i) {
+            current.push_back(i);
+            rec(i + 1);
+            current.pop_back();
+        }
+    };
+    rec(0);
+}
+
+} // anonymous namespace
+
+std::map<std::string, std::string> OprPipeline::build_weapon_name_index(const UnitData& unit) {
+    std::map<std::string, std::string> index;
+    for (const auto& w : unit.weapons) {
+        index.emplace(normalize_name(w.name), w.to_key());
+    }
+    for (const auto& g : unit.options) {
+        for (const auto& o : g.options) {
+            for (const auto& w : o.weapons) {
+                index.emplace(normalize_name(w.name), w.to_key());
+            }
+        }
+    }
+    return index;
+}
+
+std::vector<Variant> OprPipeline::generate_structured_variants(
+    const UnitData& unit, const UpgradeGroup& group,
+    const std::map<std::string, std::string>& name_to_key)
+{
+    std::vector<Variant> out;
+    const auto& opts = group.options;
+
+    if (group.variant == "replace") {
+        std::vector<ResolvedTarget> targets;
+        for (const auto& t : group.targets) {
+            targets.push_back(resolve_target(unit, t, name_to_key));
+        }
+        // Models carrying the (first) target: bounds how many times a
+        // per-model replacement can happen.
+        int carriers = 1;
+        if (!targets.empty()) {
+            const auto& t0 = targets.front();
+            carriers = std::max(1, t0.explicit_count > 0 ? 1 : t0.occurrences);
+        }
+
+        const std::string& a = group.affects_type;
+        if (a == "any" || a == "up to") {
+            // Each slot is one model swapping one set of targets for one option.
+            int slots = carriers;
+            if (a == "up to") {
+                slots = std::max(1, group.affects_value);
+                if (!targets.empty() && targets.front().occurrences > 0) {
+                    slots = std::min(slots, targets.front().occurrences);
+                }
+            }
+            for_each_multiset(opts.size(), std::max(1, slots), [&](const std::vector<size_t>& picks) {
+                int pts = 0;
+                std::map<std::string, int> delta;
+                std::vector<std::string> rules;
+                for (size_t idx : picks) {
+                    pts += opts[idx].pts;
+                    for (const auto& t : targets) {
+                        if (!t.key.empty()) delta[t.key] -= std::max(1, t.explicit_count);
+                    }
+                    add_option_gains(opts[idx], 1, delta, rules);
+                }
+                out.push_back(finish_variant(pts, std::move(rules), delta));
+            });
+            return out;
+        }
+
+        // Bundle: the whole set of targets is swapped for exactly one option.
+        int gain_multiplier = 1;
+        if (a == "all" && !targets.empty() && targets.front().explicit_count == 0) {
+            // "Replace all X": every carrier gets the option, cost is already the unit total.
+            gain_multiplier = std::max(1, std::min(carriers, unit.size));
+        } else if (a == "exactly" && group.affects_value > 1) {
+            gain_multiplier = group.affects_value;
+        }
+
+        out.push_back(finish_variant(0, {}, {}));
+        for (const auto& opt : opts) {
+            std::map<std::string, int> delta;
+            std::vector<std::string> rules;
+            for (const auto& t : targets) {
+                if (t.key.empty()) continue;
+                int remove;
+                if (t.explicit_count > 0) remove = t.explicit_count;
+                else if (a == "exactly") remove = std::max(1, group.affects_value);
+                else if (a == "all") remove = std::max(1, t.occurrences);
+                // Plain "Replace X": the whole item on a single model, else
+                // one item (typically the sergeant's or a single heavy weapon).
+                else remove = (unit.size <= 1) ? std::max(1, t.occurrences) : 1;
+                delta[t.key] -= remove;
+            }
+            add_option_gains(opt, gain_multiplier, delta, rules);
+            out.push_back(finish_variant(opt.pts, std::move(rules), delta));
+        }
+        return out;
+    }
+
+    // "upgrade" and "attachment": add rules and/or weapons, nothing removed.
+    const std::string& a = group.affects_type;
+    if (a == "any" || (a == "up to" && group.affects_value > 1)) {
+        // Several models may each take one option.
+        int slots = (a == "any") ? std::max(1, unit.size) : group.affects_value;
+        for_each_multiset(opts.size(), slots, [&](const std::vector<size_t>& picks) {
+            int pts = 0;
+            std::map<std::string, int> delta;
+            std::vector<std::string> rules;
+            for (size_t idx : picks) {
+                pts += opts[idx].pts;
+                add_option_gains(opts[idx], 1, delta, rules);
+            }
+            out.push_back(finish_variant(pts, std::move(rules), delta));
+        });
+        return out;
+    }
+
+    int weapon_multiplier = 1;
+    if (a == "all") weapon_multiplier = std::max(1, unit.size);
+    else if (a == "exactly") weapon_multiplier = std::max(1, group.affects_value);
+
+    int max_pick = -1;  // any subset
+    if (group.select_type == "exactly" || group.select_type == "up to") {
+        max_pick = std::max(1, group.select_value);
+    }
+    for_each_subset(opts.size(), max_pick, [&](const std::vector<size_t>& picks) {
+        int pts = 0;
+        std::map<std::string, int> delta;
+        std::vector<std::string> rules;
+        for (size_t idx : picks) {
+            pts += opts[idx].pts;
+            add_option_gains(opts[idx], weapon_multiplier, delta, rules);
+        }
+        out.push_back(finish_variant(pts, std::move(rules), delta));
+    });
+    return out;
+}
+
+// ==============================================================================
 // Stage-1 Signature Building
 // ==============================================================================
 
@@ -1195,6 +1454,16 @@ UnitPipelineResult OprPipeline::process_unit(const UnitData& unit) {
     result.unit_name = unit.name;
 
     auto [base_weapons, name_to_key] = build_base_weapon_multiset(unit);
+    // Let structured replacements also find weapons granted by other groups
+    // (e.g. "Replace Sgt. Pistol" after a sergeant upgrade).
+    // Only for Army Forge data, so PDF-parser output expands exactly as before.
+    const bool structured = std::any_of(unit.options.begin(), unit.options.end(),
+                                        [](const UpgradeGroup& g) { return g.is_structured(); });
+    if (structured) {
+        for (const auto& [n, k] : build_weapon_name_index(unit)) {
+            name_to_key.emplace(n, k);
+        }
+    }
     int base_pts = unit.base_points;
     std::vector<std::string> base_rules = unit.special_rules;
 

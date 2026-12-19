@@ -2,6 +2,9 @@
 """
 PDF Unit Loadout Parser for OPR Grimdark Future
 
+DEPRECATED: use scripts/import_army_forge.py, which reads the same data as
+structured JSON from Army Forge and writes the same *_units.json format.
+
 Parses faction PDF files and extracts unit data including:
 - Unit stats (name, size, quality, defense, tough, points)
 - Special rules

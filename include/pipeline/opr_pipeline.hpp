@@ -196,6 +196,18 @@ struct UpgradeOption {
 struct UpgradeGroup {
     std::string header;
     std::vector<UpgradeOption> options;
+
+    // Structured semantics from Army Forge (scripts/import_army_forge.py).
+    // When `variant` is empty the group came from the PDF parser and its
+    // meaning is inferred from `header` text instead.
+    std::string variant;               // "replace" | "upgrade" | "attachment"
+    std::vector<std::string> targets;  // equipment replaced (replace groups)
+    std::string affects_type;          // "all" | "any" | "exactly" | "up to" | ""
+    int affects_value = 0;
+    std::string select_type;           // "any" | "exactly" | "up to" | ""
+    int select_value = 0;
+
+    bool is_structured() const { return !variant.empty(); }
 };
 
 struct UnitData {
@@ -349,6 +361,25 @@ private:
     // Variant generation
     std::vector<Variant> generate_group_variants(const UnitData& unit, const UpgradeGroup& group,
                                                   const std::map<std::string, std::string>& name_to_key);
+
+public:
+    // Variant generation for groups that carry Army Forge structure
+    // (variant/targets/affects/select). Costs are taken as the total for the
+    // unit, as Army Forge prices them. Public for unit tests.
+    static std::vector<Variant> generate_structured_variants(
+        const UnitData& unit, const UpgradeGroup& group,
+        const std::map<std::string, std::string>& name_to_key);
+
+    // name -> weapon key for every weapon the unit has or can gain from an
+    // option, so replacements can target upgrade-granted weapons too.
+    static std::map<std::string, std::string> build_weapon_name_index(const UnitData& unit);
+
+    // Load units from one pipeline JSON file. Public for unit tests.
+    std::vector<UnitData> load_units(const std::filesystem::path& json_path) {
+        return load_units_from_json(json_path);
+    }
+
+private:
 
     // Mixed-radix indexing
     static size_t total_combinations(const std::vector<size_t>& radices);

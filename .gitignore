@@ -29,3 +29,7 @@ __pycache__/
 
 # Batch test output
 batch_test_results/
+
+# Army Forge importer output
+army_data/
+pipeline_output/

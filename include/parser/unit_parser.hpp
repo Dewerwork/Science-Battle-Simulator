@@ -1003,6 +1003,19 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             if (!std::isspace(c)) token += static_cast<char>(std::tolower(c));
         if (token == "ignorescoveraura" || token == "ignorescoverwhenshootingaura")
             continue; // Cover is excluded. Ignoring cover must not impose Indirect.
+        // Army Forge equipment such as Combat Shields grants "Defense(X)":
+        // the model counts as having Defense X+. Apply it to the stat line.
+        if (token.starts_with("defense(") && token.ends_with(")")) {
+            const std::string digits = token.substr(8, token.size() - 9);
+            if (!digits.empty() && digits.size() <= 1 && std::isdigit(static_cast<unsigned char>(digits[0]))) {
+                const u8 def = static_cast<u8>(digits[0] - '0');
+                if (def >= 2 && def <= 6) {
+                    unit.defense = def;
+                    for (u8 i = 0; i < unit.model_count; ++i) unit.models[i].defense = def;
+                    continue;
+                }
+            }
+        }
         auto rule = parse_rule(rule_sv);
         if (rule && (token.ends_with("inmeleeaura") || token.ends_with("whenshootingaura"))) {
             const bool melee = token.ends_with("inmeleeaura");
