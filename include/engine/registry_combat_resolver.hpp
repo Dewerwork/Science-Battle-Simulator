@@ -1132,6 +1132,17 @@ public:
         return best;
     }
 
+    // The profile a Sergeant uses: the most common weapon of that kind in the unit.
+    static int sergeant_weapon(UnitView unit, bool melee) {
+        if (!unit.has_rule(RuleId::Sergeant)) return -1;
+        int best = -1;
+        for (u8 i = 0; i < unit.weapon_count(); ++i) {
+            const Weapon& w = unit.get_weapon(i);
+            if (w.is_melee() == melee && (best < 0 || w.count > unit.get_weapon(best).count)) best = i;
+        }
+        return best;
+    }
+
     static bool stationary_target(UnitView target) {
         return !target.state->activated || !target.state->moved;
     }
@@ -1270,6 +1281,9 @@ private:
             if (defender.has_rule(RuleId::Changebound) &&
                 ((offensive && stationary) || defender.has_rule_with_modifiers(RuleId::EnhancedChangebound))) --ctx.hit_modifier;
             if (!shooting && defender.has_rule(RuleId::Dodge) && !defender.is_fatigued()) --ctx.hit_modifier;
+            // Versatile Defense: the defender picks -1 to hit while stationary
+            // (or +1 Defense against weapons that would ignore it, below).
+            if (defender.has_rule(RuleId::VersatileDefenseAura) && stationary) hit_delta("Versatile Defense",-1);
         }
         // v3.6.1 Indirect has no penalty for moving; without line of sight it changes nothing here.
 
@@ -1410,7 +1424,8 @@ private:
         const bool trick = (attacker.has_rule(RuleId::Mischievous) && attacker.has_rule_with_modifiers(RuleId::EnhancedMischievous)) ||
             (attacker.has_rule(RuleId::Scrapper) && attacker.has_rule_with_modifiers(RuleId::EnhancedScrapper));
         const bool reap = weapon.has_rule(RuleId::Reap) && (defender.is_shaken() || defender.is_fatigued());
-        const u8 reroll_min = (fragment || reap) ? 4 : trick ? 5 : 0;
+        const bool obliterate = weapon.has_rule(RuleId::Obliterate) && tough_majority(defender);
+        const u8 reroll_min = (fragment || reap || obliterate) ? 4 : trick ? 5 : 0;
         if (attacker.has_rule(RuleId::Mischievous) || attacker.has_rule(RuleId::Scrapper)) ctx.forces_defense_reroll = true;
         const bool disintegrate = weapon.has_rule(RuleId::Disintegrate);
         if (shooting && distance > 9 && (attacker.has_rule(RuleId::PiercingMarksman) ||
@@ -1420,6 +1435,7 @@ private:
         if (shooting && !moved && tough_majority(defender) && attacker.has_rule(RuleId::RangedSlayerAura))
             ctx.effective_ap += 2;
         if (shooting && attacker.has_rule(RuleId::PiercingShootingMark)) ++ctx.effective_ap;
+        if (sergeant_attack_) ++ctx.effective_ap;  // Sergeant: AP(+1) on that model's attacks
         if (disintegrate && tough_majority(defender)) ctx.effective_ap += 2;
         if (weapon.has_rule(RuleId::Hazardous))  // Hazardous weapons count as AP(4).
             ctx.effective_ap = static_cast<u8>(ctx.effective_ap - weapon.ap + std::max<u8>(weapon.ap, 4));
@@ -1436,7 +1452,9 @@ private:
         if (shooting) ctx.effective_ap = std::max(0,ctx.effective_ap+attacker.state->shooting_ap);
         // Unstoppable ignores negative modifiers that are not from the attacker's own rules,
         // including the defender's AP reductions (Fortified, Guardian, Fortified Growth).
+        // Piercing Debuff: in a 1v1 the debuffed enemy only ever attacks the bearer.
         const int reduction = weapon.has_rule(RuleId::Unstoppable) ? 0 : defender.has_rule(RuleId::Fortified) +
+            defender.has_rule(RuleId::PiercingDebuff) +
             (defender.has_rule(RuleId::Guardian) ? 1 + defender.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +
             (defender.has_rule(RuleId::FortifiedGrowth) ? defender.state->growth/2 : 0);
         ctx.effective_ap = std::max(0, int(ctx.effective_ap)-reduction);
@@ -1446,6 +1464,8 @@ private:
             if (logger_) logger_->on_defense_modifier("Sturdy",applies,applies ? "defense_roll" : "moved");
         }
         if (attacker.has_rule(RuleId::DefenseDebuff)) --ctx.defense_modifier;
+        if (defender.has_rule(RuleId::VersatileDefenseAura) && stationary &&
+            (weapon.has_rule(RuleId::Lock_On) || weapon.has_rule(RuleId::Unstoppable))) ++ctx.defense_modifier;
         ctx.defense_modifier += defender.state->frenzy;
         if (logger_ && defender.state->frenzy)
             logger_->on_defense_modifier("Defensive Frenzy",defender.state->frenzy,"defense_roll");
@@ -1504,7 +1524,7 @@ private:
                         rerolls.push_back(all_rolls.at(cursor++));
                 }
                 sixes_count = static_cast<u32>(rerolls.size());
-                logger_->on_rule_triggered(fragment ? "Fragment" : reap ? "Reap" :
+                logger_->on_rule_triggered(fragment ? "Fragment" : reap ? "Reap" : obliterate ? "Obliterate" :
                     attacker.has_rule(RuleId::Scrapper) ? "Scrapper" : "Mischievous",
                     "successful_saves_rerolled",sixes_count);
             } else if (ctx.forces_defense_reroll && all_rolls.size() > ctx.normal_hits) {
@@ -1577,7 +1597,8 @@ private:
             u8 deadly_value = weapon.get_rule_value(RuleId::Deadly);
             if (deadly_value == 0) deadly_value = 1;  // No Deadly = 1 damage per wound
             const bool bypass = ctx.bypasses_regeneration || bane || disintegrate || puncture ||
-                weapon.has_rule(RuleId::Rending) || weapon.has_rule(RuleId::Unstoppable);
+                weapon.has_rule(RuleId::Rending) || weapon.has_rule(RuleId::Unstoppable) ||
+                weapon.has_rule(RuleId::IgnoresRegeneration) || weapon.has_rule(RuleId::Obliterate);
             const bool rupture = weapon.has_rule(RuleId::Rupture);
             if (pending) {
                 *pending = {total_wounds, deadly_value, bypass, rupture, target};
@@ -2293,8 +2314,9 @@ public:
 
         // Roll against a single defender snapshot. Commit casualties only
         // after every profile has resolved, in a stable damage order.
-        std::array<DamagePacket, MAX_WEAPONS_PER_MODEL * 2> packets{};
+        std::array<DamagePacket, MAX_WEAPONS_PER_MODEL * 2 + 1> packets{};
         size_t packet_count = 0;
+        const int sergeant_idx = sergeant_weapon(attacker, false);
         // Process each weapon using phased resolution
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
@@ -2313,6 +2335,15 @@ public:
             u8 models_with_weapon = std::min(w.count, models_shooting);
             if (models_with_weapon == 0) continue;
 
+            // Sergeant: one model's attacks with this profile get AP(+1).
+            const bool sergeant = i == sergeant_idx;
+            if (sergeant && models_with_weapon > 1) {
+                resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::SHOOTING,
+                    static_cast<u8>(distance), false, static_cast<u8>(models_with_weapon - 1),
+                    moved, &packets[packet_count++]);
+                models_with_weapon = 1;
+            }
+            sergeant_attack_ = sergeant;
             // Use phased weapon attack resolution
             resolve_weapon_attack_phased(
                 attacker, defender, w, i,
@@ -2320,6 +2351,7 @@ public:
                 false,  // not charging
                 models_with_weapon,
                 moved, &packets[packet_count++]);
+            sergeant_attack_ = false;
         }
         std::sort(packets.begin(), packets.begin()+packet_count, [](const auto& a, const auto& b) {
             return std::tie(a.deadly,a.bypass_regen,a.bypass_protected) >
@@ -2450,6 +2482,17 @@ public:
             u8 models_with_weapon = std::min(w.count, models_fighting);
             if (models_with_weapon == 0) continue;
 
+            // Sergeant: one model's attacks with this profile get AP(+1).
+            const bool sergeant = i == sergeant_weapon(attacker, true);
+            if (sergeant && models_with_weapon > 1) {
+                auto rest = resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::MELEE,
+                    charge_distance, is_charging, static_cast<u8>(models_with_weapon - 1));
+                result.wounds_dealt = static_cast<u16>(result.wounds_dealt + rest.wounds_dealt);
+                result.models_killed = static_cast<u8>(result.models_killed + rest.models_killed);
+                result.self_destruct_hits += rest.self_destruct_hits;
+                models_with_weapon = 1;
+            }
+            sergeant_attack_ = sergeant;
             // Use phased weapon attack resolution
             // For charging attacks, use charge_distance for rules like Reinforced/Guardian
             auto weapon_result = resolve_weapon_attack_phased(
@@ -2458,6 +2501,7 @@ public:
                 is_charging,
                 models_with_weapon
             );
+            sergeant_attack_ = false;
 
             result.wounds_dealt = static_cast<u16>(result.wounds_dealt + weapon_result.wounds_dealt);
             result.models_killed = static_cast<u8>(result.models_killed + weapon_result.models_killed);
@@ -2774,6 +2818,7 @@ private:
     const RuleRegistry& registry_;
     DiceRoller& dice_;
     MatchLogger* logger_;
+    bool sergeant_attack_ = false;  // Resolving the Sergeant model's share of a profile
 };
 
 // ==============================================================================

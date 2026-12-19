@@ -396,6 +396,17 @@ private:
                 }
             }
         }
+        // Once-per-activation debuffs on the enemy apply to its next Morale Test / move.
+        if (!unit.is_shaken() && state_.present(!is_unit_a) && state_.distance_between() <= 18) {
+            if (unit.has_rule(RuleId::MoraleDebuff)) enemy.state->morale_penalty = true;
+            if (unit.has_rule(RuleId::SpeedDebuff) && enemy.state->speed_spell > -2) enemy.state->speed_spell -= 2;
+        }
+        // Speed Feat: once per game, +2" Advance and +4" Rush/Charge, used on the first move.
+        if (unit.has_rule(RuleId::SpeedFeatAura) && !unit.state->resources.speed_feat_used &&
+            !unit.is_shaken() && !state_.in_melee) {
+            unit.state->speed_spell += 2;
+            unit.state->resources.speed_feat_used = true;
+        }
         unit.state->first_activation = false;
         unit.state->choose_ap = enemy.defense() <= unit.quality();
         // Get AI decision using rule-aware AI

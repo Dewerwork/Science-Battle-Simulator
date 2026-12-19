@@ -107,6 +107,11 @@ void effect_rapid_rush(MovementContext& ctx) {
     if (ctx.move_type == MovementContext::MoveType::RUSH) ctx.rush_bonus += 6;
 }
 
+void effect_rapid_advance(MovementContext& ctx) {
+    // Rapid Advance: +4" when using Advance actions
+    if (ctx.move_type == MovementContext::MoveType::ADVANCE) ctx.distance_modifier += 4;
+}
+
 void effect_lustbound(MovementContext& ctx) {
     if (ctx.move_type == MovementContext::MoveType::ADVANCE) {
         ctx.distance_modifier += LUSTBOUND_ADVANCE_BONUS;
@@ -210,6 +215,10 @@ void init_movement_rules() {
     };
     g_movement_rules[static_cast<u16>(RuleId::RapidRush)] = {
         RuleId::RapidRush, MovementSubPhase::CALCULATE_DISTANCE, effect_rapid_rush,
+        {0.6f,0.3f,true,false}
+    };
+    g_movement_rules[static_cast<u16>(RuleId::RapidAdvance)] = {
+        RuleId::RapidAdvance, MovementSubPhase::CALCULATE_DISTANCE, effect_rapid_advance,
         {0.6f,0.3f,true,false}
     };
     g_movement_rules_initialized = true;

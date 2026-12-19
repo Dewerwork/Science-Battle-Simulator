@@ -113,6 +113,132 @@ struct P2Scenarios {
         sh("Casting Buff: no to-hit bonus", "Casting Buff", "", T, base);
         (void)six_rr;
 
+        // ---- Dec 2026 follow-up: v3.6.1 names that reuse existing logic ----
+        // Each name must parse and grant the existing rule where the resolver reads it:
+        // u = unit, m = melee weapons, r = ranged weapons, w = every weapon.
+        struct Alias { const char* name; RuleId id; char scope; };
+        const Alias aliases[] = {
+            {"Enhanced Darkborn Aura",RuleId::EnhancedDarkborn,'u'}, {"Enhanced Plaguebound Aura",RuleId::EnhancedPlaguebound,'u'},
+            {"Enhanced Wolfborn Aura",RuleId::EnhancedWolfborn,'u'}, {"Enhanced Lustbound Aura",RuleId::EnhancedLustbound,'u'},
+            {"Enhanced Warbound Aura",RuleId::EnhancedWarbound,'u'}, {"Enhanced Bloodborn Aura",RuleId::EnhancedBloodborn,'u'},
+            {"Enhanced Knightborn Aura",RuleId::EnhancedKnightborn,'u'}, {"Enhanced Watchborn Aura",RuleId::EnhancedWatchborn,'u'},
+            {"Enhanced Changebound Aura",RuleId::EnhancedChangebound,'u'}, {"Enhanced Sturdy Aura",RuleId::EnhancedSturdy,'u'},
+            {"Enhanced Ferocious Aura",RuleId::EnhancedFerocious,'u'}, {"Enhanced Infected Aura",RuleId::EnhancedWarbound,'u'},
+            {"Enhanced Scurry Aura",RuleId::EnhancedScurry,'u'}, {"Enhanced Devout Aura",RuleId::EnhancedDevout,'u'},
+            {"Enhanced Guerrilla Aura",RuleId::EnhancedHarassing,'u'}, {"Enhanced Scrapper Aura",RuleId::EnhancedScrapper,'u'},
+            {"Enhanced Clan Warrior Aura",RuleId::EnhancedBloodborn,'u'}, {"Enhanced Machine-Fog Aura",RuleId::EnhancedChangebound,'u'},
+            {"Enhanced Shadowborn Aura",RuleId::EnhancedShadowborn,'u'}, {"Enhanced Rapid Blink Aura",RuleId::EnhancedRapidBlink,'u'},
+            {"Enhanced Guardian Aura",RuleId::EnhancedGuardian,'u'}, {"Enhanced Harassing Aura",RuleId::EnhancedHarassing,'u'},
+            {"Enhanced Targeting Visor Aura",RuleId::EnhancedTargetingVisor,'u'}, {"Enhanced Havocbound Aura",RuleId::EnhancedHavocbound,'u'},
+            {"Enhanced Mischievous Aura",RuleId::EnhancedMischievous,'u'}, {"Enhanced Hold the Line Aura",RuleId::EnhancedHoldTheLine,'u'},
+            {"Enhanced Hive Bond Aura",RuleId::EnhancedHiveBond,'u'}, {"Enhanced Highborn Aura",RuleId::EnhancedHighborn,'u'},
+            {"Enhanced Primal Buff",RuleId::EnhancedBloodborn,'u'}, {"Enhanced Self-Repair Buff",RuleId::EnhancedPlaguebound,'u'},
+            {"Enhanced Shadowborn Buff",RuleId::EnhancedShadowborn,'u'},
+            {"Teleport Aura",RuleId::Teleport,'u'}, {"Infiltrate Aura",RuleId::Infiltrate,'u'}, {"Dash Aura",RuleId::Dash,'u'},
+            {"Bounding Aura",RuleId::Bounding,'u'}, {"Predator Aura",RuleId::Predator,'u'},
+            {"Predator Shooter Aura",RuleId::PredatorShooter,'u'}, {"Piercing Charge Aura",RuleId::PiercingCharge,'u'},
+            {"Piercing Marksman Aura",RuleId::PiercingMarksman,'u'}, {"Protected Aura",RuleId::Protected,'u'},
+            {"Protection Feat Aura",RuleId::ProtectionFeat,'u'}, {"Screened Aura",RuleId::Changebound,'u'},
+            {"Spell Resistance Aura",RuleId::SpellResistance,'u'}, {"Increased Shooting Range Aura",RuleId::IncreasedShootingRange,'u'},
+            {"Rending in Melee",RuleId::Rending,'m'}, {"Counter in Melee",RuleId::Counter,'m'},
+            {"Unstoppable in Melee",RuleId::Unstoppable,'m'}, {"Unstoppable when Shooting",RuleId::Unstoppable,'r'},
+            {"Shred in Melee",RuleId::Shred,'m'}, {"Shred when Shooting",RuleId::Shred,'r'},
+            {"Rapid Rush Buff",RuleId::RapidRush,'u'}, {"Thrust in Melee Buff",RuleId::Thrust,'m'},
+            {"Counter in Melee Buff",RuleId::Counter,'m'}, {"Furious Buff",RuleId::Furious,'u'},
+            {"Bane in Melee Buff",RuleId::Bane,'m'}, {"Regeneration Buff",RuleId::Regeneration,'u'},
+            {"No Retreat Buff",RuleId::NoRetreat,'u'}, {"Increased Shooting Range Buff",RuleId::IncreasedShootingRange,'u'},
+            {"Unstoppable Mark",RuleId::Unstoppable,'w'}, {"Rending Mark",RuleId::Rending,'w'},
+            {"Shred Mark",RuleId::Shred,'w'}, {"Bane Mark",RuleId::Bane,'w'},
+            {"Unpredictable Shooter Mark",RuleId::UnpredictableShooter,'u'}, {"Precision Fighting Mark",RuleId::PrecisionFighter,'u'},
+            {"Unpredictable Fighter Mark",RuleId::UnpredictableFighter,'u'}, {"Increased Shooting Range Mark",RuleId::IncreasedShootingRange,'u'},
+            {"Unique Hero",RuleId::Hero,'u'}, {"Bravery Aura",RuleId::MoraleBoost,'u'}, {"Bravery Buff",RuleId::MoraleBoost,'u'},
+            {"Banner",RuleId::MoraleBoost,'u'}, {"Piercing Debuff",RuleId::PiercingDebuff,'u'}, {"Speed Buff",RuleId::Fast,'u'},
+            {"Speed Feat Aura",RuleId::SpeedFeatAura,'u'}, {"Morale Debuff",RuleId::MoraleDebuff,'u'},
+            {"Speed Debuff",RuleId::SpeedDebuff,'u'}, {"Sergeant",RuleId::Sergeant,'u'},
+            {"Versatile Defense Aura",RuleId::VersatileDefenseAura,'u'}, {"Rapid Advance",RuleId::RapidAdvance,'u'},
+            {"Rapid Advance Aura",RuleId::RapidAdvance,'u'}, {"Rapid Advance Buff",RuleId::RapidAdvance,'u'},
+        };
+        int alias_failures = 0;
+        for (const auto& al : aliases) {
+            Unit u = unit(std::string("Att [1] Q4+ D4+ | 100pts | ") + al.name, "24\" Gun (A1), Blade (A1)");
+            const Weapon& gun_w = u.weapons[0];
+            const Weapon& blade_w = u.weapons[1];
+            bool ok = al.scope == 'u' ? u.has_rule(al.id)
+                    : al.scope == 'm' ? blade_w.has_rule(al.id) && !gun_w.has_rule(al.id)
+                    : al.scope == 'r' ? gun_w.has_rule(al.id) && !blade_w.has_rule(al.id)
+                    : gun_w.has_rule(al.id) && blade_w.has_rule(al.id);
+            if (!ok) { std::cout << "FAIL alias " << al.name << "\n"; ++alias_failures; }
+        }
+        for (const char* w : {"24\" Staff (A1, Spell Amplifier)", "24\" Gun (A1, Ignores Regeneration)", "Axe (A1, Obliterate)"})
+            unit("Att [1] Q4+ D4+ | 100pts | Hero", w);  // throws on an unrecognized weapon rule
+        std::cout << (alias_failures ? "FAIL " : "ok   ") << sizeof(aliases) / sizeof(aliases[0]) << " rule names parse to existing rules\n";
+        failures += alias_failures;
+
+        sh("Rending Mark: weapons get Rending", "Rending Mark", "", T, 2 * 5 / 6. + 4 * 0.5);
+        me("Bane in Melee Buff: melee weapons get Bane", "Bane in Melee Buff", "", T, six_rr);
+        sh("Ignores Regeneration", "Hero", ", Ignores Regeneration", T + ", Regeneration", base);
+        sh("Regeneration without it", "Hero", "", T + ", Regeneration", base * 4 / 6.);
+        sh("Obliterate vs Tough(3)+: re-roll Defense 4-6", "Hero", ", Obliterate", T, 6 * 0.75);
+        sh("Obliterate ignores Regeneration", "Hero", ", Obliterate", T + ", Regeneration", 6 * 0.75);
+        sh("Piercing Debuff: enemy loses AP(1)", "Hero", ", AP(1)", T + ", Piercing Debuff", base);
+        sh("Piercing Debuff stacks with Fortified", "Hero", ", AP(2)", T + ", Fortified, Piercing Debuff", base);
+        sh("Unstoppable ignores Piercing Debuff", "Hero", ", AP(1), Unstoppable", T + ", Piercing Debuff", 12 * 0.5 * 4 / 6.);
+        sh("Sergeant (single model): AP(+1)", "Sergeant", "", T, 12 * 0.5 * 4 / 6.);
+        {
+            // Five models: four roll at AP(0) and the Sergeant's share at AP(1).
+            Unit a = unit("Att [5] Q4+ D4+ | 100pts | Sergeant", "5x 24\" Gun (A12), 5x Blade (A12)");
+            Unit b = unit("Def [1] Q4+ D4+ | 100pts | Tough(60)", "Fist (A1)");
+            double shoot = 0, fight = 0; const int n = 20000;
+            for (int i = 0; i < n; ++i) {
+                s.init(a, b); s.pos_a = 0; s.pos_b = 12;
+                shoot += game.combat_.resolve_shooting_phased(s.view_a(), s.view_b(), 12, false).wounds_dealt;
+                s.init(a, b); s.pos_a = 0; s.pos_b = 1;
+                fight += game.combat_.resolve_melee_phased(s.view_a(), s.view_b(), false).wounds_dealt;
+            }
+            expect("Sergeant in a unit of 5: one model's shots get AP(+1)", shoot / n, 4 * base + 12 * 0.5 * 4 / 6.);
+            expect("Sergeant in a unit of 5: one model's melee gets AP(+1)", fight / n, 4 * base + 12 * 0.5 * 4 / 6.);
+        }
+        sh("Versatile Defense: -1 to hit while stationary", "Hero", "", T + ", Versatile Defense Aura", 12 * 2 / 6. * 0.5);
+        sh("Versatile Defense: no effect after moving", "Hero", "", T + ", Versatile Defense Aura", base, 12, false, moved_target);
+        sh("Versatile Defense vs Unstoppable: +1 Defense", "Hero", ", Unstoppable", T + ", Versatile Defense Aura", 12 * 0.5 * 2 / 6.);
+        {
+            auto adv = [&](const char* rules) {
+                return int(MovementCalculator::calculate_move_distance(unit(std::string("M [1] Q4+ D4+ | 100pts | ") + rules, "Fist (A1)"),
+                                                                       nullptr, MovementContext::MoveType::ADVANCE));
+            };
+            expect("Rapid Advance: Advance 10\"", adv("Rapid Advance"), 10);
+            expect("Rapid Advance Aura: Advance 10\"", adv("Rapid Advance Aura"), 10);
+            expect("Speed Buff: Advance 8\" (as Fast)", adv("Speed Buff"), 8);
+        }
+        {
+            // Spell Amplifier on a staff: casting needs 3+ instead of 4+.
+            auto book = SpellRegistry::instance().get_faction_spells("Alien Hives");
+            auto target_for = [&](const std::string& weapon) {
+                Unit c = unit("Caster [1] Q4+ D4+ | 100pts | Caster(6)", weapon);
+                Unit e = unit("Def [1] Q4+ D4+ | 100pts | Tough(60)", "Fist (A1)");
+                s.init(c, e); s.pos_a = 0; s.pos_b = 6;
+                auto cv = s.view_a(); auto ev = s.view_b();
+                cv.state->spell_tokens = 6;
+                return int(game.spell_caster_.attempt_cast(cv, ev, *book->get_spell(0), 0, 6, true).target_number);
+            };
+            expect("Spell Amplifier: cast on 3+", target_for("24\" Staff (A1, Spell Amplifier)"), 3);
+            expect("No Spell Amplifier: cast on 4+", target_for("24\" Staff (A1)"), 4);
+        }
+        {
+            // Activation-time rules: Morale Debuff, Speed Debuff and Speed Feat.
+            Unit a = unit("Att [1] Q4+ D4+ | 100pts | Morale Debuff, Speed Debuff, Speed Feat Aura", "Fist (A1)");
+            Unit b = unit("Def [1] Q4+ D4+ | 100pts | Tough(60)", "Fist (A1)");
+            s.init(a, b); s.pos_a = -12; s.pos_b = 6;
+            game.activate_unit(true);
+            expect("Morale Debuff: enemy's next Morale Test at -1", s.view_b().state->morale_penalty, 1);
+            expect("Speed Debuff: enemy's next move -2\"/-4\"", s.view_b().state->speed_spell, -2);
+            expect("Speed Feat: used once", s.view_a().state->resources.speed_feat_used, 1);
+            s.view_a().state->speed_spell = 0;
+            game.activate_unit(true);
+            expect("Speed Feat: not again", s.view_a().state->speed_spell, 0);
+            expect("Speed Debuff: does not stack past -2\"", s.view_b().state->speed_spell, -2);
+        }
+
         std::cout << (failures ? "FAILED " : "All rule averages passed ") << failures << "\n";
         return failures ? 1 : 0;
     }

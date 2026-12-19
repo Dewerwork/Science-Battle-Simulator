@@ -104,6 +104,7 @@ public:
 private:
 #ifdef BATTLE_TEST_DICE
     friend struct P1Scenarios;
+    friend struct P2Scenarios;
 #endif
     DiceRoller& dice_;
     MatchLogger* logger_;
@@ -221,6 +222,11 @@ private:
 
         // Enemy interference: AI spends 1 token if available
         i8 modifier = casting_buff ? 1 : 0;
+        // Spell Amplifier (usually on a staff): +1 to casting rolls.
+        bool amplifier = caster.has_rule(RuleId::SpellAmplifier);
+        for (u8 i = 0; !amplifier && i < caster.weapon_count(); ++i)
+            amplifier = caster.get_weapon(i).has_rule(RuleId::SpellAmplifier);
+        modifier += amplifier;
         if (!spell.drain && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
             // Enemy spends 1 token for -1 to the roll
             enemy.spend_spell_tokens(1);

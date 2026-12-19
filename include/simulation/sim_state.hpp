@@ -43,7 +43,7 @@ struct UnitSimState {
     bool cast_window = false, group_caster = false, push_pending = false;
     i8 speed_spell = 0, shooting_ap = 0;
     struct FactionResources {
-        bool protection_used = false, precision_used = false, piercing_used = false;
+        bool protection_used = false, precision_used = false, piercing_used = false, speed_feat_used = false;
         bool precision_target = false, piercing_target = false;
         u8 precision_tags = 0, piercing_tags = 0, precision_spots = 0, piercing_spots = 0;
         u8 kills = 0, vengeance = 0;
