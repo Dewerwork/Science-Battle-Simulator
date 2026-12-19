@@ -30,7 +30,7 @@ public:
         SpellRegistry::instance().initialize();
     }
 
-    // Grant spell tokens at round start (even for units in reserve)
+    // The runner only calls this for deployed casters.
     void grant_round_tokens(UnitSimState& state, bool is_unit_a) {
         if (!state.is_caster()) return;
 
@@ -125,6 +125,12 @@ private:
             const SpellDef* spell = spell_list.get_spell(i);
             if (!spell) continue;
 
+            // Unimplemented utility descriptions remain in the catalog, but must
+            // never consume casting tokens or crowd out an executable spell.
+            if (!spell->is_direct_damage() && spell->grants_rule == RuleId::None &&
+                !spell->hit_modifier && !spell->defense_modifier &&
+                spell->effect_type != SpellEffectType::Morale) continue;
+
             // Skip if already attempted
             if (caster.is_spell_attempted(i)) continue;
 
@@ -171,7 +177,7 @@ private:
         i8 distance,
         bool is_caster_unit_a
     ) {
-        (void)distance;  // May be used for range checks in future
+
 
         SpellCastResult result;
 
@@ -237,6 +243,15 @@ private:
     }
 
     // Apply the spell's effect
+    static ActiveModifier granted_effect(const SpellDef& spell, const UnitView& caster) {
+        ActiveModifier mod(spell.grants_rule,1);
+        mod.source_unit_id = caster.unit->unit_id;
+        std::string_view text(spell.wording);
+        if (text.find("when shooting") != text.npos || text.find("when Shooting") != text.npos) mod.condition = ModifierCondition::SHOOTING_ONLY;
+        if (text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
+        return mod;
+    }
+
     void apply_spell_effect(
         UnitView& caster,
         UnitView& enemy,
@@ -256,11 +271,17 @@ private:
                 if (spell.hits > 0 && !enemy.is_out_of_action()) {
                     const auto& rules = spell.hit_rules;
                     auto hits = u32(spell.hits);
+                    if (rules.has_surge) hits += dice_.roll_d6_target(hits,6);
                     std::string_view text(spell.wording);
-                    if (rules.has_blast && text.find("enemy model") == text.npos)
+                    if (rules.has_blast && !spell.target_model)
                         hits *= std::min(enemy.alive_count(),rules.blast_value);
                     const bool reroll = rules.has_bane || (rules.has_smash && distance * 2 > spell.range);
-                    auto saves = dice_.roll_defense_test_with_ones(hits, enemy.defense(), rules.ap, 0, reroll);
+                    auto ap = rules.ap;
+                    if (text.find("Purge") != text.npos && (enemy.is_shaken() || enemy.is_fatigued())) ap += 2;
+                    if (text.find("Fragment") != text.npos && enemy.defense() <= 4) ++ap;
+                    if ((text.find("Decimate") != text.npos || text.find("Disintegrate") != text.npos)
+                        && enemy.defense() <= 3) ap += 2;
+                    auto saves = dice_.roll_defense_test_with_ones(hits, enemy.defense(), ap, 0, reroll);
                     RegistryCombatResolver resolver(get_default_registry(),dice_,logger_);
                     const auto outcome = resolver.apply_wounds(enemy,
                         saves.wounds + (rules.has_shred ? saves.ones : 0),rules.has_bane,-1,
@@ -276,7 +297,7 @@ private:
                 effect_type = "buff";
                 // Apply buff to caster's unit
                 if (spell.grants_rule != RuleId::None) {
-                    ActiveModifier mod(spell.grants_rule, 1);
+                    auto mod = granted_effect(spell, caster);
                     mod.source = ModifierSource::BUFF;
                     mod.duration = ModifierDuration::ONE_USE;
                     caster.modifiers().add_modifier(mod);
@@ -304,7 +325,7 @@ private:
             case SpellEffectType::Debuff: {
                 effect_type = "debuff";
                 if (spell.grants_rule != RuleId::None) {
-                    ActiveModifier mod(spell.grants_rule,1);
+                    auto mod = granted_effect(spell, caster);
                     mod.source = ModifierSource::DEBUFF;
                     mod.duration = ModifierDuration::ONE_USE;
                     if (std::string_view(spell.wording).find("friendly units") != std::string_view::npos) {

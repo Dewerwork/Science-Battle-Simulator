@@ -53,6 +53,9 @@ struct SpellHitRules {
 struct SpellDef {
     // Static catalog storage preserves conditions and scope for complex effects.
     const char* wording = "";
+    bool target_model = false;
+    bool one_use = false;
+    u8 target_limit = 1;
 
     FixedString<48> name;       // Spell name (e.g., "Psychic Blast")
     FixedString<64> faction;    // Faction this spell belongs to

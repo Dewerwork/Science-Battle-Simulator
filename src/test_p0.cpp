@@ -185,6 +185,13 @@ void catalog() {
         for (u8 i = 0; i < 6; ++i) {
             auto spell = book->get_spell(i);
             CHECK(spell && spell->cost == 1+i/2 && spell->range && *spell->wording);
+            std::string_view words(spell->wording);
+            CHECK(spell->targets_enemy() == (words.find("enemy") < words.find("friendly")));
+            CHECK(spell->target_model == words.starts_with("Pick one enemy model"));
+            CHECK(spell->target_limit == (words.starts_with("Pick up to two") ? 2 :
+                words.starts_with("Pick up to three") ? 3 : 1));
+            CHECK(spell->one_use == (words.find("once (next time") != words.npos));
+            CHECK(spell->hit_rules.has_surge == (spell->hits && words.find("Surge") != words.npos));
         }
     }
     CHECK(registry.get_faction_spells("Machine Cult") == registry.get_faction_spells("Machine Cults"));
@@ -454,6 +461,72 @@ struct BattleScenarios {
     }
 };
 }
+void scope_checks() {
+    auto a = armed("Bane when Shooting Aura, Shred in Melee Aura",
+        "Rifle (24\", A1, Bane), Sword (A1)");
+    CHECK(a.weapons[0].rule_count == 1 && a.weapons[0].has_rule(RuleId::Bane));
+    CHECK(a.weapons[1].rule_count == 1 && a.weapons[1].has_rule(RuleId::Shred));
+    CHECK(!a.has_rule(RuleId::Shred));
+    auto parsed = UnitParser::parse_json_string(R"({"units":[{"name":"Guard",
+        "rules":["Bane when Shooting Aura"],"weapons":[{"name":"Sword"},{"name":"Bow","range":24}]}]})");
+    CHECK(!parsed.units.at(0).weapons[0].has_rule(RuleId::Bane));
+    CHECK(parsed.units.at(0).weapons[1].has_rule(RuleId::Bane));
+    CHECK(!fixture("Tough(256)").ranking_issue().empty());
+    auto b = fixture("Tough(6)");
+    a = armed("Tough(4)", "Rifle (24\", A1), Sword (A1)");
+    GameState state;
+    state.init(a,b);
+    auto attacker = state.view(true);
+    auto defender = state.view(false);
+    DiceRoller dice(91);
+    RegistryCombatResolver resolver(get_default_registry(),dice);
+    ActiveModifier mark(RuleId::Shred,1);
+    mark.duration = ModifierDuration::ONE_USE;
+    mark.condition = ModifierCondition::SHOOTING_ONLY;
+    mark.source = ModifierSource::DEBUFF;
+    attacker.modifiers().add_modifier(mark);
+    dice.prescribe({4,1});
+    CHECK(resolver.resolve_melee_phased(attacker,defender,false).wounds_dealt == 1);
+    CHECK(attacker.modifiers().has_rule(RuleId::Shred));
+    dice.prescribe({4,1,4,1});
+    CHECK(resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt == 2);
+    CHECK(resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt == 1);
+    CHECK(!attacker.modifiers().has_rule(RuleId::Shred));
+    ActiveModifier save(RuleId::Regeneration,1);
+    save.duration = ModifierDuration::ONE_USE;
+    defender.modifiers().add_modifier(save);
+    dice.prescribe({6});
+    CHECK(resolver.apply_wounds(defender,2).wounds_dealt == 1);
+    CHECK(!defender.modifiers().has_rule(RuleId::Regeneration));
+
+    ActiveModifier penalty(RuleId::BadShot,1);
+    penalty.duration = ModifierDuration::ONE_USE;
+    penalty.source = ModifierSource::DEBUFF;
+    penalty.condition = ModifierCondition::SHOOTING_ONLY;
+    attacker.modifiers().add_modifier(penalty);
+    dice.prescribe({4,4,1});
+    CHECK(!resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt);
+    CHECK(resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt == 1);
+    auto high = fixture("Fear(1), Fear(3), Fear(2)");
+    CHECK(high.get_rule_value(RuleId::Fear) == 3);
+
+    // Same-faction opponents never receive the other's friendly aura.
+    AuraProcessor processor;
+    register_default_auras(processor);
+    auto source = fixture("Hold the Line");
+    state.init(source,b);
+    processor.process_auras_1v1(source,b,attacker.modifiers(),defender.modifiers(),-2,2,false);
+    CHECK(attacker.modifiers().has_rule(RuleId::HoldTheLine));
+    CHECK(!defender.modifiers().has_rule(RuleId::HoldTheLine));
+    processor.process_auras_1v1(source,b,attacker.modifiers(),defender.modifiers(),-2,2,false,false,true);
+    CHECK(!attacker.modifiers().has_rule(RuleId::HoldTheLine));
+    std::ofstream("p0-resume.bin") << "previous";
+    std::ofstream("p0-resume.bin.ruleset") << "another edition";
+    bool rejected = false;
+    try { validate_batch({a},{b},"p0-resume.bin",true); }
+    catch (const std::runtime_error&) { rejected = true; }
+    CHECK(rejected);
+}
 int main(int argc, char**) try {
     initialize_faction_rules();
     DiceRoller dice(12);
@@ -475,6 +548,7 @@ int main(int argc, char**) try {
     combat_checks();
     morale_checks();
     BattleScenarios::run();
+    scope_checks();
     std::cout << "P0 checks passed\n";
     return 0;
 } catch (const std::exception& e) {

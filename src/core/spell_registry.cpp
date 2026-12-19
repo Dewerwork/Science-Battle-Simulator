@@ -63,6 +63,14 @@ void SpellRegistry::initialize() {
                 spell = make_buff_spell(e.name, e.book, e.cost, e.range, e.grant);
             }
             spell.wording = e.text;
+            spell.target_model = has("one enemy model");
+            spell.target_limit = has("up to three") ? 3 : has("up to two") ? 2 : 1;
+            spell.one_use = has("once (next time");
+            if (has("Bane when Shooting")) spell.grants_rule = RuleId::Bane;
+            if (has("get +1 to hit rolls when shooting")) spell.grants_rule = RuleId::GoodShot;
+            if (has("gets -1 to hit rolls when attacking")) spell.grants_rule = RuleId::BadShot;
+            if (has("+1 to Morale Test rolls")) spell.grants_rule = RuleId::MoraleBoost;
+            if (has("gets +1 to Defense rolls")) spell.grants_rule = RuleId::Shielded;
             register_spell(e.book, spell);
         }
     });

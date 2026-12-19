@@ -32,6 +32,7 @@ struct UnitSimState {
     UnitStatus status = UnitStatus::Normal;
     u8 alive_count = 0;
     bool is_fatigued = false;
+    bool pending_morale = false;
     bool activated = false;
     bool moved = false;
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
@@ -51,7 +52,7 @@ struct UnitSimState {
         alive_count = unit.model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
-        activated = moved = false;
+        pending_morale = activated = moved = false;
         limited_weapons_used = 0;
         // Initialize spell casting state
         spell_tokens = 0;
@@ -68,7 +69,7 @@ struct UnitSimState {
         alive_count = model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
-        activated = moved = false;
+        pending_morale = activated = moved = false;
         limited_weapons_used = 0;
         // Note: caster_value is preserved from init_from, tokens reset at round start
         spell_tokens = 0;
@@ -150,7 +151,7 @@ struct UnitSimState {
     void reset_round_state() {
         modifiers.expire_modifiers(true,true);
         is_fatigued = false;
-        activated = moved = false;
+        pending_morale = activated = moved = false;
         reset_spell_attempts();  // Spells can be attempted again each round
     }
 

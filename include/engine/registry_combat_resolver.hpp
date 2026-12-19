@@ -1104,7 +1104,7 @@ private:
     WeaponAttackResult resolve_weapon_attack_phased(
         UnitView attacker,
         UnitView defender,
-        const Weapon& weapon,
+        const Weapon& base_weapon,
         u8 weapon_index,
         CombatType combat_type,
         u8 distance,
@@ -1113,7 +1113,26 @@ private:
         bool moved = false,
         DamagePacket* pending = nullptr
     ) {
-        (void)weapon_index;  // Currently unused, may be used for logging
+        // A mark is bound to this challenger in the two-unit game. Apply only
+        // to the next eligible weapon, leaving unrelated grants untouched.
+        (void)weapon_index;
+        std::optional<Weapon> granted;
+        if (attacker.modifiers().modifier_count()) {
+            attacker.modifiers().for_active([&](ActiveModifier& m) {
+                switch (m.rule_id) {
+                    case RuleId::Unstoppable: case RuleId::Shred: case RuleId::Bane:
+                    case RuleId::Indirect: case RuleId::Rending: case RuleId::Lock_On: break;
+                    default: return;
+                }
+                if (!m.condition_met(combat_type == CombatType::MELEE,is_charge,false,
+                                     attacker.is_shaken(),false,distance)) return;
+                if (!granted) granted.emplace(base_weapon);
+                if (!granted->has_rule(m.rule_id)) granted->add_rule(m.rule_id,m.value);
+                if (m.duration == ModifierDuration::ONE_USE && granted->has_rule(m.rule_id))
+                    m.used = true;
+            });
+        }
+        const Weapon& weapon = granted ? *granted : base_weapon;
         WeaponAttackResult result;
 
         // Build unified context - use const_cast because effects need non-const
@@ -1153,7 +1172,7 @@ private:
         // ============================================
         apply_all_phase_effects(CombatSubPhase::HIT_MODIFIERS, ctx);
 
-        // Indirect: -1 to hit when shooting after moving (check attacker, not weapon)
+        // Moving Indirect is a single self penalty even with two sources.
         if (combat_type == CombatType::SHOOTING && moved &&
             (weapon.has_rule(RuleId::Indirect) || attacker.has_rule(RuleId::Indirect)) &&
             !weapon.has_rule(RuleId::Lock_On)) --ctx.hit_modifier;
@@ -2232,20 +2251,25 @@ public:
 
     // Apply wounds to a unit with proper wound allocation
     // deadly_value: each unsaved wound deals this much damage (no carry-over between models)
-    // from_spell: if true, Knightborn blocks on 4+ instead of 6+
+    // Knightborn blocks on 2+ against spells and 6+ otherwise.
     WoundResult apply_wounds(UnitView unit, u32 wounds, bool bypass_regeneration = false, i8 takedown_target = -1, u8 deadly_value = 1, bool from_spell = false, bool bypass_protected = false) {
         WoundResult result;
 
         if (unit.is_out_of_action()) return result;
+        if (!wounds) return result;
         const bool protect = !bypass_protected && unit.has_rule_with_modifiers(RuleId::Protected);
         const bool regen = !bypass_regeneration && unit.has_rule_with_modifiers(RuleId::Regeneration);
         const bool resist = unit.has_rule_with_modifiers(RuleId::Resistance);
         if (protect || regen || resist) {
             u32 through = 0;
             for (u32 i = 0; i < wounds; ++i) {
-                if (protect && dice_.roll_d6() == 6) continue;
-                if (regen && dice_.roll_d6() >= 5) continue;
-                if (resist && dice_.roll_d6() == 6) continue;
+                auto prevent = [&](RuleId id, u8 target) {
+                    const bool granted = unit.modifiers().use(id);
+                    return (granted || unit.has_rule(id)) && dice_.roll_d6() >= target;
+                };
+                if (protect && prevent(RuleId::Protected,6)) continue;
+                if (regen && prevent(RuleId::Regeneration,5)) continue;
+                if (resist && prevent(RuleId::Resistance,6)) continue;
                 ++through;
             }
             wounds = through;
@@ -2397,7 +2421,7 @@ public:
         u8 target = unit.quality();
 
         // MoraleBoost: +1 to morale tests
-        if (unit.has_rule(RuleId::MoraleBoost)) {
+        if (unit.modifiers().use(RuleId::MoraleBoost) || unit.has_rule(RuleId::MoraleBoost)) {
             roll += 1;
             if (logger_) logger_->on_rule_triggered("MoraleBoost", "morale_bonus", 1);
         }
@@ -2417,7 +2441,7 @@ public:
         }
 
         // Fearless: reroll failed test, pass on 4+
-        if (!passed && unit.has_rule(RuleId::Fearless)) {
+        if (!passed && (unit.modifiers().use(RuleId::Fearless) || unit.has_rule(RuleId::Fearless))) {
             u8 fearless_roll = dice_.roll_d6();
             bool fearless_passed = fearless_roll >= 4;
             passed = fearless_passed;
@@ -2436,10 +2460,8 @@ public:
         // NoRetreat: Take wounds instead of becoming Shaken
         if (unit.has_rule(RuleId::NoRetreat)) {
             const u16 remaining = unit.total_wounds_remaining();
-            u16 wounds_taken = 0;
             for (u16 w = 0; w < remaining; ++w) {
                 if (dice_.roll_d6() > 3) continue;
-                ++wounds_taken;
                 for (u8 m = 0; m < unit.unit->model_count; ++m) {
                     if (unit.model_is_alive(m)) {
                         unit.apply_wound_to_model(m);

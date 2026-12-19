@@ -88,7 +88,7 @@ public:
                         ActiveModifier mod(aura.grants_rule, aura.grants_value);
                         mod.source = ModifierSource::AURA;
                         mod.duration = ModifierDuration::UNTIL_END_OF_PHASE;
-                        mod.source_unit_id = static_cast<u16>(unit_a.unit_id);
+                        mod.source_unit_id = unit_a.unit_id;
                         mod.condition = aura.condition;
                         mods_b.add_modifier(mod);
                         ++applied;
@@ -100,7 +100,7 @@ public:
                     ActiveModifier mod(aura.grants_rule, aura.grants_value);
                     mod.source = ModifierSource::AURA;
                     mod.duration = ModifierDuration::UNTIL_END_OF_PHASE;
-                    mod.source_unit_id = static_cast<u16>(unit_a.unit_id);
+                    mod.source_unit_id = unit_a.unit_id;
                     mod.condition = aura.condition;
                     mods_a.add_modifier(mod);
                     ++applied;
@@ -124,7 +124,7 @@ public:
                         ActiveModifier mod(aura.grants_rule, aura.grants_value);
                         mod.source = ModifierSource::AURA;
                         mod.duration = ModifierDuration::UNTIL_END_OF_PHASE;
-                        mod.source_unit_id = static_cast<u16>(unit_b.unit_id);
+                        mod.source_unit_id = unit_b.unit_id;
                         mod.condition = aura.condition;
                         mods_a.add_modifier(mod);
                         ++applied;
@@ -136,7 +136,7 @@ public:
                     ActiveModifier mod(aura.grants_rule, aura.grants_value);
                     mod.source = ModifierSource::AURA;
                     mod.duration = ModifierDuration::UNTIL_END_OF_PHASE;
-                    mod.source_unit_id = static_cast<u16>(unit_b.unit_id);
+                    mod.source_unit_id = unit_b.unit_id;
                     mod.condition = aura.condition;
                     mods_b.add_modifier(mod);
                     ++applied;
@@ -148,7 +148,7 @@ public:
     }
 
     // Remove all aura effects from a specific source (when source dies)
-    void remove_auras_from_source(UnitModifiers& mods, u16 source_unit_id) {
+    void remove_auras_from_source(UnitModifiers& mods, u32 source_unit_id) {
         mods.remove_modifiers_from_source(source_unit_id);
     }
 
@@ -198,7 +198,7 @@ inline AuraDefinition morale_boost_aura(u8 value = 1, u8 range = 12) {
     return aura;
 }
 
-// HoldTheLine aura - grants morale reroll to nearby friendlies
+// HoldTheLine aura - grants a conditional morale bonus to nearby friendlies
 inline AuraDefinition hold_the_line_aura(u8 range = 12) {
     AuraDefinition aura;
     aura.source_rule = RuleId::HoldTheLine;

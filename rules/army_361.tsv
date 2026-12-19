@@ -3,19 +3,19 @@ Alien Hives	FR-001	Army-wide	Hive Bond	parser-key
 Alien Hives	FR-002	Special	Caster Group	parser-key
 Alien Hives	FR-003	Special	Crossing Attack(X)	parser-key
 Alien Hives	FR-004	Special	Crossing Strike	parser-key
-Alien Hives	FR-005	Special	Cumbersome	requires-mapping
-Alien Hives	FR-006	Special	Enhanced Hive Bond	requires-mapping
+Alien Hives	FR-005	Special	Cumbersome	excluded-unmapped
+Alien Hives	FR-006	Special	Enhanced Hive Bond	excluded-unmapped
 Alien Hives	FR-007	Special	Fragment	parser-key
-Alien Hives	FR-008	Special	Furious Buff	requires-mapping
-Alien Hives	FR-009	Special	Hit & Run Fighter	requires-mapping
-Alien Hives	FR-010	Special	Imprecise	requires-mapping
+Alien Hives	FR-008	Special	Furious Buff	excluded-unmapped
+Alien Hives	FR-009	Special	Hit & Run Fighter	excluded-unmapped
+Alien Hives	FR-010	Special	Imprecise	excluded-unmapped
 Alien Hives	FR-011	Special	Infiltrate	parser-key
 Alien Hives	FR-012	Special	No Retreat	parser-key
 Alien Hives	FR-013	Special	Piercing Growth	parser-key
 Alien Hives	FR-014	Special	Piercing Target(X)	parser-key
 Alien Hives	FR-015	Special	Precise	parser-key
 Alien Hives	FR-016	Special	Precision Debuff	parser-key
-Alien Hives	FR-017	Special	Predator	requires-mapping
+Alien Hives	FR-017	Special	Predator	excluded-unmapped
 Alien Hives	FR-018	Special	Rapid Charge	parser-key
 Alien Hives	FR-019	Special	Ravage(X)	parser-key
 Alien Hives	FR-020	Special	Regenerative Strength	parser-key
@@ -23,19 +23,19 @@ Alien Hives	FR-021	Special	Retaliate(X)	parser-key
 Alien Hives	FR-022	Special	Self-Destruct(X)	parser-key
 Alien Hives	FR-023	Special	Spawn(X)	excluded-multi-unit
 Alien Hives	FR-024	Special	Spell Conduit	parser-key
-Alien Hives	FR-025	Special	Spell Resistance	requires-mapping
+Alien Hives	FR-025	Special	Spell Resistance	excluded-unmapped
 Alien Hives	FR-026	Special	Stealth Buff	parser-key
 Alien Hives	FR-027	Special	Surprise Attack(X)	parser-key
 Alien Hives	FR-028	Special	Takedown Strike(X)	parser-key
-Alien Hives	FR-029	Special	Unique Hero	requires-mapping
+Alien Hives	FR-029	Special	Unique Hero	excluded-unmapped
 Alien Hives	FR-030	Special	Unpredictable Fighter	parser-key
 Alien Hives	FR-031	Special	Unpredictable Fighter Mark	parser-key
 Alien Hives	FR-032	Special	Unstoppable	parser-key
-Alien Hives	FR-033	Special	Unwieldy	requires-mapping
-Alien Hives	FR-034	Aura	Enhanced Hive Bond Aura	requires-mapping
+Alien Hives	FR-033	Special	Unwieldy	excluded-unmapped
+Alien Hives	FR-034	Aura	Enhanced Hive Bond Aura	excluded-unmapped
 Alien Hives	FR-035	Aura	Furious Aura	parser-key
-Alien Hives	FR-036	Aura	Increased Shooting Range Aura	requires-mapping
-Alien Hives	FR-037	Aura	Predator Aura	requires-mapping
+Alien Hives	FR-036	Aura	Increased Shooting Range Aura	excluded-unmapped
+Alien Hives	FR-037	Aura	Predator Aura	excluded-unmapped
 Alien Hives	FR-038	Aura	Rapid Charge Aura	parser-key
 Alien Hives	FR-039	Aura	Regeneration Aura	parser-key
 Alien Hives	FR-040	Spell	Terror Seeker (1)	spell
@@ -45,18 +45,18 @@ Alien Hives	FR-043	Spell	Overwhelming Strike (2)	spell
 Alien Hives	FR-044	Spell	Infuse Bloodthirst (3)	spell
 Alien Hives	FR-045	Spell	Psychic Blast (3)	spell
 Battle Brothers	FR-046	Army-wide	Battleborn	parser-key
-Battle Brothers	FR-005	Special	Cumbersome	requires-mapping
+Battle Brothers	FR-005	Special	Cumbersome	excluded-unmapped
 Battle Brothers	FR-047	Special	Evasive	parser-key
 Battle Brothers	FR-048	Special	Mend	parser-key
 Battle Brothers	FR-049	Special	Re-Deployment	parser-key
 Battle Brothers	FR-050	Special	Smash	parser-key
 Battle Brothers	FR-032	Special	Unstoppable	parser-key
-Battle Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Battle Brothers	FR-052	Special	Vanguard	requires-mapping
-Battle Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Battle Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Battle Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Battle Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Battle Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Battle Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Battle Brothers	FR-056	Aura	Bravery Aura	requires-mapping
+Battle Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
 Battle Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Battle Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Battle Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -68,27 +68,27 @@ Battle Brothers	FR-063	Spell	Lightning Fog (2)	spell
 Battle Brothers	FR-064	Spell	Blessed Ammo (3)	spell
 Battle Brothers	FR-065	Spell	Cerebral Trauma (3)	spell
 Blessed Sisters	FR-066	Army-wide	Devout	parser-key
-Blessed Sisters	FR-067	Special	Bravery Buff	requires-mapping
-Blessed Sisters	FR-068	Special	Enhanced Devout	requires-mapping
+Blessed Sisters	FR-067	Special	Bravery Buff	excluded-unmapped
+Blessed Sisters	FR-068	Special	Enhanced Devout	excluded-unmapped
 Blessed Sisters	FR-069	Special	Fortified	parser-key
 Blessed Sisters	FR-070	Special	Guarded Buff	parser-key
 Blessed Sisters	FR-071	Special	Increased Shooting Range	parser-key
-Blessed Sisters	FR-072	Special	Piercing Charge	requires-mapping
-Blessed Sisters	FR-073	Special	Piercing Marksman	requires-mapping
+Blessed Sisters	FR-072	Special	Piercing Charge	excluded-unmapped
+Blessed Sisters	FR-073	Special	Piercing Marksman	excluded-unmapped
 Blessed Sisters	FR-074	Special	Precision Fighter Buff	parser-key
 Blessed Sisters	FR-075	Special	Precision Shooter Buff	parser-key
 Blessed Sisters	FR-076	Special	Precision Target(X)	parser-key
 Blessed Sisters	FR-077	Special	Purge	parser-key
 Blessed Sisters	FR-024	Special	Spell Conduit	parser-key
-Blessed Sisters	FR-078	Special	Spell Drain	requires-mapping
-Blessed Sisters	FR-029	Special	Unique Hero	requires-mapping
+Blessed Sisters	FR-078	Special	Spell Drain	excluded-unmapped
+Blessed Sisters	FR-029	Special	Unique Hero	excluded-unmapped
 Blessed Sisters	FR-032	Special	Unstoppable	parser-key
-Blessed Sisters	FR-056	Aura	Bravery Aura	requires-mapping
-Blessed Sisters	FR-079	Aura	Enhanced Devout Aura	requires-mapping
+Blessed Sisters	FR-056	Aura	Bravery Aura	excluded-unmapped
+Blessed Sisters	FR-079	Aura	Enhanced Devout Aura	excluded-unmapped
 Blessed Sisters	FR-080	Aura	Fast Aura	parser-key
 Blessed Sisters	FR-081	Aura	Fortified Aura	parser-key
-Blessed Sisters	FR-036	Aura	Increased Shooting Range Aura	requires-mapping
-Blessed Sisters	FR-082	Aura	Piercing Marksman Aura	requires-mapping
+Blessed Sisters	FR-036	Aura	Increased Shooting Range Aura	excluded-unmapped
+Blessed Sisters	FR-082	Aura	Piercing Marksman Aura	excluded-unmapped
 Blessed Sisters	FR-039	Aura	Regeneration Aura	parser-key
 Blessed Sisters	FR-083	Aura	Shred in Melee Aura	parser-key
 Blessed Sisters	FR-084	Spell	Burn the Heretic (1)	spell
@@ -98,20 +98,20 @@ Blessed Sisters	FR-087	Spell	Searing Admonition (2)	spell
 Blessed Sisters	FR-088	Spell	Litanies of War (3)	spell
 Blessed Sisters	FR-089	Spell	Righteous Wrath (3)	spell
 Blood Brothers	FR-090	Army-wide	Bloodborn	parser-key
-Blood Brothers	FR-005	Special	Cumbersome	requires-mapping
-Blood Brothers	FR-091	Special	Enhanced Bloodborn	requires-mapping
+Blood Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Blood Brothers	FR-091	Special	Enhanced Bloodborn	excluded-unmapped
 Blood Brothers	FR-047	Special	Evasive	parser-key
 Blood Brothers	FR-048	Special	Mend	parser-key
 Blood Brothers	FR-049	Special	Re-Deployment	parser-key
 Blood Brothers	FR-050	Special	Smash	parser-key
 Blood Brothers	FR-032	Special	Unstoppable	parser-key
-Blood Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Blood Brothers	FR-052	Special	Vanguard	requires-mapping
-Blood Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Blood Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Blood Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Blood Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Blood Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Blood Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Blood Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Blood Brothers	FR-092	Aura	Enhanced Bloodborn Aura	requires-mapping
+Blood Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Blood Brothers	FR-092	Aura	Enhanced Bloodborn Aura	excluded-unmapped
 Blood Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Blood Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Blood Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -123,24 +123,24 @@ Blood Brothers	FR-096	Spell	Shield Breaker (2)	spell
 Blood Brothers	FR-097	Spell	Burst of Rage (3)	spell
 Blood Brothers	FR-098	Spell	Blood Trauma (3)	spell
 Blood Prime Brothers	FR-090	Army-wide	Bloodborn	parser-key
-Blood Prime Brothers	FR-005	Special	Cumbersome	requires-mapping
-Blood Prime Brothers	FR-091	Special	Enhanced Bloodborn	requires-mapping
+Blood Prime Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Blood Prime Brothers	FR-091	Special	Enhanced Bloodborn	excluded-unmapped
 Blood Prime Brothers	FR-047	Special	Evasive	parser-key
 Blood Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Blood Prime Brothers	FR-048	Special	Mend	parser-key
-Blood Prime Brothers	FR-100	Special	Pierce	requires-mapping
+Blood Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
 Blood Prime Brothers	FR-015	Special	Precise	parser-key
 Blood Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Blood Prime Brothers	FR-049	Special	Re-Deployment	parser-key
 Blood Prime Brothers	FR-021	Special	Retaliate(X)	parser-key
 Blood Prime Brothers	FR-032	Special	Unstoppable	parser-key
-Blood Prime Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Blood Prime Brothers	FR-052	Special	Vanguard	requires-mapping
-Blood Prime Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Blood Prime Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Blood Prime Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Blood Prime Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Blood Prime Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Blood Prime Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Blood Prime Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Blood Prime Brothers	FR-092	Aura	Enhanced Bloodborn Aura	requires-mapping
+Blood Prime Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Blood Prime Brothers	FR-092	Aura	Enhanced Bloodborn Aura	excluded-unmapped
 Blood Prime Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Blood Prime Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Blood Prime Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -154,20 +154,20 @@ Blood Prime Brothers	FR-101	Spell	Blood Wound (3)	spell
 Change Disciples	FR-102	Army-wide	Changebound	parser-key
 Change Disciples	FR-004	Special	Crossing Strike	parser-key
 Change Disciples	FR-103	Special	Dangerous Terrain Debuff	parser-key
-Change Disciples	FR-104	Special	Enhanced Changebound	requires-mapping
+Change Disciples	FR-104	Special	Enhanced Changebound	excluded-unmapped
 Change Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 Change Disciples	FR-106	Special	Lacerate	parser-key
 Change Disciples	FR-048	Special	Mend	parser-key
-Change Disciples	FR-107	Special	Scourge	requires-mapping
+Change Disciples	FR-107	Special	Scourge	excluded-unmapped
 Change Disciples	FR-108	Special	Unpredictable	parser-key
 Change Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 Change Disciples	FR-032	Special	Unstoppable	parser-key
-Change Disciples	FR-053	Special	Versatile Expert	requires-mapping
-Change Disciples	FR-109	Aura	Enhanced Changebound Aura	requires-mapping
+Change Disciples	FR-053	Special	Versatile Expert	excluded-unmapped
+Change Disciples	FR-109	Aura	Enhanced Changebound Aura	excluded-unmapped
 Change Disciples	FR-035	Aura	Furious Aura	parser-key
 Change Disciples	FR-110	Aura	Relentless Aura	parser-key
 Change Disciples	FR-111	Aura	Scout Aura	parser-key
-Change Disciples	FR-112	Aura	Spell Resistance Aura	requires-mapping
+Change Disciples	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
 Change Disciples	FR-113	Aura	Steadfast Aura	parser-key
 Change Disciples	FR-114	Aura	Versatile Defense Aura	parser-key
 Change Disciples	FR-115	Spell	Shifting Form (1)	spell
@@ -177,19 +177,19 @@ Change Disciples	FR-118	Spell	Power Bolt (2)	spell
 Change Disciples	FR-119	Spell	Change Boon (3)	spell
 Change Disciples	FR-120	Spell	Mutating Inferno (3)	spell
 Custodian Brothers	FR-121	Army-wide	Guardian	parser-key
-Custodian Brothers	FR-122	Special	Dash	requires-mapping
+Custodian Brothers	FR-122	Special	Dash	excluded-unmapped
 Custodian Brothers	FR-123	Special	Disintegrate	parser-key
-Custodian Brothers	FR-124	Special	Dodge	requires-mapping
-Custodian Brothers	FR-125	Special	Enhanced Guardian	requires-mapping
+Custodian Brothers	FR-124	Special	Dodge	excluded-unmapped
+Custodian Brothers	FR-125	Special	Enhanced Guardian	excluded-unmapped
 Custodian Brothers	FR-126	Special	Hit & Run Shooter	parser-key
 Custodian Brothers	FR-014	Special	Piercing Target(X)	parser-key
 Custodian Brothers	FR-127	Special	Shred Mark	parser-key
 Custodian Brothers	FR-128	Special	Steadfast	parser-key
 Custodian Brothers	FR-030	Special	Unpredictable Fighter	parser-key
 Custodian Brothers	FR-032	Special	Unstoppable	parser-key
-Custodian Brothers	FR-053	Special	Versatile Expert	requires-mapping
-Custodian Brothers	FR-129	Aura	Dash Aura	requires-mapping
-Custodian Brothers	FR-130	Aura	Enhanced Guardian Aura	requires-mapping
+Custodian Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
+Custodian Brothers	FR-129	Aura	Dash Aura	excluded-unmapped
+Custodian Brothers	FR-130	Aura	Enhanced Guardian Aura	excluded-unmapped
 Custodian Brothers	FR-131	Aura	Hit & Run Shooter Aura	parser-key
 Custodian Brothers	FR-132	Aura	Ranged Shrouding Aura	parser-key
 Custodian Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -206,7 +206,7 @@ Custodian Brothers	FR-141	Spell	Mind Gash (3)	spell
 DAO Union	FR-142	Army-wide	Targeting Visor	parser-key
 DAO Union	FR-143	Special	Ambush Beacon	parser-key
 DAO Union	FR-004	Special	Crossing Strike	parser-key
-DAO Union	FR-144	Special	Enhanced Targeting Visor	requires-mapping
+DAO Union	FR-144	Special	Enhanced Targeting Visor	excluded-unmapped
 DAO Union	FR-047	Special	Evasive	parser-key
 DAO Union	FR-145	Special	Good Shot	parser-key
 DAO Union	FR-146	Special	Melee Shrouding	parser-key
@@ -215,11 +215,11 @@ DAO Union	FR-015	Special	Precise	parser-key
 DAO Union	FR-148	Special	Precision Spotter	parser-key
 DAO Union	FR-149	Special	Puncture	parser-key
 DAO Union	FR-032	Special	Unstoppable	parser-key
-DAO Union	FR-150	Aura	Counter in Melee Aura	requires-mapping
-DAO Union	FR-151	Aura	Enhanced Targeting Visor Aura	requires-mapping
+DAO Union	FR-150	Aura	Counter in Melee Aura	parser-key
+DAO Union	FR-151	Aura	Enhanced Targeting Visor Aura	excluded-unmapped
 DAO Union	FR-081	Aura	Fortified Aura	parser-key
 DAO Union	FR-131	Aura	Hit & Run Shooter Aura	parser-key
-DAO Union	FR-036	Aura	Increased Shooting Range Aura	requires-mapping
+DAO Union	FR-036	Aura	Increased Shooting Range Aura	excluded-unmapped
 DAO Union	FR-057	Aura	Melee Shrouding Aura	parser-key
 DAO Union	FR-152	Aura	Ranged Slayer Aura	parser-key
 DAO Union	FR-134	Aura	Stealth Aura	parser-key
@@ -230,26 +230,26 @@ DAO Union	FR-156	Spell	Devastating Strike (2)	spell
 DAO Union	FR-157	Spell	Psychic Stabilization (3)	spell
 DAO Union	FR-158	Spell	Deadly Surge (3)	spell
 Daemons of Change	FR-102	Army-wide	Changebound	parser-key
-Daemons of Change	FR-104	Special	Enhanced Changebound	requires-mapping
+Daemons of Change	FR-104	Special	Enhanced Changebound	excluded-unmapped
 Daemons of Change	FR-105	Special	Heavy Impact(X)	parser-key
 Daemons of Change	FR-106	Special	Lacerate	parser-key
 Daemons of Change	FR-159	Special	Protected	parser-key
 Daemons of Change	FR-160	Special	Spell Accumulator(X)	parser-key
-Daemons of Change	FR-078	Special	Spell Drain	requires-mapping
-Daemons of Change	FR-025	Special	Spell Resistance	requires-mapping
+Daemons of Change	FR-078	Special	Spell Drain	excluded-unmapped
+Daemons of Change	FR-025	Special	Spell Resistance	excluded-unmapped
 Daemons of Change	FR-161	Special	Split(X)	excluded-multi-unit
 Daemons of Change	FR-162	Special	Teleport	parser-key
-Daemons of Change	FR-029	Special	Unique Hero	requires-mapping
+Daemons of Change	FR-029	Special	Unique Hero	excluded-unmapped
 Daemons of Change	FR-032	Special	Unstoppable	parser-key
-Daemons of Change	FR-052	Special	Vanguard	requires-mapping
+Daemons of Change	FR-052	Special	Vanguard	excluded-unmapped
 Daemons of Change	FR-163	Aura	Ambush Aura	parser-key
 Daemons of Change	FR-164	Aura	Bounding Aura	parser-key
-Daemons of Change	FR-109	Aura	Enhanced Changebound Aura	requires-mapping
+Daemons of Change	FR-109	Aura	Enhanced Changebound Aura	excluded-unmapped
 Daemons of Change	FR-165	Aura	Fearless Aura	parser-key
 Daemons of Change	FR-166	Aura	Indirect when Shooting Aura	parser-key
-Daemons of Change	FR-167	Aura	Protected Aura	requires-mapping
-Daemons of Change	FR-112	Aura	Spell Resistance Aura	requires-mapping
-Daemons of Change	FR-168	Aura	Teleport Aura	requires-mapping
+Daemons of Change	FR-167	Aura	Protected Aura	excluded-unmapped
+Daemons of Change	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
+Daemons of Change	FR-168	Aura	Teleport Aura	excluded-unmapped
 Daemons of Change	FR-135	Aura	Unstoppable in Melee Aura	parser-key
 Daemons of Change	FR-115	Spell	Shifting Form (1)	spell
 Daemons of Change	FR-116	Spell	Sky Blaze (1)	spell
@@ -258,24 +258,24 @@ Daemons of Change	FR-118	Spell	Power Bolt (2)	spell
 Daemons of Change	FR-119	Spell	Change Boon (3)	spell
 Daemons of Change	FR-120	Spell	Mutating Inferno (3)	spell
 Daemons of Lust	FR-169	Army-wide	Lustbound	parser-key
-Daemons of Lust	FR-170	Special	Enhanced Lustbound	requires-mapping
-Daemons of Lust	FR-009	Special	Hit & Run Fighter	requires-mapping
+Daemons of Lust	FR-170	Special	Enhanced Lustbound	excluded-unmapped
+Daemons of Lust	FR-009	Special	Hit & Run Fighter	excluded-unmapped
 Daemons of Lust	FR-171	Special	Melee Evasion	parser-key
 Daemons of Lust	FR-172	Special	Mind Control	parser-key
-Daemons of Lust	FR-173	Special	Obliterate	requires-mapping
-Daemons of Lust	FR-072	Special	Piercing Charge	requires-mapping
-Daemons of Lust	FR-174	Special	Quick Shot	requires-mapping
+Daemons of Lust	FR-173	Special	Obliterate	excluded-unmapped
+Daemons of Lust	FR-072	Special	Piercing Charge	excluded-unmapped
+Daemons of Lust	FR-174	Special	Quick Shot	excluded-unmapped
 Daemons of Lust	FR-175	Special	Quick Shot Mark	parser-key
 Daemons of Lust	FR-021	Special	Retaliate(X)	parser-key
 Daemons of Lust	FR-023	Special	Spawn(X)	excluded-multi-unit
-Daemons of Lust	FR-025	Special	Spell Resistance	requires-mapping
+Daemons of Lust	FR-025	Special	Spell Resistance	excluded-unmapped
 Daemons of Lust	FR-030	Special	Unpredictable Fighter	parser-key
 Daemons of Lust	FR-032	Special	Unstoppable	parser-key
 Daemons of Lust	FR-163	Aura	Ambush Aura	parser-key
-Daemons of Lust	FR-150	Aura	Counter in Melee Aura	requires-mapping
-Daemons of Lust	FR-176	Aura	Enhanced Lustbound Aura	requires-mapping
+Daemons of Lust	FR-150	Aura	Counter in Melee Aura	parser-key
+Daemons of Lust	FR-176	Aura	Enhanced Lustbound Aura	excluded-unmapped
 Daemons of Lust	FR-177	Aura	Hit & Run Fighter Aura	parser-key
-Daemons of Lust	FR-178	Aura	Piercing Charge Aura	requires-mapping
+Daemons of Lust	FR-178	Aura	Piercing Charge Aura	excluded-unmapped
 Daemons of Lust	FR-179	Aura	Strider Aura	parser-key
 Daemons of Lust	FR-180	Aura	Unstoppable when Shooting Aura	parser-key
 Daemons of Lust	FR-181	Spell	Combat Ecstasy (1)	spell
@@ -287,22 +287,22 @@ Daemons of Lust	FR-186	Spell	Overpowering Lash (3)	spell
 Daemons of Plague	FR-187	Army-wide	Plaguebound	parser-key
 Daemons of Plague	FR-188	Special	Decimate	parser-key
 Daemons of Plague	FR-189	Special	Difficult Terrain Debuff	parser-key
-Daemons of Plague	FR-190	Special	Enhanced Plaguebound	requires-mapping
+Daemons of Plague	FR-190	Special	Enhanced Plaguebound	excluded-unmapped
 Daemons of Plague	FR-191	Special	Fortified Growth	parser-key
 Daemons of Plague	FR-192	Special	Precision Attacks Buff	parser-key
-Daemons of Plague	FR-193	Special	Rapid Rush	requires-mapping
+Daemons of Plague	FR-193	Special	Rapid Rush	excluded-unmapped
 Daemons of Plague	FR-194	Special	Regeneration Buff	parser-key
-Daemons of Plague	FR-195	Special	Screened	requires-mapping
+Daemons of Plague	FR-195	Special	Screened	excluded-unmapped
 Daemons of Plague	FR-128	Special	Steadfast	parser-key
-Daemons of Plague	FR-029	Special	Unique Hero	requires-mapping
+Daemons of Plague	FR-029	Special	Unique Hero	excluded-unmapped
 Daemons of Plague	FR-032	Special	Unstoppable	parser-key
 Daemons of Plague	FR-163	Aura	Ambush Aura	parser-key
-Daemons of Plague	FR-196	Aura	Enhanced Plaguebound Aura	requires-mapping
+Daemons of Plague	FR-196	Aura	Enhanced Plaguebound Aura	excluded-unmapped
 Daemons of Plague	FR-197	Aura	Ravage Aura	parser-key
 Daemons of Plague	FR-039	Aura	Regeneration Aura	parser-key
 Daemons of Plague	FR-110	Aura	Relentless Aura	parser-key
 Daemons of Plague	FR-198	Aura	Rending in Melee Aura	parser-key
-Daemons of Plague	FR-199	Aura	Screened Aura	requires-mapping
+Daemons of Plague	FR-199	Aura	Screened Aura	excluded-unmapped
 Daemons of Plague	FR-113	Aura	Steadfast Aura	parser-key
 Daemons of Plague	FR-200	Spell	Aura of Pestilence (1)	spell
 Daemons of Plague	FR-201	Spell	Rapid Putrefaction (1)	spell
@@ -311,8 +311,8 @@ Daemons of Plague	FR-203	Spell	Rot Wave (2)	spell
 Daemons of Plague	FR-204	Spell	Plague Boon (3)	spell
 Daemons of Plague	FR-205	Spell	Plague Malediction (3)	spell
 Daemons of War	FR-206	Army-wide	Warbound	parser-key
-Daemons of War	FR-207	Special	Defensive Frenzy	requires-mapping
-Daemons of War	FR-208	Special	Enhanced Warbound	requires-mapping
+Daemons of War	FR-207	Special	Defensive Frenzy	excluded-unmapped
+Daemons of War	FR-208	Special	Enhanced Warbound	excluded-unmapped
 Daemons of War	FR-209	Special	Fatigue Debuff	parser-key
 Daemons of War	FR-171	Special	Melee Evasion	parser-key
 Daemons of War	FR-077	Special	Purge	parser-key
@@ -320,10 +320,10 @@ Daemons of War	FR-018	Special	Rapid Charge	parser-key
 Daemons of War	FR-019	Special	Ravage(X)	parser-key
 Daemons of War	FR-210	Special	Repel Ambushers	parser-key
 Daemons of War	FR-211	Special	Shielded	parser-key
-Daemons of War	FR-025	Special	Spell Resistance	requires-mapping
+Daemons of War	FR-025	Special	Spell Resistance	excluded-unmapped
 Daemons of War	FR-032	Special	Unstoppable	parser-key
 Daemons of War	FR-163	Aura	Ambush Aura	parser-key
-Daemons of War	FR-212	Aura	Enhanced Warbound Aura	requires-mapping
+Daemons of War	FR-212	Aura	Enhanced Warbound Aura	excluded-unmapped
 Daemons of War	FR-035	Aura	Furious Aura	parser-key
 Daemons of War	FR-213	Aura	Piercing Fighter Aura	parser-key
 Daemons of War	FR-214	Aura	Piercing Shooter Aura	parser-key
@@ -337,8 +337,8 @@ Daemons of War	FR-220	Spell	War Boon (3)	spell
 Daemons of War	FR-221	Spell	Flame of Destruction (3)	spell
 Dark Brothers	FR-222	Army-wide	Darkborn	parser-key
 Dark Brothers	FR-004	Special	Crossing Strike	parser-key
-Dark Brothers	FR-005	Special	Cumbersome	requires-mapping
-Dark Brothers	FR-223	Special	Enhanced Darkborn	requires-mapping
+Dark Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Dark Brothers	FR-223	Special	Enhanced Darkborn	excluded-unmapped
 Dark Brothers	FR-047	Special	Evasive	parser-key
 Dark Brothers	FR-048	Special	Mend	parser-key
 Dark Brothers	FR-224	Special	Rapid Ambush	parser-key
@@ -346,13 +346,13 @@ Dark Brothers	FR-049	Special	Re-Deployment	parser-key
 Dark Brothers	FR-050	Special	Smash	parser-key
 Dark Brothers	FR-026	Special	Stealth Buff	parser-key
 Dark Brothers	FR-032	Special	Unstoppable	parser-key
-Dark Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Dark Brothers	FR-052	Special	Vanguard	requires-mapping
-Dark Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Dark Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Dark Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Dark Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Dark Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Dark Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Dark Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Dark Brothers	FR-225	Aura	Enhanced Darkborn Aura	requires-mapping
+Dark Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Dark Brothers	FR-225	Aura	Enhanced Darkborn Aura	excluded-unmapped
 Dark Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Dark Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Dark Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -366,25 +366,25 @@ Dark Brothers	FR-229	Spell	Dark Trauma (3)	spell
 Dark Elf Raiders	FR-230	Army-wide	Harassing	parser-key
 Dark Elf Raiders	FR-231	Special	Agile	parser-key
 Dark Elf Raiders	FR-004	Special	Crossing Strike	parser-key
-Dark Elf Raiders	FR-124	Special	Dodge	requires-mapping
-Dark Elf Raiders	FR-232	Special	Enhanced Harassing	requires-mapping
+Dark Elf Raiders	FR-124	Special	Dodge	excluded-unmapped
+Dark Elf Raiders	FR-232	Special	Enhanced Harassing	excluded-unmapped
 Dark Elf Raiders	FR-105	Special	Heavy Impact(X)	parser-key
 Dark Elf Raiders	FR-011	Special	Infiltrate	parser-key
 Dark Elf Raiders	FR-106	Special	Lacerate	parser-key
 Dark Elf Raiders	FR-233	Special	Martial Prowess	parser-key
 Dark Elf Raiders	FR-099	Special	Melee Slayer	parser-key
-Dark Elf Raiders	FR-234	Special	Piercing Frenzy	requires-mapping
+Dark Elf Raiders	FR-234	Special	Piercing Frenzy	excluded-unmapped
 Dark Elf Raiders	FR-235	Special	Precision Fighting Mark	parser-key
 Dark Elf Raiders	FR-194	Special	Regeneration Buff	parser-key
 Dark Elf Raiders	FR-020	Special	Regenerative Strength	parser-key
 Dark Elf Raiders	FR-030	Special	Unpredictable Fighter	parser-key
 Dark Elf Raiders	FR-032	Special	Unstoppable	parser-key
-Dark Elf Raiders	FR-052	Special	Vanguard	requires-mapping
-Dark Elf Raiders	FR-056	Aura	Bravery Aura	requires-mapping
-Dark Elf Raiders	FR-236	Aura	Enhanced Harassing Aura	requires-mapping
+Dark Elf Raiders	FR-052	Special	Vanguard	excluded-unmapped
+Dark Elf Raiders	FR-056	Aura	Bravery Aura	excluded-unmapped
+Dark Elf Raiders	FR-236	Aura	Enhanced Harassing Aura	excluded-unmapped
 Dark Elf Raiders	FR-035	Aura	Furious Aura	parser-key
 Dark Elf Raiders	FR-057	Aura	Melee Shrouding Aura	parser-key
-Dark Elf Raiders	FR-082	Aura	Piercing Marksman Aura	requires-mapping
+Dark Elf Raiders	FR-082	Aura	Piercing Marksman Aura	excluded-unmapped
 Dark Elf Raiders	FR-237	Spell	Psy-Adrenaline (1)	spell
 Dark Elf Raiders	FR-238	Spell	Art of Pain (1)	spell
 Dark Elf Raiders	FR-239	Spell	Raiding Drugs (2)	spell
@@ -392,25 +392,25 @@ Dark Elf Raiders	FR-240	Spell	Snake Bite (2)	spell
 Dark Elf Raiders	FR-241	Spell	Fade in the Dark (3)	spell
 Dark Elf Raiders	FR-242	Spell	Holistic Suffering (3)	spell
 Dark Prime Brothers	FR-222	Army-wide	Darkborn	parser-key
-Dark Prime Brothers	FR-005	Special	Cumbersome	requires-mapping
-Dark Prime Brothers	FR-223	Special	Enhanced Darkborn	requires-mapping
+Dark Prime Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Dark Prime Brothers	FR-223	Special	Enhanced Darkborn	excluded-unmapped
 Dark Prime Brothers	FR-047	Special	Evasive	parser-key
 Dark Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Dark Prime Brothers	FR-048	Special	Mend	parser-key
-Dark Prime Brothers	FR-100	Special	Pierce	requires-mapping
+Dark Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
 Dark Prime Brothers	FR-015	Special	Precise	parser-key
 Dark Prime Brothers	FR-224	Special	Rapid Ambush	parser-key
 Dark Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Dark Prime Brothers	FR-049	Special	Re-Deployment	parser-key
 Dark Prime Brothers	FR-021	Special	Retaliate(X)	parser-key
 Dark Prime Brothers	FR-032	Special	Unstoppable	parser-key
-Dark Prime Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Dark Prime Brothers	FR-052	Special	Vanguard	requires-mapping
-Dark Prime Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Dark Prime Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Dark Prime Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Dark Prime Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Dark Prime Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Dark Prime Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Dark Prime Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Dark Prime Brothers	FR-225	Aura	Enhanced Darkborn Aura	requires-mapping
+Dark Prime Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Dark Prime Brothers	FR-225	Aura	Enhanced Darkborn Aura	excluded-unmapped
 Dark Prime Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Dark Prime Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Dark Prime Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -422,23 +422,23 @@ Dark Prime Brothers	FR-063	Spell	Lightning Fog (2)	spell
 Dark Prime Brothers	FR-228	Spell	Blessed Shroud (3)	spell
 Dark Prime Brothers	FR-243	Spell	Dark Wound (3)	spell
 Dwarf Guilds	FR-244	Army-wide	Sturdy	parser-key
-Dwarf Guilds	FR-005	Special	Cumbersome	requires-mapping
-Dwarf Guilds	FR-245	Special	Enhanced Sturdy	requires-mapping
+Dwarf Guilds	FR-005	Special	Cumbersome	excluded-unmapped
+Dwarf Guilds	FR-245	Special	Enhanced Sturdy	excluded-unmapped
 Dwarf Guilds	FR-069	Special	Fortified	parser-key
 Dwarf Guilds	FR-011	Special	Infiltrate	parser-key
 Dwarf Guilds	FR-099	Special	Melee Slayer	parser-key
 Dwarf Guilds	FR-048	Special	Mend	parser-key
-Dwarf Guilds	FR-246	Special	Precision Frenzy	requires-mapping
-Dwarf Guilds	FR-107	Special	Scourge	requires-mapping
+Dwarf Guilds	FR-246	Special	Precision Frenzy	excluded-unmapped
+Dwarf Guilds	FR-107	Special	Scourge	excluded-unmapped
 Dwarf Guilds	FR-247	Special	Speed Debuff	parser-key
 Dwarf Guilds	FR-248	Special	Swift	parser-key
-Dwarf Guilds	FR-029	Special	Unique Hero	requires-mapping
+Dwarf Guilds	FR-029	Special	Unique Hero	excluded-unmapped
 Dwarf Guilds	FR-032	Special	Unstoppable	parser-key
-Dwarf Guilds	FR-033	Special	Unwieldy	requires-mapping
-Dwarf Guilds	FR-249	Aura	Enhanced Sturdy Aura	requires-mapping
+Dwarf Guilds	FR-033	Special	Unwieldy	excluded-unmapped
+Dwarf Guilds	FR-249	Aura	Enhanced Sturdy Aura	excluded-unmapped
 Dwarf Guilds	FR-250	Aura	Ignores Cover when Shooting Aura	parser-key
-Dwarf Guilds	FR-036	Aura	Increased Shooting Range Aura	requires-mapping
-Dwarf Guilds	FR-251	Aura	Infiltrate Aura	requires-mapping
+Dwarf Guilds	FR-036	Aura	Increased Shooting Range Aura	excluded-unmapped
+Dwarf Guilds	FR-251	Aura	Infiltrate Aura	excluded-unmapped
 Dwarf Guilds	FR-039	Aura	Regeneration Aura	parser-key
 Dwarf Guilds	FR-134	Aura	Stealth Aura	parser-key
 Dwarf Guilds	FR-252	Aura	Swift Aura	parser-key
@@ -451,19 +451,19 @@ Dwarf Guilds	FR-258	Spell	Armor Rune (3)	spell
 Dwarf Guilds	FR-259	Spell	Breaking Rune (3)	spell
 Elven Jesters	FR-260	Army-wide	Rapid Blink	parser-key
 Elven Jesters	FR-261	Special	Ambush Re-Deployment	parser-key
-Elven Jesters	FR-262	Special	Ambushing Piercing Shot	requires-mapping
+Elven Jesters	FR-262	Special	Ambushing Piercing Shot	excluded-unmapped
 Elven Jesters	FR-263	Special	Destructive	parser-key
-Elven Jesters	FR-264	Special	Enhanced Rapid Blink	requires-mapping
-Elven Jesters	FR-265	Special	Infiltrating Precision Strike	requires-mapping
+Elven Jesters	FR-264	Special	Enhanced Rapid Blink	excluded-unmapped
+Elven Jesters	FR-265	Special	Infiltrating Precision Strike	excluded-unmapped
 Elven Jesters	FR-210	Special	Repel Ambushers	parser-key
-Elven Jesters	FR-266	Special	Slayer	requires-mapping
+Elven Jesters	FR-266	Special	Slayer	excluded-unmapped
 Elven Jesters	FR-267	Special	Slayer Mark	parser-key
-Elven Jesters	FR-268	Special	Takedown Shot(X)	requires-mapping
+Elven Jesters	FR-268	Special	Takedown Shot(X)	excluded-unmapped
 Elven Jesters	FR-028	Special	Takedown Strike(X)	parser-key
-Elven Jesters	FR-269	Aura	Enhanced Rapid Blink Aura	requires-mapping
-Elven Jesters	FR-036	Aura	Increased Shooting Range Aura	requires-mapping
+Elven Jesters	FR-269	Aura	Enhanced Rapid Blink Aura	excluded-unmapped
+Elven Jesters	FR-036	Aura	Increased Shooting Range Aura	excluded-unmapped
 Elven Jesters	FR-215	Aura	Shielded Aura	parser-key
-Elven Jesters	FR-168	Aura	Teleport Aura	requires-mapping
+Elven Jesters	FR-168	Aura	Teleport Aura	excluded-unmapped
 Elven Jesters	FR-253	Aura	Unpredictable Fighter Aura	parser-key
 Elven Jesters	FR-270	Spell	Asphyxiating Fog (1)	spell
 Elven Jesters	FR-271	Spell	Blades of Discord (1)	spell
@@ -476,24 +476,24 @@ Eternal Dynasty	FR-143	Special	Ambush Beacon	parser-key
 Eternal Dynasty	FR-277	Special	Bounding	parser-key
 Eternal Dynasty	FR-278	Special	Casting Buff	parser-key
 Eternal Dynasty	FR-263	Special	Destructive	parser-key
-Eternal Dynasty	FR-279	Special	Enhanced Clan Warrior	requires-mapping
+Eternal Dynasty	FR-279	Special	Enhanced Clan Warrior	excluded-unmapped
 Eternal Dynasty	FR-069	Special	Fortified	parser-key
-Eternal Dynasty	FR-010	Special	Imprecise	requires-mapping
+Eternal Dynasty	FR-010	Special	Imprecise	excluded-unmapped
 Eternal Dynasty	FR-280	Special	Increased Shooting Range Mark	parser-key
-Eternal Dynasty	FR-281	Special	Precision Fighter	requires-mapping
-Eternal Dynasty	FR-282	Special	Rapid Advance	requires-mapping
+Eternal Dynasty	FR-281	Special	Precision Fighter	excluded-unmapped
+Eternal Dynasty	FR-282	Special	Rapid Advance	excluded-unmapped
 Eternal Dynasty	FR-210	Special	Repel Ambushers	parser-key
 Eternal Dynasty	FR-162	Special	Teleport	parser-key
-Eternal Dynasty	FR-029	Special	Unique Hero	requires-mapping
+Eternal Dynasty	FR-029	Special	Unique Hero	excluded-unmapped
 Eternal Dynasty	FR-030	Special	Unpredictable Fighter	parser-key
 Eternal Dynasty	FR-032	Special	Unstoppable	parser-key
 Eternal Dynasty	FR-283	Special	Vengeance	parser-key
-Eternal Dynasty	FR-053	Special	Versatile Expert	requires-mapping
-Eternal Dynasty	FR-150	Aura	Counter in Melee Aura	requires-mapping
-Eternal Dynasty	FR-284	Aura	Enhanced Clan Warrior Aura	requires-mapping
+Eternal Dynasty	FR-053	Special	Versatile Expert	excluded-unmapped
+Eternal Dynasty	FR-150	Aura	Counter in Melee Aura	parser-key
+Eternal Dynasty	FR-284	Aura	Enhanced Clan Warrior Aura	excluded-unmapped
 Eternal Dynasty	FR-165	Aura	Fearless Aura	parser-key
 Eternal Dynasty	FR-285	Aura	Ignores Cover Aura	parser-key
-Eternal Dynasty	FR-082	Aura	Piercing Marksman Aura	requires-mapping
+Eternal Dynasty	FR-082	Aura	Piercing Marksman Aura	excluded-unmapped
 Eternal Dynasty	FR-286	Aura	Precision Fighter Aura	parser-key
 Eternal Dynasty	FR-287	Aura	Rapid Advance Aura	parser-key
 Eternal Dynasty	FR-038	Aura	Rapid Charge Aura	parser-key
@@ -507,24 +507,24 @@ Eternal Dynasty	FR-293	Spell	Soul Spear (3)	spell
 Goblin Reclaimers	FR-294	Army-wide	Mischievous	parser-key
 Goblin Reclaimers	FR-231	Special	Agile	parser-key
 Goblin Reclaimers	FR-277	Special	Bounding	parser-key
-Goblin Reclaimers	FR-005	Special	Cumbersome	requires-mapping
+Goblin Reclaimers	FR-005	Special	Cumbersome	excluded-unmapped
 Goblin Reclaimers	FR-103	Special	Dangerous Terrain Debuff	parser-key
 Goblin Reclaimers	FR-295	Special	Deathstrike(X)	parser-key
-Goblin Reclaimers	FR-296	Special	Enhanced Mischievous	requires-mapping
+Goblin Reclaimers	FR-296	Special	Enhanced Mischievous	excluded-unmapped
 Goblin Reclaimers	FR-145	Special	Good Shot	parser-key
 Goblin Reclaimers	FR-297	Special	Hazardous	parser-key
-Goblin Reclaimers	FR-010	Special	Imprecise	requires-mapping
+Goblin Reclaimers	FR-010	Special	Imprecise	excluded-unmapped
 Goblin Reclaimers	FR-298	Special	Instinctive	parser-key
 Goblin Reclaimers	FR-049	Special	Re-Deployment	parser-key
 Goblin Reclaimers	FR-021	Special	Retaliate(X)	parser-key
-Goblin Reclaimers	FR-029	Special	Unique Hero	requires-mapping
+Goblin Reclaimers	FR-029	Special	Unique Hero	excluded-unmapped
 Goblin Reclaimers	FR-030	Special	Unpredictable Fighter	parser-key
 Goblin Reclaimers	FR-299	Special	Unpredictable Shooter	parser-key
-Goblin Reclaimers	FR-300	Special	Unpredictable Shooter Mark	requires-mapping
+Goblin Reclaimers	FR-300	Special	Unpredictable Shooter Mark	excluded-unmapped
 Goblin Reclaimers	FR-032	Special	Unstoppable	parser-key
-Goblin Reclaimers	FR-052	Special	Vanguard	requires-mapping
-Goblin Reclaimers	FR-056	Aura	Bravery Aura	requires-mapping
-Goblin Reclaimers	FR-301	Aura	Enhanced Mischievous Aura	requires-mapping
+Goblin Reclaimers	FR-052	Special	Vanguard	excluded-unmapped
+Goblin Reclaimers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Goblin Reclaimers	FR-301	Aura	Enhanced Mischievous Aura	excluded-unmapped
 Goblin Reclaimers	FR-302	Aura	Melee Evasion Aura	parser-key
 Goblin Reclaimers	FR-286	Aura	Precision Fighter Aura	parser-key
 Goblin Reclaimers	FR-303	Aura	Quick Shot Aura	parser-key
@@ -538,20 +538,20 @@ Goblin Reclaimers	FR-309	Spell	Pow! (3)	spell
 Havoc Brothers	FR-310	Army-wide	Havocbound	parser-key
 Havoc Brothers	FR-004	Special	Crossing Strike	parser-key
 Havoc Brothers	FR-103	Special	Dangerous Terrain Debuff	parser-key
-Havoc Brothers	FR-311	Special	Enhanced Havocbound	requires-mapping
+Havoc Brothers	FR-311	Special	Enhanced Havocbound	excluded-unmapped
 Havoc Brothers	FR-105	Special	Heavy Impact(X)	parser-key
 Havoc Brothers	FR-048	Special	Mend	parser-key
-Havoc Brothers	FR-107	Special	Scourge	requires-mapping
-Havoc Brothers	FR-025	Special	Spell Resistance	requires-mapping
+Havoc Brothers	FR-107	Special	Scourge	excluded-unmapped
+Havoc Brothers	FR-025	Special	Spell Resistance	excluded-unmapped
 Havoc Brothers	FR-108	Special	Unpredictable	parser-key
 Havoc Brothers	FR-030	Special	Unpredictable Fighter	parser-key
 Havoc Brothers	FR-032	Special	Unstoppable	parser-key
-Havoc Brothers	FR-053	Special	Versatile Expert	requires-mapping
-Havoc Brothers	FR-312	Aura	Enhanced Havocbound Aura	requires-mapping
+Havoc Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
+Havoc Brothers	FR-312	Aura	Enhanced Havocbound Aura	excluded-unmapped
 Havoc Brothers	FR-035	Aura	Furious Aura	parser-key
 Havoc Brothers	FR-110	Aura	Relentless Aura	parser-key
 Havoc Brothers	FR-111	Aura	Scout Aura	parser-key
-Havoc Brothers	FR-112	Aura	Spell Resistance Aura	requires-mapping
+Havoc Brothers	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
 Havoc Brothers	FR-113	Aura	Steadfast Aura	parser-key
 Havoc Brothers	FR-114	Aura	Versatile Defense Aura	parser-key
 Havoc Brothers	FR-313	Spell	Cursed Stride (1)	spell
@@ -564,25 +564,25 @@ High Elf Fleets	FR-319	Army-wide	Highborn	parser-key
 High Elf Fleets	FR-231	Special	Agile	parser-key
 High Elf Fleets	FR-002	Special	Caster Group	parser-key
 High Elf Fleets	FR-003	Special	Crossing Attack(X)	parser-key
-High Elf Fleets	FR-005	Special	Cumbersome	requires-mapping
-High Elf Fleets	FR-320	Special	Enhanced Highborn	requires-mapping
+High Elf Fleets	FR-005	Special	Cumbersome	excluded-unmapped
+High Elf Fleets	FR-320	Special	Enhanced Highborn	excluded-unmapped
 High Elf Fleets	FR-069	Special	Fortified	parser-key
 High Elf Fleets	FR-321	Special	Fracture	parser-key
 High Elf Fleets	FR-322	Special	Piercing Spotter	parser-key
 High Elf Fleets	FR-024	Special	Spell Conduit	parser-key
 High Elf Fleets	FR-162	Special	Teleport	parser-key
-High Elf Fleets	FR-029	Special	Unique Hero	requires-mapping
+High Elf Fleets	FR-029	Special	Unique Hero	excluded-unmapped
 High Elf Fleets	FR-299	Special	Unpredictable Shooter	parser-key
 High Elf Fleets	FR-032	Special	Unstoppable	parser-key
-High Elf Fleets	FR-033	Special	Unwieldy	requires-mapping
+High Elf Fleets	FR-033	Special	Unwieldy	excluded-unmapped
 High Elf Fleets	FR-323	Special	Unwieldy Debuff	parser-key
-High Elf Fleets	FR-324	Aura	Enhanced Highborn Aura	requires-mapping
+High Elf Fleets	FR-324	Aura	Enhanced Highborn Aura	excluded-unmapped
 High Elf Fleets	FR-131	Aura	Hit & Run Shooter Aura	parser-key
 High Elf Fleets	FR-039	Aura	Regeneration Aura	parser-key
 High Elf Fleets	FR-111	Aura	Scout Aura	parser-key
 High Elf Fleets	FR-083	Aura	Shred in Melee Aura	parser-key
 High Elf Fleets	FR-133	Aura	Shred when Shooting Aura	parser-key
-High Elf Fleets	FR-112	Aura	Spell Resistance Aura	requires-mapping
+High Elf Fleets	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
 High Elf Fleets	FR-134	Aura	Stealth Aura	parser-key
 High Elf Fleets	FR-325	Spell	Creator of Illusions (1)	spell
 High Elf Fleets	FR-326	Spell	Elemental Seeker (1)	spell
@@ -593,8 +593,8 @@ High Elf Fleets	FR-330	Spell	Psy-Destruction (3)	spell
 Human Defense Force	FR-331	Army-wide	Hold the Line	parser-key
 Human Defense Force	FR-332	Special	Bane in Melee Buff	parser-key
 Human Defense Force	FR-333	Special	Coordinate	parser-key
-Human Defense Force	FR-005	Special	Cumbersome	requires-mapping
-Human Defense Force	FR-334	Special	Enhanced Hold the Line	requires-mapping
+Human Defense Force	FR-005	Special	Cumbersome	excluded-unmapped
+Human Defense Force	FR-334	Special	Enhanced Hold the Line	excluded-unmapped
 Human Defense Force	FR-335	Special	Entrenched Buff	parser-key
 Human Defense Force	FR-336	Special	Extended Buff Range	parser-key
 Human Defense Force	FR-069	Special	Fortified	parser-key
@@ -606,9 +606,9 @@ Human Defense Force	FR-075	Special	Precision Shooter Buff	parser-key
 Human Defense Force	FR-339	Special	Rapid Advance Buff	parser-key
 Human Defense Force	FR-340	Special	Relentless Mark	parser-key
 Human Defense Force	FR-210	Special	Repel Ambushers	parser-key
-Human Defense Force	FR-029	Special	Unique Hero	requires-mapping
+Human Defense Force	FR-029	Special	Unique Hero	excluded-unmapped
 Human Defense Force	FR-032	Special	Unstoppable	parser-key
-Human Defense Force	FR-341	Aura	Enhanced Hold the Line Aura	requires-mapping
+Human Defense Force	FR-341	Aura	Enhanced Hold the Line Aura	excluded-unmapped
 Human Defense Force	FR-039	Aura	Regeneration Aura	parser-key
 Human Defense Force	FR-342	Spell	Shock Speed (1)	spell
 Human Defense Force	FR-343	Spell	Expel Threat (1)	spell
@@ -626,26 +626,26 @@ Human Inquisition	FR-350	Special	Hit & Run	parser-key
 Human Inquisition	FR-011	Special	Infiltrate	parser-key
 Human Inquisition	FR-351	Special	Piercing Tag(X)	parser-key
 Human Inquisition	FR-159	Special	Protected	parser-key
-Human Inquisition	FR-352	Special	Quick Throw	requires-mapping
+Human Inquisition	FR-352	Special	Quick Throw	excluded-unmapped
 Human Inquisition	FR-210	Special	Repel Ambushers	parser-key
 Human Inquisition	FR-160	Special	Spell Accumulator(X)	parser-key
 Human Inquisition	FR-024	Special	Spell Conduit	parser-key
-Human Inquisition	FR-078	Special	Spell Drain	requires-mapping
-Human Inquisition	FR-025	Special	Spell Resistance	requires-mapping
+Human Inquisition	FR-078	Special	Spell Drain	excluded-unmapped
+Human Inquisition	FR-025	Special	Spell Resistance	excluded-unmapped
 Human Inquisition	FR-027	Special	Surprise Attack(X)	parser-key
-Human Inquisition	FR-268	Special	Takedown Shot(X)	requires-mapping
+Human Inquisition	FR-268	Special	Takedown Shot(X)	excluded-unmapped
 Human Inquisition	FR-162	Special	Teleport	parser-key
 Human Inquisition	FR-299	Special	Unpredictable Shooter	parser-key
 Human Inquisition	FR-032	Special	Unstoppable	parser-key
 Human Inquisition	FR-164	Aura	Bounding Aura	parser-key
-Human Inquisition	FR-056	Aura	Bravery Aura	requires-mapping
+Human Inquisition	FR-056	Aura	Bravery Aura	excluded-unmapped
 Human Inquisition	FR-353	Aura	Defensive Growth Aura	parser-key
 Human Inquisition	FR-035	Aura	Furious Aura	parser-key
 Human Inquisition	FR-286	Aura	Precision Fighter Aura	parser-key
 Human Inquisition	FR-354	Aura	Precision Shooter Aura	parser-key
 Human Inquisition	FR-039	Aura	Regeneration Aura	parser-key
 Human Inquisition	FR-083	Aura	Shred in Melee Aura	parser-key
-Human Inquisition	FR-112	Aura	Spell Resistance Aura	requires-mapping
+Human Inquisition	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
 Human Inquisition	FR-134	Aura	Stealth Aura	parser-key
 Human Inquisition	FR-342	Spell	Shock Speed (1)	spell
 Human Inquisition	FR-343	Spell	Expel Threat (1)	spell
@@ -657,7 +657,7 @@ Infected Colonies	FR-357	Army-wide	Infected	parser-key
 Infected Colonies	FR-004	Special	Crossing Strike	parser-key
 Infected Colonies	FR-295	Special	Deathstrike(X)	parser-key
 Infected Colonies	FR-188	Special	Decimate	parser-key
-Infected Colonies	FR-358	Special	Enhanced Infected	requires-mapping
+Infected Colonies	FR-358	Special	Enhanced Infected	excluded-unmapped
 Infected Colonies	FR-126	Special	Hit & Run Shooter	parser-key
 Infected Colonies	FR-016	Special	Precision Debuff	parser-key
 Infected Colonies	FR-359	Special	Precision Growth	parser-key
@@ -665,8 +665,8 @@ Infected Colonies	FR-194	Special	Regeneration Buff	parser-key
 Infected Colonies	FR-023	Special	Spawn(X)	excluded-multi-unit
 Infected Colonies	FR-030	Special	Unpredictable Fighter	parser-key
 Infected Colonies	FR-032	Special	Unstoppable	parser-key
-Infected Colonies	FR-052	Special	Vanguard	requires-mapping
-Infected Colonies	FR-360	Aura	Enhanced Infected Aura	requires-mapping
+Infected Colonies	FR-052	Special	Vanguard	excluded-unmapped
+Infected Colonies	FR-360	Aura	Enhanced Infected Aura	excluded-unmapped
 Infected Colonies	FR-080	Aura	Fast Aura	parser-key
 Infected Colonies	FR-081	Aura	Fortified Aura	parser-key
 Infected Colonies	FR-361	Aura	No Retreat Aura	parser-key
@@ -679,12 +679,12 @@ Infected Colonies	FR-367	Spell	Volatile Infection (2)	spell
 Infected Colonies	FR-368	Spell	Violent Onslaught (3)	spell
 Infected Colonies	FR-369	Spell	Bio-Horror (3)	spell
 Jackals	FR-370	Army-wide	Scrapper	parser-key
-Jackals	FR-262	Special	Ambushing Piercing Shot	requires-mapping
+Jackals	FR-262	Special	Ambushing Piercing Shot	excluded-unmapped
 Jackals	FR-277	Special	Bounding	parser-key
 Jackals	FR-003	Special	Crossing Attack(X)	parser-key
 Jackals	FR-123	Special	Disintegrate	parser-key
-Jackals	FR-124	Special	Dodge	requires-mapping
-Jackals	FR-371	Special	Enhanced Scrapper	requires-mapping
+Jackals	FR-124	Special	Dodge	excluded-unmapped
+Jackals	FR-371	Special	Enhanced Scrapper	excluded-unmapped
 Jackals	FR-105	Special	Heavy Impact(X)	parser-key
 Jackals	FR-172	Special	Mind Control	parser-key
 Jackals	FR-337	Special	Morale Debuff	parser-key
@@ -693,9 +693,9 @@ Jackals	FR-372	Special	Precision Tag(X)	parser-key
 Jackals	FR-210	Special	Repel Ambushers	parser-key
 Jackals	FR-373	Special	Shatter	parser-key
 Jackals	FR-211	Special	Shielded	parser-key
-Jackals	FR-029	Special	Unique Hero	requires-mapping
+Jackals	FR-029	Special	Unique Hero	excluded-unmapped
 Jackals	FR-032	Special	Unstoppable	parser-key
-Jackals	FR-374	Aura	Enhanced Scrapper Aura	requires-mapping
+Jackals	FR-374	Aura	Enhanced Scrapper Aura	excluded-unmapped
 Jackals	FR-286	Aura	Precision Fighter Aura	parser-key
 Jackals	FR-132	Aura	Ranged Shrouding Aura	parser-key
 Jackals	FR-111	Aura	Scout Aura	parser-key
@@ -708,8 +708,8 @@ Jackals	FR-378	Spell	Power Maw (2)	spell
 Jackals	FR-379	Spell	Psy-Hunter (3)	spell
 Jackals	FR-380	Spell	Quill Blast (3)	spell
 Knight Brothers	FR-381	Army-wide	Knightborn	parser-key
-Knight Brothers	FR-005	Special	Cumbersome	requires-mapping
-Knight Brothers	FR-382	Special	Enhanced Knightborn	requires-mapping
+Knight Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Knight Brothers	FR-382	Special	Enhanced Knightborn	excluded-unmapped
 Knight Brothers	FR-047	Special	Evasive	parser-key
 Knight Brothers	FR-048	Special	Mend	parser-key
 Knight Brothers	FR-019	Special	Ravage(X)	parser-key
@@ -717,12 +717,12 @@ Knight Brothers	FR-049	Special	Re-Deployment	parser-key
 Knight Brothers	FR-050	Special	Smash	parser-key
 Knight Brothers	FR-162	Special	Teleport	parser-key
 Knight Brothers	FR-032	Special	Unstoppable	parser-key
-Knight Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Knight Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Knight Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Knight Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Knight Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Knight Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Knight Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Knight Brothers	FR-383	Aura	Enhanced Knightborn Aura	requires-mapping
+Knight Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Knight Brothers	FR-383	Aura	Enhanced Knightborn Aura	excluded-unmapped
 Knight Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Knight Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Knight Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -734,24 +734,24 @@ Knight Brothers	FR-387	Spell	Purge the Impure (2)	spell
 Knight Brothers	FR-388	Spell	Banishing Sigil (3)	spell
 Knight Brothers	FR-389	Spell	Knight Trauma (3)	spell
 Knight Prime Brothers	FR-381	Army-wide	Knightborn	parser-key
-Knight Prime Brothers	FR-005	Special	Cumbersome	requires-mapping
-Knight Prime Brothers	FR-382	Special	Enhanced Knightborn	requires-mapping
+Knight Prime Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Knight Prime Brothers	FR-382	Special	Enhanced Knightborn	excluded-unmapped
 Knight Prime Brothers	FR-047	Special	Evasive	parser-key
 Knight Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Knight Prime Brothers	FR-048	Special	Mend	parser-key
-Knight Prime Brothers	FR-100	Special	Pierce	requires-mapping
+Knight Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
 Knight Prime Brothers	FR-015	Special	Precise	parser-key
 Knight Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Knight Prime Brothers	FR-049	Special	Re-Deployment	parser-key
 Knight Prime Brothers	FR-021	Special	Retaliate(X)	parser-key
 Knight Prime Brothers	FR-032	Special	Unstoppable	parser-key
-Knight Prime Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Knight Prime Brothers	FR-052	Special	Vanguard	requires-mapping
-Knight Prime Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Knight Prime Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Knight Prime Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Knight Prime Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Knight Prime Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Knight Prime Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Knight Prime Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Knight Prime Brothers	FR-383	Aura	Enhanced Knightborn Aura	requires-mapping
+Knight Prime Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Knight Prime Brothers	FR-383	Aura	Enhanced Knightborn Aura	excluded-unmapped
 Knight Prime Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Knight Prime Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Knight Prime Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -765,23 +765,23 @@ Knight Prime Brothers	FR-390	Spell	Knight Wound (3)	spell
 Lust Disciples	FR-169	Army-wide	Lustbound	parser-key
 Lust Disciples	FR-004	Special	Crossing Strike	parser-key
 Lust Disciples	FR-103	Special	Dangerous Terrain Debuff	parser-key
-Lust Disciples	FR-170	Special	Enhanced Lustbound	requires-mapping
+Lust Disciples	FR-170	Special	Enhanced Lustbound	excluded-unmapped
 Lust Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 Lust Disciples	FR-171	Special	Melee Evasion	parser-key
 Lust Disciples	FR-099	Special	Melee Slayer	parser-key
 Lust Disciples	FR-048	Special	Mend	parser-key
-Lust Disciples	FR-173	Special	Obliterate	requires-mapping
-Lust Disciples	FR-174	Special	Quick Shot	requires-mapping
-Lust Disciples	FR-107	Special	Scourge	requires-mapping
+Lust Disciples	FR-173	Special	Obliterate	excluded-unmapped
+Lust Disciples	FR-174	Special	Quick Shot	excluded-unmapped
+Lust Disciples	FR-107	Special	Scourge	excluded-unmapped
 Lust Disciples	FR-108	Special	Unpredictable	parser-key
 Lust Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 Lust Disciples	FR-032	Special	Unstoppable	parser-key
-Lust Disciples	FR-053	Special	Versatile Expert	requires-mapping
-Lust Disciples	FR-176	Aura	Enhanced Lustbound Aura	requires-mapping
+Lust Disciples	FR-053	Special	Versatile Expert	excluded-unmapped
+Lust Disciples	FR-176	Aura	Enhanced Lustbound Aura	excluded-unmapped
 Lust Disciples	FR-035	Aura	Furious Aura	parser-key
 Lust Disciples	FR-110	Aura	Relentless Aura	parser-key
 Lust Disciples	FR-111	Aura	Scout Aura	parser-key
-Lust Disciples	FR-112	Aura	Spell Resistance Aura	requires-mapping
+Lust Disciples	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
 Lust Disciples	FR-113	Aura	Steadfast Aura	parser-key
 Lust Disciples	FR-114	Aura	Versatile Defense Aura	parser-key
 Lust Disciples	FR-181	Spell	Combat Ecstasy (1)	spell
@@ -796,18 +796,18 @@ Machine Cults	FR-277	Special	Bounding	parser-key
 Machine Cults	FR-003	Special	Crossing Attack(X)	parser-key
 Machine Cults	FR-004	Special	Crossing Strike	parser-key
 Machine Cults	FR-392	Special	Demolish	parser-key
-Machine Cults	FR-393	Special	Enhanced Machine-Fog	requires-mapping
-Machine Cults	FR-394	Special	Grounded Evasion	requires-mapping
+Machine Cults	FR-393	Special	Enhanced Machine-Fog	excluded-unmapped
+Machine Cults	FR-394	Special	Grounded Evasion	excluded-unmapped
 Machine Cults	FR-126	Special	Hit & Run Shooter	parser-key
 Machine Cults	FR-099	Special	Melee Slayer	parser-key
 Machine Cults	FR-048	Special	Mend	parser-key
-Machine Cults	FR-395	Special	Piercing Debuff	requires-mapping
+Machine Cults	FR-395	Special	Piercing Debuff	excluded-unmapped
 Machine Cults	FR-032	Special	Unstoppable	parser-key
-Machine Cults	FR-396	Special	Versatile Warrior	requires-mapping
-Machine Cults	FR-397	Aura	Enhanced Machine-Fog Aura	requires-mapping
+Machine Cults	FR-396	Special	Versatile Warrior	excluded-unmapped
+Machine Cults	FR-397	Aura	Enhanced Machine-Fog Aura	excluded-unmapped
 Machine Cults	FR-057	Aura	Melee Shrouding Aura	parser-key
 Machine Cults	FR-398	Aura	Rending when Shooting Aura	parser-key
-Machine Cults	FR-168	Aura	Teleport Aura	requires-mapping
+Machine Cults	FR-168	Aura	Teleport Aura	excluded-unmapped
 Machine Cults	FR-253	Aura	Unpredictable Fighter Aura	parser-key
 Machine Cults	FR-399	Spell	Cyborg Assault (1)	spell
 Machine Cults	FR-400	Spell	Power Beam (1)	spell
@@ -820,18 +820,18 @@ Orc Marauders	FR-231	Special	Agile	parser-key
 Orc Marauders	FR-406	Special	Bad Shot	parser-key
 Orc Marauders	FR-277	Special	Bounding	parser-key
 Orc Marauders	FR-004	Special	Crossing Strike	parser-key
-Orc Marauders	FR-407	Special	Enhanced Ferocious	requires-mapping
+Orc Marauders	FR-407	Special	Enhanced Ferocious	excluded-unmapped
 Orc Marauders	FR-105	Special	Heavy Impact(X)	parser-key
 Orc Marauders	FR-048	Special	Mend	parser-key
-Orc Marauders	FR-100	Special	Pierce	requires-mapping
-Orc Marauders	FR-408	Special	Precision Charge	requires-mapping
+Orc Marauders	FR-100	Special	Pierce	excluded-unmapped
+Orc Marauders	FR-408	Special	Precision Charge	excluded-unmapped
 Orc Marauders	FR-159	Special	Protected	parser-key
-Orc Marauders	FR-409	Special	Rending Mark	requires-mapping
+Orc Marauders	FR-409	Special	Rending Mark	excluded-unmapped
 Orc Marauders	FR-210	Special	Repel Ambushers	parser-key
-Orc Marauders	FR-025	Special	Spell Resistance	requires-mapping
-Orc Marauders	FR-029	Special	Unique Hero	requires-mapping
+Orc Marauders	FR-025	Special	Spell Resistance	excluded-unmapped
+Orc Marauders	FR-029	Special	Unique Hero	excluded-unmapped
 Orc Marauders	FR-032	Special	Unstoppable	parser-key
-Orc Marauders	FR-410	Aura	Enhanced Ferocious Aura	requires-mapping
+Orc Marauders	FR-410	Aura	Enhanced Ferocious Aura	excluded-unmapped
 Orc Marauders	FR-177	Aura	Hit & Run Fighter Aura	parser-key
 Orc Marauders	FR-213	Aura	Piercing Fighter Aura	parser-key
 Orc Marauders	FR-411	Aura	Precision Charge Aura	parser-key
@@ -848,22 +848,22 @@ Orc Marauders	FR-418	Spell	Psychic Vomit (3)	spell
 Plague Disciples	FR-187	Army-wide	Plaguebound	parser-key
 Plague Disciples	FR-103	Special	Dangerous Terrain Debuff	parser-key
 Plague Disciples	FR-188	Special	Decimate	parser-key
-Plague Disciples	FR-190	Special	Enhanced Plaguebound	requires-mapping
+Plague Disciples	FR-190	Special	Enhanced Plaguebound	excluded-unmapped
 Plague Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 Plague Disciples	FR-048	Special	Mend	parser-key
 Plague Disciples	FR-159	Special	Protected	parser-key
-Plague Disciples	FR-193	Special	Rapid Rush	requires-mapping
-Plague Disciples	FR-107	Special	Scourge	requires-mapping
+Plague Disciples	FR-193	Special	Rapid Rush	excluded-unmapped
+Plague Disciples	FR-107	Special	Scourge	excluded-unmapped
 Plague Disciples	FR-108	Special	Unpredictable	parser-key
 Plague Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 Plague Disciples	FR-032	Special	Unstoppable	parser-key
-Plague Disciples	FR-053	Special	Versatile Expert	requires-mapping
+Plague Disciples	FR-053	Special	Versatile Expert	excluded-unmapped
 Plague Disciples	FR-164	Aura	Bounding Aura	parser-key
-Plague Disciples	FR-196	Aura	Enhanced Plaguebound Aura	requires-mapping
+Plague Disciples	FR-196	Aura	Enhanced Plaguebound Aura	excluded-unmapped
 Plague Disciples	FR-035	Aura	Furious Aura	parser-key
 Plague Disciples	FR-110	Aura	Relentless Aura	parser-key
 Plague Disciples	FR-111	Aura	Scout Aura	parser-key
-Plague Disciples	FR-112	Aura	Spell Resistance Aura	requires-mapping
+Plague Disciples	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
 Plague Disciples	FR-113	Aura	Steadfast Aura	parser-key
 Plague Disciples	FR-114	Aura	Versatile Defense Aura	parser-key
 Plague Disciples	FR-200	Spell	Aura of Pestilence (1)	spell
@@ -872,23 +872,23 @@ Plague Disciples	FR-202	Spell	Blessed Virus (2)	spell
 Plague Disciples	FR-203	Spell	Rot Wave (2)	spell
 Plague Disciples	FR-204	Spell	Plague Boon (3)	spell
 Plague Disciples	FR-205	Spell	Plague Malediction (3)	spell
-Prime Brothers	FR-419	Army-wide	Primeborn	requires-mapping
-Prime Brothers	FR-005	Special	Cumbersome	requires-mapping
+Prime Brothers	FR-419	Army-wide	Primeborn	excluded-unmapped
+Prime Brothers	FR-005	Special	Cumbersome	excluded-unmapped
 Prime Brothers	FR-047	Special	Evasive	parser-key
 Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Prime Brothers	FR-048	Special	Mend	parser-key
-Prime Brothers	FR-100	Special	Pierce	requires-mapping
+Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
 Prime Brothers	FR-015	Special	Precise	parser-key
 Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Prime Brothers	FR-049	Special	Re-Deployment	parser-key
 Prime Brothers	FR-021	Special	Retaliate(X)	parser-key
 Prime Brothers	FR-032	Special	Unstoppable	parser-key
-Prime Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Prime Brothers	FR-052	Special	Vanguard	requires-mapping
-Prime Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Prime Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Prime Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Prime Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Prime Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Prime Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Prime Brothers	FR-056	Aura	Bravery Aura	requires-mapping
+Prime Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
 Prime Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Prime Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Prime Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -900,32 +900,32 @@ Prime Brothers	FR-063	Spell	Lightning Fog (2)	spell
 Prime Brothers	FR-064	Spell	Blessed Ammo (3)	spell
 Prime Brothers	FR-420	Spell	Mind Wound (3)	spell
 Ratmen Clans	FR-421	Army-wide	Scurry	parser-key
-Ratmen Clans	FR-005	Special	Cumbersome	requires-mapping
+Ratmen Clans	FR-005	Special	Cumbersome	excluded-unmapped
 Ratmen Clans	FR-422	Special	Defense Debuff	parser-key
-Ratmen Clans	FR-423	Special	Enhanced Scurry	requires-mapping
+Ratmen Clans	FR-423	Special	Enhanced Scurry	excluded-unmapped
 Ratmen Clans	FR-145	Special	Good Shot	parser-key
 Ratmen Clans	FR-297	Special	Hazardous	parser-key
 Ratmen Clans	FR-105	Special	Heavy Impact(X)	parser-key
 Ratmen Clans	FR-012	Special	No Retreat	parser-key
-Ratmen Clans	FR-424	Special	Predator Shooter	requires-mapping
-Ratmen Clans	FR-352	Special	Quick Throw	requires-mapping
+Ratmen Clans	FR-424	Special	Predator Shooter	excluded-unmapped
+Ratmen Clans	FR-352	Special	Quick Throw	excluded-unmapped
 Ratmen Clans	FR-019	Special	Ravage(X)	parser-key
 Ratmen Clans	FR-425	Special	Reinforcement	parser-key
 Ratmen Clans	FR-022	Special	Self-Destruct(X)	parser-key
 Ratmen Clans	FR-023	Special	Spawn(X)	excluded-multi-unit
-Ratmen Clans	FR-268	Special	Takedown Shot(X)	requires-mapping
+Ratmen Clans	FR-268	Special	Takedown Shot(X)	excluded-unmapped
 Ratmen Clans	FR-028	Special	Takedown Strike(X)	parser-key
-Ratmen Clans	FR-029	Special	Unique Hero	requires-mapping
+Ratmen Clans	FR-029	Special	Unique Hero	excluded-unmapped
 Ratmen Clans	FR-030	Special	Unpredictable Fighter	parser-key
 Ratmen Clans	FR-032	Special	Unstoppable	parser-key
-Ratmen Clans	FR-052	Special	Vanguard	requires-mapping
+Ratmen Clans	FR-052	Special	Vanguard	excluded-unmapped
 Ratmen Clans	FR-163	Aura	Ambush Aura	parser-key
-Ratmen Clans	FR-426	Aura	Enhanced Scurry Aura	requires-mapping
+Ratmen Clans	FR-426	Aura	Enhanced Scurry Aura	excluded-unmapped
 Ratmen Clans	FR-427	Aura	Evasive Aura	parser-key
 Ratmen Clans	FR-302	Aura	Melee Evasion Aura	parser-key
-Ratmen Clans	FR-178	Aura	Piercing Charge Aura	requires-mapping
+Ratmen Clans	FR-178	Aura	Piercing Charge Aura	excluded-unmapped
 Ratmen Clans	FR-354	Aura	Precision Shooter Aura	parser-key
-Ratmen Clans	FR-428	Aura	Predator Shooter Aura	requires-mapping
+Ratmen Clans	FR-428	Aura	Predator Shooter Aura	excluded-unmapped
 Ratmen Clans	FR-429	Spell	Adrenal Booster (1)	spell
 Ratmen Clans	FR-430	Spell	Power Surge (1)	spell
 Ratmen Clans	FR-431	Spell	Tech-Sickness (2)	spell
@@ -933,17 +933,17 @@ Ratmen Clans	FR-432	Spell	Focused Shock (2)	spell
 Ratmen Clans	FR-433	Spell	Enhanced Serum (3)	spell
 Ratmen Clans	FR-434	Spell	System Takeover (3)	spell
 Rebel Guerrillas	FR-435	Army-wide	Guerrilla	parser-key
-Rebel Guerrillas	FR-262	Special	Ambushing Piercing Shot	requires-mapping
-Rebel Guerrillas	FR-067	Special	Bravery Buff	requires-mapping
+Rebel Guerrillas	FR-262	Special	Ambushing Piercing Shot	excluded-unmapped
+Rebel Guerrillas	FR-067	Special	Bravery Buff	excluded-unmapped
 Rebel Guerrillas	FR-436	Special	Furious Mark	parser-key
 Rebel Guerrillas	FR-351	Special	Piercing Tag(X)	parser-key
 Rebel Guerrillas	FR-015	Special	Precise	parser-key
 Rebel Guerrillas	FR-437	Special	Reap	parser-key
 Rebel Guerrillas	FR-028	Special	Takedown Strike(X)	parser-key
 Rebel Guerrillas	FR-032	Special	Unstoppable	parser-key
-Rebel Guerrillas	FR-052	Special	Vanguard	requires-mapping
+Rebel Guerrillas	FR-052	Special	Vanguard	excluded-unmapped
 Rebel Guerrillas	FR-055	Aura	Bane when Shooting Aura	parser-key
-Rebel Guerrillas	FR-438	Aura	Enhanced Guerrilla Aura	requires-mapping
+Rebel Guerrillas	FR-438	Aura	Enhanced Guerrilla Aura	excluded-unmapped
 Rebel Guerrillas	FR-039	Aura	Regeneration Aura	parser-key
 Rebel Guerrillas	FR-198	Aura	Rending in Melee Aura	parser-key
 Rebel Guerrillas	FR-215	Aura	Shielded Aura	parser-key
@@ -955,16 +955,16 @@ Rebel Guerrillas	FR-442	Spell	Mind Breaker (2)	spell
 Rebel Guerrillas	FR-443	Spell	Deep Meditation (3)	spell
 Rebel Guerrillas	FR-444	Spell	Piercing Pulse (3)	spell
 Robot Legions	FR-445	Army-wide	Self-Repair	parser-key
-Robot Legions	FR-262	Special	Ambushing Piercing Shot	requires-mapping
+Robot Legions	FR-262	Special	Ambushing Piercing Shot	excluded-unmapped
 Robot Legions	FR-278	Special	Casting Buff	parser-key
-Robot Legions	FR-446	Special	Enhanced Self-Repair	requires-mapping
-Robot Legions	FR-447	Special	Enhanced Self-Repair Buff	requires-mapping
-Robot Legions	FR-010	Special	Imprecise	requires-mapping
+Robot Legions	FR-446	Special	Enhanced Self-Repair	excluded-unmapped
+Robot Legions	FR-447	Special	Enhanced Self-Repair Buff	excluded-unmapped
+Robot Legions	FR-010	Special	Imprecise	excluded-unmapped
 Robot Legions	FR-448	Special	Indirect Mark	parser-key
 Robot Legions	FR-011	Special	Infiltrate	parser-key
 Robot Legions	FR-048	Special	Mend	parser-key
 Robot Legions	FR-449	Special	Protection Feat	parser-key
-Robot Legions	FR-282	Special	Rapid Advance	requires-mapping
+Robot Legions	FR-282	Special	Rapid Advance	excluded-unmapped
 Robot Legions	FR-019	Special	Ravage(X)	parser-key
 Robot Legions	FR-210	Special	Repel Ambushers	parser-key
 Robot Legions	FR-373	Special	Shatter	parser-key
@@ -972,12 +972,12 @@ Robot Legions	FR-023	Special	Spawn(X)	excluded-multi-unit
 Robot Legions	FR-026	Special	Stealth Buff	parser-key
 Robot Legions	FR-248	Special	Swift	parser-key
 Robot Legions	FR-450	Special	Swift Buff	parser-key
-Robot Legions	FR-029	Special	Unique Hero	requires-mapping
+Robot Legions	FR-029	Special	Unique Hero	excluded-unmapped
 Robot Legions	FR-032	Special	Unstoppable	parser-key
 Robot Legions	FR-163	Aura	Ambush Aura	parser-key
 Robot Legions	FR-361	Aura	No Retreat Aura	parser-key
-Robot Legions	FR-178	Aura	Piercing Charge Aura	requires-mapping
-Robot Legions	FR-451	Aura	Protection Feat Aura	requires-mapping
+Robot Legions	FR-178	Aura	Piercing Charge Aura	excluded-unmapped
+Robot Legions	FR-451	Aura	Protection Feat Aura	excluded-unmapped
 Robot Legions	FR-452	Aura	Reanimation Aura	parser-key
 Robot Legions	FR-110	Aura	Relentless Aura	parser-key
 Robot Legions	FR-134	Aura	Stealth Aura	parser-key
@@ -992,8 +992,8 @@ Saurian Starhosts	FR-459	Army-wide	Primal	parser-key
 Saurian Starhosts	FR-460	Special	Bane Mark	parser-key
 Saurian Starhosts	FR-277	Special	Bounding	parser-key
 Saurian Starhosts	FR-004	Special	Crossing Strike	parser-key
-Saurian Starhosts	FR-461	Special	Enhanced Primal	requires-mapping
-Saurian Starhosts	FR-462	Special	Enhanced Primal Buff	requires-mapping
+Saurian Starhosts	FR-461	Special	Enhanced Primal	excluded-unmapped
+Saurian Starhosts	FR-462	Special	Enhanced Primal Buff	excluded-unmapped
 Saurian Starhosts	FR-047	Special	Evasive	parser-key
 Saurian Starhosts	FR-069	Special	Fortified	parser-key
 Saurian Starhosts	FR-145	Special	Good Shot	parser-key
@@ -1004,11 +1004,11 @@ Saurian Starhosts	FR-449	Special	Protection Feat	parser-key
 Saurian Starhosts	FR-149	Special	Puncture	parser-key
 Saurian Starhosts	FR-024	Special	Spell Conduit	parser-key
 Saurian Starhosts	FR-162	Special	Teleport	parser-key
-Saurian Starhosts	FR-029	Special	Unique Hero	requires-mapping
+Saurian Starhosts	FR-029	Special	Unique Hero	excluded-unmapped
 Saurian Starhosts	FR-030	Special	Unpredictable Fighter	parser-key
 Saurian Starhosts	FR-032	Special	Unstoppable	parser-key
-Saurian Starhosts	FR-052	Special	Vanguard	requires-mapping
-Saurian Starhosts	FR-150	Aura	Counter in Melee Aura	requires-mapping
+Saurian Starhosts	FR-052	Special	Vanguard	excluded-unmapped
+Saurian Starhosts	FR-150	Aura	Counter in Melee Aura	parser-key
 Saurian Starhosts	FR-038	Aura	Rapid Charge Aura	parser-key
 Saurian Starhosts	FR-398	Aura	Rending when Shooting Aura	parser-key
 Saurian Starhosts	FR-111	Aura	Scout Aura	parser-key
@@ -1020,7 +1020,7 @@ Saurian Starhosts	FR-467	Spell	Celestial Roar (3)	spell
 Saurian Starhosts	FR-468	Spell	Jaguar Blaze (3)	spell
 Soul-Snatcher Cults	FR-469	Army-wide	Fanatic	parser-key
 Soul-Snatcher Cults	FR-277	Special	Bounding	parser-key
-Soul-Snatcher Cults	FR-470	Special	Grounded Defense	requires-mapping
+Soul-Snatcher Cults	FR-470	Special	Grounded Defense	excluded-unmapped
 Soul-Snatcher Cults	FR-471	Special	Increased Shooting Range Buff	parser-key
 Soul-Snatcher Cults	FR-172	Special	Mind Control	parser-key
 Soul-Snatcher Cults	FR-472	Special	Precision Shooting Mark	parser-key
@@ -1032,7 +1032,7 @@ Soul-Snatcher Cults	FR-024	Special	Spell Conduit	parser-key
 Soul-Snatcher Cults	FR-028	Special	Takedown Strike(X)	parser-key
 Soul-Snatcher Cults	FR-162	Special	Teleport	parser-key
 Soul-Snatcher Cults	FR-032	Special	Unstoppable	parser-key
-Soul-Snatcher Cults	FR-474	Aura	Grounded Defense Aura	requires-mapping
+Soul-Snatcher Cults	FR-474	Aura	Grounded Defense Aura	excluded-unmapped
 Soul-Snatcher Cults	FR-475	Aura	Grounded Precision Aura	parser-key
 Soul-Snatcher Cults	FR-476	Aura	Melee Slayer Aura	parser-key
 Soul-Snatcher Cults	FR-303	Aura	Quick Shot Aura	parser-key
@@ -1055,7 +1055,7 @@ Titan Lords	FR-356	Spell	Psy-Injected Courage (3)	spell
 Titan Lords	FR-347	Spell	Searing Burst (3)	spell
 Titan Lords Change Disciples	FR-102	Army-wide	Changebound	parser-key
 Titan Lords Change Disciples	FR-349	Special	Delayed Action	parser-key
-Titan Lords Change Disciples	FR-104	Special	Enhanced Changebound	requires-mapping
+Titan Lords Change Disciples	FR-104	Special	Enhanced Changebound	excluded-unmapped
 Titan Lords Change Disciples	FR-069	Special	Fortified	parser-key
 Titan Lords Change Disciples	FR-106	Special	Lacerate	parser-key
 Titan Lords Change Disciples	FR-032	Special	Unstoppable	parser-key
@@ -1067,11 +1067,11 @@ Titan Lords Change Disciples	FR-119	Spell	Change Boon (3)	spell
 Titan Lords Change Disciples	FR-120	Spell	Mutating Inferno (3)	spell
 Titan Lords Lust Disciples	FR-169	Army-wide	Lustbound	parser-key
 Titan Lords Lust Disciples	FR-349	Special	Delayed Action	parser-key
-Titan Lords Lust Disciples	FR-170	Special	Enhanced Lustbound	requires-mapping
+Titan Lords Lust Disciples	FR-170	Special	Enhanced Lustbound	excluded-unmapped
 Titan Lords Lust Disciples	FR-069	Special	Fortified	parser-key
 Titan Lords Lust Disciples	FR-171	Special	Melee Evasion	parser-key
-Titan Lords Lust Disciples	FR-173	Special	Obliterate	requires-mapping
-Titan Lords Lust Disciples	FR-174	Special	Quick Shot	requires-mapping
+Titan Lords Lust Disciples	FR-173	Special	Obliterate	excluded-unmapped
+Titan Lords Lust Disciples	FR-174	Special	Quick Shot	excluded-unmapped
 Titan Lords Lust Disciples	FR-032	Special	Unstoppable	parser-key
 Titan Lords Lust Disciples	FR-181	Spell	Combat Ecstasy (1)	spell
 Titan Lords Lust Disciples	FR-182	Spell	Total Seizure (1)	spell
@@ -1082,9 +1082,9 @@ Titan Lords Lust Disciples	FR-186	Spell	Overpowering Lash (3)	spell
 Titan Lords Plague Disciples	FR-187	Army-wide	Plaguebound	parser-key
 Titan Lords Plague Disciples	FR-188	Special	Decimate	parser-key
 Titan Lords Plague Disciples	FR-349	Special	Delayed Action	parser-key
-Titan Lords Plague Disciples	FR-190	Special	Enhanced Plaguebound	requires-mapping
+Titan Lords Plague Disciples	FR-190	Special	Enhanced Plaguebound	excluded-unmapped
 Titan Lords Plague Disciples	FR-069	Special	Fortified	parser-key
-Titan Lords Plague Disciples	FR-193	Special	Rapid Rush	requires-mapping
+Titan Lords Plague Disciples	FR-193	Special	Rapid Rush	excluded-unmapped
 Titan Lords Plague Disciples	FR-032	Special	Unstoppable	parser-key
 Titan Lords Plague Disciples	FR-200	Spell	Aura of Pestilence (1)	spell
 Titan Lords Plague Disciples	FR-201	Spell	Rapid Putrefaction (1)	spell
@@ -1094,7 +1094,7 @@ Titan Lords Plague Disciples	FR-204	Spell	Plague Boon (3)	spell
 Titan Lords Plague Disciples	FR-205	Spell	Plague Malediction (3)	spell
 Titan Lords War Disciples	FR-206	Army-wide	Warbound	parser-key
 Titan Lords War Disciples	FR-349	Special	Delayed Action	parser-key
-Titan Lords War Disciples	FR-208	Special	Enhanced Warbound	requires-mapping
+Titan Lords War Disciples	FR-208	Special	Enhanced Warbound	excluded-unmapped
 Titan Lords War Disciples	FR-069	Special	Fortified	parser-key
 Titan Lords War Disciples	FR-171	Special	Melee Evasion	parser-key
 Titan Lords War Disciples	FR-077	Special	Purge	parser-key
@@ -1105,27 +1105,27 @@ Titan Lords War Disciples	FR-218	Spell	Fiery Protection (2)	spell
 Titan Lords War Disciples	FR-219	Spell	Headtaker Strike (2)	spell
 Titan Lords War Disciples	FR-220	Spell	War Boon (3)	spell
 Titan Lords War Disciples	FR-221	Spell	Flame of Destruction (3)	spell
-Voidspace Stalkers	FR-484	Army-wide	Shadowborn	requires-mapping
+Voidspace Stalkers	FR-484	Army-wide	Shadowborn	excluded-unmapped
 Voidspace Stalkers	FR-277	Special	Bounding	parser-key
-Voidspace Stalkers	FR-485	Special	Counter in Melee Buff	requires-mapping
+Voidspace Stalkers	FR-485	Special	Counter in Melee Buff	excluded-unmapped
 Voidspace Stalkers	FR-392	Special	Demolish	parser-key
-Voidspace Stalkers	FR-124	Special	Dodge	requires-mapping
-Voidspace Stalkers	FR-486	Special	Enhanced Shadowborn	requires-mapping
-Voidspace Stalkers	FR-487	Special	Enhanced Shadowborn Buff	requires-mapping
+Voidspace Stalkers	FR-124	Special	Dodge	excluded-unmapped
+Voidspace Stalkers	FR-486	Special	Enhanced Shadowborn	excluded-unmapped
+Voidspace Stalkers	FR-487	Special	Enhanced Shadowborn Buff	excluded-unmapped
 Voidspace Stalkers	FR-336	Special	Extended Buff Range	parser-key
 Voidspace Stalkers	FR-069	Special	Fortified	parser-key
 Voidspace Stalkers	FR-471	Special	Increased Shooting Range Buff	parser-key
 Voidspace Stalkers	FR-099	Special	Melee Slayer	parser-key
 Voidspace Stalkers	FR-076	Special	Precision Target(X)	parser-key
-Voidspace Stalkers	FR-488	Special	Rapid Rush Buff	requires-mapping
+Voidspace Stalkers	FR-488	Special	Rapid Rush Buff	excluded-unmapped
 Voidspace Stalkers	FR-019	Special	Ravage(X)	parser-key
 Voidspace Stalkers	FR-210	Special	Repel Ambushers	parser-key
-Voidspace Stalkers	FR-025	Special	Spell Resistance	requires-mapping
-Voidspace Stalkers	FR-489	Special	Thrust in Melee Buff	requires-mapping
+Voidspace Stalkers	FR-025	Special	Spell Resistance	excluded-unmapped
+Voidspace Stalkers	FR-489	Special	Thrust in Melee Buff	excluded-unmapped
 Voidspace Stalkers	FR-030	Special	Unpredictable Fighter	parser-key
 Voidspace Stalkers	FR-031	Special	Unpredictable Fighter Mark	parser-key
 Voidspace Stalkers	FR-032	Special	Unstoppable	parser-key
-Voidspace Stalkers	FR-490	Aura	Enhanced Shadowborn Aura	requires-mapping
+Voidspace Stalkers	FR-490	Aura	Enhanced Shadowborn Aura	excluded-unmapped
 Voidspace Stalkers	FR-039	Aura	Regeneration Aura	parser-key
 Voidspace Stalkers	FR-491	Spell	Combat Psychosis (1)	spell
 Voidspace Stalkers	FR-492	Spell	Cyber Shock (1)	spell
@@ -1136,23 +1136,23 @@ Voidspace Stalkers	FR-496	Spell	System Collapse (3)	spell
 War Disciples	FR-206	Army-wide	Warbound	parser-key
 War Disciples	FR-004	Special	Crossing Strike	parser-key
 War Disciples	FR-103	Special	Dangerous Terrain Debuff	parser-key
-War Disciples	FR-208	Special	Enhanced Warbound	requires-mapping
+War Disciples	FR-208	Special	Enhanced Warbound	excluded-unmapped
 War Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 War Disciples	FR-171	Special	Melee Evasion	parser-key
 War Disciples	FR-048	Special	Mend	parser-key
-War Disciples	FR-072	Special	Piercing Charge	requires-mapping
+War Disciples	FR-072	Special	Piercing Charge	excluded-unmapped
 War Disciples	FR-077	Special	Purge	parser-key
-War Disciples	FR-107	Special	Scourge	requires-mapping
+War Disciples	FR-107	Special	Scourge	excluded-unmapped
 War Disciples	FR-108	Special	Unpredictable	parser-key
 War Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 War Disciples	FR-032	Special	Unstoppable	parser-key
-War Disciples	FR-053	Special	Versatile Expert	requires-mapping
-War Disciples	FR-056	Aura	Bravery Aura	requires-mapping
-War Disciples	FR-212	Aura	Enhanced Warbound Aura	requires-mapping
+War Disciples	FR-053	Special	Versatile Expert	excluded-unmapped
+War Disciples	FR-056	Aura	Bravery Aura	excluded-unmapped
+War Disciples	FR-212	Aura	Enhanced Warbound Aura	excluded-unmapped
 War Disciples	FR-035	Aura	Furious Aura	parser-key
 War Disciples	FR-110	Aura	Relentless Aura	parser-key
 War Disciples	FR-111	Aura	Scout Aura	parser-key
-War Disciples	FR-112	Aura	Spell Resistance Aura	requires-mapping
+War Disciples	FR-112	Aura	Spell Resistance Aura	excluded-unmapped
 War Disciples	FR-113	Aura	Steadfast Aura	parser-key
 War Disciples	FR-114	Aura	Versatile Defense Aura	parser-key
 War Disciples	FR-216	Spell	Terrifying Fury (1)	spell
@@ -1163,18 +1163,18 @@ War Disciples	FR-220	Spell	War Boon (3)	spell
 War Disciples	FR-221	Spell	Flame of Destruction (3)	spell
 Watch Brothers	FR-497	Army-wide	Watchborn	parser-key
 Watch Brothers	FR-004	Special	Crossing Strike	parser-key
-Watch Brothers	FR-005	Special	Cumbersome	requires-mapping
-Watch Brothers	FR-498	Special	Enhanced Watchborn	requires-mapping
+Watch Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Watch Brothers	FR-498	Special	Enhanced Watchborn	excluded-unmapped
 Watch Brothers	FR-047	Special	Evasive	parser-key
 Watch Brothers	FR-048	Special	Mend	parser-key
 Watch Brothers	FR-049	Special	Re-Deployment	parser-key
 Watch Brothers	FR-050	Special	Smash	parser-key
 Watch Brothers	FR-032	Special	Unstoppable	parser-key
-Watch Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
+Watch Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
 Watch Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Watch Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Watch Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Watch Brothers	FR-499	Aura	Enhanced Watchborn Aura	requires-mapping
+Watch Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Watch Brothers	FR-499	Aura	Enhanced Watchborn Aura	excluded-unmapped
 Watch Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Watch Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Watch Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -1186,23 +1186,23 @@ Watch Brothers	FR-063	Spell	Lightning Fog (2)	spell
 Watch Brothers	FR-502	Spell	Blessed Ammo (3)	spell
 Watch Brothers	FR-503	Spell	Watch Trauma (3)	spell
 Watch Prime Brothers	FR-497	Army-wide	Watchborn	parser-key
-Watch Prime Brothers	FR-005	Special	Cumbersome	requires-mapping
-Watch Prime Brothers	FR-498	Special	Enhanced Watchborn	requires-mapping
+Watch Prime Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Watch Prime Brothers	FR-498	Special	Enhanced Watchborn	excluded-unmapped
 Watch Prime Brothers	FR-047	Special	Evasive	parser-key
 Watch Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Watch Prime Brothers	FR-048	Special	Mend	parser-key
-Watch Prime Brothers	FR-100	Special	Pierce	requires-mapping
+Watch Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
 Watch Prime Brothers	FR-015	Special	Precise	parser-key
 Watch Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Watch Prime Brothers	FR-049	Special	Re-Deployment	parser-key
 Watch Prime Brothers	FR-021	Special	Retaliate(X)	parser-key
 Watch Prime Brothers	FR-032	Special	Unstoppable	parser-key
-Watch Prime Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Watch Prime Brothers	FR-052	Special	Vanguard	requires-mapping
+Watch Prime Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Watch Prime Brothers	FR-052	Special	Vanguard	excluded-unmapped
 Watch Prime Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Watch Prime Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Watch Prime Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Watch Prime Brothers	FR-499	Aura	Enhanced Watchborn Aura	requires-mapping
+Watch Prime Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Watch Prime Brothers	FR-499	Aura	Enhanced Watchborn Aura	excluded-unmapped
 Watch Prime Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Watch Prime Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Watch Prime Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -1214,21 +1214,21 @@ Watch Prime Brothers	FR-063	Spell	Lightning Fog (2)	spell
 Watch Prime Brothers	FR-502	Spell	Blessed Ammo (3)	spell
 Watch Prime Brothers	FR-504	Spell	Watch Wound (3)	spell
 Wolf Brothers	FR-505	Army-wide	Wolfborn	parser-key
-Wolf Brothers	FR-005	Special	Cumbersome	requires-mapping
-Wolf Brothers	FR-506	Special	Enhanced Wolfborn	requires-mapping
+Wolf Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Wolf Brothers	FR-506	Special	Enhanced Wolfborn	excluded-unmapped
 Wolf Brothers	FR-047	Special	Evasive	parser-key
 Wolf Brothers	FR-069	Special	Fortified	parser-key
 Wolf Brothers	FR-048	Special	Mend	parser-key
 Wolf Brothers	FR-049	Special	Re-Deployment	parser-key
 Wolf Brothers	FR-050	Special	Smash	parser-key
 Wolf Brothers	FR-032	Special	Unstoppable	parser-key
-Wolf Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Wolf Brothers	FR-052	Special	Vanguard	requires-mapping
-Wolf Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Wolf Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Wolf Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Wolf Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Wolf Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Wolf Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Wolf Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Wolf Brothers	FR-507	Aura	Enhanced Wolfborn Aura	requires-mapping
+Wolf Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Wolf Brothers	FR-507	Aura	Enhanced Wolfborn Aura	excluded-unmapped
 Wolf Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Wolf Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Wolf Brothers	FR-039	Aura	Regeneration Aura	parser-key
@@ -1240,25 +1240,25 @@ Wolf Brothers	FR-511	Spell	Storm of Power (2)	spell
 Wolf Brothers	FR-512	Spell	Righteous Fury (3)	spell
 Wolf Brothers	FR-513	Spell	Wolf Trauma (3)	spell
 Wolf Prime Brothers	FR-505	Army-wide	Wolfborn	parser-key
-Wolf Prime Brothers	FR-005	Special	Cumbersome	requires-mapping
-Wolf Prime Brothers	FR-506	Special	Enhanced Wolfborn	requires-mapping
+Wolf Prime Brothers	FR-005	Special	Cumbersome	excluded-unmapped
+Wolf Prime Brothers	FR-506	Special	Enhanced Wolfborn	excluded-unmapped
 Wolf Prime Brothers	FR-047	Special	Evasive	parser-key
 Wolf Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Wolf Prime Brothers	FR-048	Special	Mend	parser-key
-Wolf Prime Brothers	FR-100	Special	Pierce	requires-mapping
+Wolf Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
 Wolf Prime Brothers	FR-015	Special	Precise	parser-key
-Wolf Prime Brothers	FR-514	Special	Primeborn	requires-mapping
+Wolf Prime Brothers	FR-514	Special	Primeborn	excluded-unmapped
 Wolf Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Wolf Prime Brothers	FR-049	Special	Re-Deployment	parser-key
 Wolf Prime Brothers	FR-021	Special	Retaliate(X)	parser-key
 Wolf Prime Brothers	FR-032	Special	Unstoppable	parser-key
-Wolf Prime Brothers	FR-051	Special	Unstoppable Mark	requires-mapping
-Wolf Prime Brothers	FR-052	Special	Vanguard	requires-mapping
-Wolf Prime Brothers	FR-053	Special	Versatile Expert	requires-mapping
+Wolf Prime Brothers	FR-051	Special	Unstoppable Mark	excluded-unmapped
+Wolf Prime Brothers	FR-052	Special	Vanguard	excluded-unmapped
+Wolf Prime Brothers	FR-053	Special	Versatile Expert	excluded-unmapped
 Wolf Prime Brothers	FR-054	Aura	Bane in Melee Aura	parser-key
 Wolf Prime Brothers	FR-055	Aura	Bane when Shooting Aura	parser-key
-Wolf Prime Brothers	FR-056	Aura	Bravery Aura	requires-mapping
-Wolf Prime Brothers	FR-507	Aura	Enhanced Wolfborn Aura	requires-mapping
+Wolf Prime Brothers	FR-056	Aura	Bravery Aura	excluded-unmapped
+Wolf Prime Brothers	FR-507	Aura	Enhanced Wolfborn Aura	excluded-unmapped
 Wolf Prime Brothers	FR-057	Aura	Melee Shrouding Aura	parser-key
 Wolf Prime Brothers	FR-058	Aura	Rapid Rush Aura	parser-key
 Wolf Prime Brothers	FR-039	Aura	Regeneration Aura	parser-key

@@ -142,7 +142,12 @@ private:
     GameState state_;  // Reusable game state
     AuraProcessor aura_processor_;  // Handles aura effects
 
-    bool ranged_morale_ = false;
+
+    void cast_without_opponent(UnitView caster, UnitView opponent, bool a) {
+        UnitSimState absent{};
+        opponent.state = &absent;
+        spell_caster_.process_spell_phase(caster,opponent,127,a);
+    }
 
     void cast(UnitView caster, UnitView enemy, i8 distance, bool a) {
         const auto wounds = enemy.total_wounds_remaining();
@@ -156,7 +161,7 @@ private:
         const auto models = loser.alive_count();
         combat_.check_morale(loser,true,suffered,inflicted,a);
         if (loser.is_routed()) state_.stats.record_wounds(!a,before,models);
-        ranged_morale_ = false;
+        loser.state->pending_morale = false;
     }
 
     void run_round() {
@@ -281,7 +286,7 @@ private:
         // Reset activation-specific state (Breath Attack can be used again)
         unit.reset_activation_state();
         unit.state->activated = true;
-        ranged_morale_ = false;
+        enemy.state->pending_morale = false;
 
         // Get AI decision using rule-aware AI
         ActionType action = RuleAwareAI::decide_action(state_, is_unit_a);
@@ -358,8 +363,9 @@ private:
                 break;
         }
 
-        if (ranged_morale_ && !enemy.is_out_of_action())
+        if (enemy.state->pending_morale && !enemy.is_out_of_action())
             combat_.check_morale(enemy,false,0,0,!is_unit_a);
+        enemy.state->pending_morale = false;
         if (logger_) {
             logger_->on_activation_end(is_unit_a, state_);
         }
@@ -400,10 +406,7 @@ private:
         // Spell phase: Cast spells before attacking
         if (!state_.present(!is_unit_a)) {
             // Retain self-targeted spells without exposing an off-table opponent.
-            UnitSimState absent{};
-            UnitView target = enemy;
-            target.state = &absent;
-            spell_caster_.process_spell_phase(unit, target, 127, is_unit_a);
+            cast_without_opponent(unit,enemy,is_unit_a);
             return;
         }
         i8 dist = state_.distance_between();
@@ -424,7 +427,7 @@ private:
                 // Check morale for defender if took wounds (not just kills)
                 // Morale test when unit is at half strength after taking wounds
                 if (result.wounds_dealt > 0) {
-                    ranged_morale_ = true;  // false = not from melee
+                    enemy.state->pending_morale = true;
                 }
             }
         }
@@ -459,10 +462,7 @@ private:
         // Spell phase: Cast spells after movement, before shooting
         if (!state_.present(!is_unit_a)) {
             // Retain self-targeted spells without exposing an off-table opponent.
-            UnitSimState absent{};
-            UnitView target = enemy;
-            target.state = &absent;
-            spell_caster_.process_spell_phase(unit, target, 127, is_unit_a);
+            cast_without_opponent(unit,enemy,is_unit_a);
             return;
         }
         i8 dist = state_.distance_between();
@@ -478,7 +478,7 @@ private:
 
             // Check morale for defender if took wounds
             if (result.wounds_dealt > 0) {
-                ranged_morale_ = true;  // false = not from melee
+                enemy.state->pending_morale = true;
             }
         }
     }
@@ -753,6 +753,11 @@ private:
             melee_morale(attacker,is_unit_a,attacker_wounds,defender_wounds);
         }
 
+        if (defender.state->pending_morale && !defender.is_out_of_action()) {
+            combat_.check_morale(defender,false,0,0,!is_unit_a);
+            defender.state->pending_morale = false;
+        }
+
         // Consolidation moves (after morale resolution)
         bool attacker_destroyed = attacker.is_out_of_action();
         bool defender_destroyed = defender.is_out_of_action();
@@ -938,7 +943,7 @@ private:
 
             // Check morale if took wounds
             if (wound_result.wounds_dealt > 0) {
-                ranged_morale_ = true;
+                enemy.state->pending_morale = true;
             }
         }
     }

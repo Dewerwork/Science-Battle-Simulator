@@ -367,14 +367,17 @@ int cmd_run(int argc, char* argv[]) {
     // Load units
     if (!quiet) std::cout << "Loading units from: " << manifest.units_file << std::endl;
     auto parse_result = UnitParser::parse_file(manifest.units_file);
-    std::string revision;
-    if (!std::getline(std::ifstream(manifest_file + ".ruleset"), revision) ||
-        revision != ruleset_revision || !parse_result.errors.empty()) {
+    if (!compatible_ruleset(manifest_file) || !parse_result.errors.empty()) {
         std::cerr << "Incompatible ruleset or invalid input. Replan chunks.\n";
         return 1;
     }
     std::ostringstream exclusions;
     filter_ranked(parse_result.units, exclusions);
+    if (parse_result.units.size() != manifest.units_a_count ||
+        parse_result.units.size() != manifest.units_b_count) {
+        std::cerr << "Ranked roster size changed. Replan chunks.\n";
+        return 1;
+    }
     if (parse_result.units.empty()) {
         std::cout << "Error: Failed to load units from " << manifest.units_file << std::endl;
         return 1;
@@ -969,6 +972,21 @@ int cmd_merge(int argc, char* argv[]) {
         return 1;
     }
 
+    // Reject mixed editions before opening or truncating the destination.
+    auto all_status = tracker.load_status();
+    if (!compatible_ruleset(manifest_file)) {
+        std::cerr << "Incompatible manifest ruleset.\n";
+        return 1;
+    }
+    for (const auto& item : all_status) {
+        if (item.status == ChunkStatus::Completed &&
+            !compatible_ruleset(ChunkManager::chunk_output_filename(manifest,item.chunk_id))) {
+            std::cerr << "Missing or incompatible ruleset for chunk " << item.chunk_id << "\n";
+            return 1;
+        }
+    }
+    if (!(std::ofstream(output_file + ".ruleset") << ruleset_revision << std::endl)) return 1;
+
     std::cout << "=== Merging Chunk Results ===\n\n";
     std::cout << "Chunks to merge: " << summary.completed << "\n";
     std::cout << "Output: " << output_file << "\n\n";
@@ -996,7 +1014,6 @@ int cmd_merge(int argc, char* argv[]) {
     u64 total_results = 0;
     std::vector<char> buffer(4 * 1024 * 1024);  // 4MB buffer
 
-    auto all_status = tracker.load_status();
 
     for (const auto& chunk : manifest.chunks) {
         std::string chunk_file = ChunkManager::chunk_output_filename(manifest, chunk.chunk_id);

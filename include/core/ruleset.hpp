@@ -6,7 +6,7 @@
 #include <vector>
 namespace battle {
 // SHA-256 of army_361.tsv followed by spells_361.inc (LF).
-inline constexpr char ruleset_revision[] = "GF-3.6.1/499c0ff7a7bbace5e0311d053ed35b3bd345132e8490fa091de4b53a13108c5a";
+inline constexpr char ruleset_revision[] = "GF-3.6.1/280c347f1dd30af9b2488312bb5f33f82fb0265e2e61f0170a68be1f0c8306e3";
 
 inline void filter_ranked(std::vector<Unit>& units, std::ostream& report) {
     const auto before = units.size();
@@ -21,6 +21,11 @@ inline void filter_ranked(std::vector<Unit>& units, std::ostream& report) {
     report << "# excluded\t" << before - units.size() << '\n';
 }
 
+inline bool compatible_ruleset(const std::string& output) {
+    std::string previous;
+    return std::getline(std::ifstream(output + ".ruleset"), previous) && previous == ruleset_revision;
+}
+
 inline void validate_batch(const std::vector<Unit>& a, const std::vector<Unit>& b,
                            const std::string& output, bool resume = false) {
     for (auto list : {&a, &b}) {
@@ -33,8 +38,7 @@ inline void validate_batch(const std::vector<Unit>& a, const std::vector<Unit>& 
     }
     auto path = output + ".ruleset";
     if (resume && std::ifstream(output).good()) {
-        std::string previous;
-        if (!std::getline(std::ifstream(path), previous) || previous != ruleset_revision)
+        if (!compatible_ruleset(output))
             throw std::runtime_error("Missing or incompatible ruleset for resume");
         return;
     }

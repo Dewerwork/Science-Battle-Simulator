@@ -96,10 +96,10 @@ struct Unit {
     }
 
     u8 get_rule_value(RuleId id) const {
-        for (u8 i = 0; i < rule_count; ++i) {
-            if (rules[i].id == id) return rules[i].value;
-        }
-        return 0;
+        u8 value = 0;
+        for (u8 i = 0; i < rule_count; ++i)
+            if (rules[i].id == id && rules[i].value > value) value = rules[i].value;
+        return value;
     }
 
     // Bucket hash helpers

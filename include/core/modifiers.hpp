@@ -73,7 +73,7 @@ struct ActiveModifier {
     ModifierCondition condition = ModifierCondition::ALWAYS;
 
     // For auras: which unit is the source
-    u16 source_unit_id = 0;
+    u32 source_unit_id = 0;
 
     // For conditional modifiers: range or other parameter
     u8 condition_param = 0;
@@ -199,7 +199,7 @@ public:
     }
 
     // Remove modifiers from a specific source unit (for aura expiration)
-    void remove_modifiers_from_source(u16 source_unit_id) {
+    void remove_modifiers_from_source(u32 source_unit_id) {
         size_t write = 0;
         for (size_t read = 0; read < modifier_count_; ++read) {
             if (modifiers_[read].source_unit_id != source_unit_id) {
@@ -306,6 +306,16 @@ public:
     }
 
     u8 modifier_count() const { return modifier_count_; }
+
+    bool use(RuleId id) {
+        bool active = false;
+        for_active([&](ActiveModifier& m) {
+            if (m.rule_id != id || m.condition != ModifierCondition::ALWAYS) return;
+            active = true;
+            if (m.duration == ModifierDuration::ONE_USE) m.used = true;
+        });
+        return active;
+    }
 
     // Mark a one-use modifier as used
     void mark_used(RuleId id) {
