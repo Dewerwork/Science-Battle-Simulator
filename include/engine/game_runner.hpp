@@ -26,6 +26,7 @@ namespace battle {
 class GameRunner {
 #ifdef BATTLE_TEST_DICE
     friend struct BattleScenarios;
+    friend struct P1Scenarios;
 #endif
 public:
     explicit GameRunner(DiceRoller& dice, MatchLogger* logger = nullptr)
@@ -134,7 +135,6 @@ public:
     }
 
 private:
-    friend struct P1Scenarios;
     int approach = -1;
     DiceRoller& dice_;
     const RuleRegistry& registry_;  // Reference to shared singleton (was value - caused stack overflow)
@@ -384,7 +384,7 @@ private:
                 unit.is_fatigued(),
                 enemy.is_out_of_action(),
                 unit.effective_max_range(),  // Use effective range (includes Darkborn bonus)
-                state_.get_move_speed(*unit.unit),
+                state_.get_move_speed(*unit.unit,is_unit_a),
                 reasoning);
         }
 
@@ -446,6 +446,11 @@ private:
             unit.modifiers().use(RuleId::EnhancedLustbound);
             unit.modifiers().use(RuleId::EnhancedScurry);
         }
+        if (unit.has_rule(RuleId::Dash) && !unit.state->dashed && state_.present(is_unit_a) &&
+            action != ActionType::Rally && !unit.has_rule(RuleId::Immobile) && !state_.in_melee) {
+            unit.state->dashed = true;
+            state_.move_toward(is_unit_a,0,1+(dice_.roll_d6()+1)/2);
+        }
         if (unit.has_rule(RuleId::AmbushReDeployment) && !unit.state->redeployed &&
             state_.current_round < 4 && state_.present(is_unit_a) && !state_.in_melee &&
             state_.distance_between() > 12) {
@@ -469,7 +474,7 @@ private:
         if (gs.in_melee) return "locked_in_melee";
 
         i8 dist = gs.distance_between();
-        bool can_charge = dist <= gs.get_charge_distance(*unit.unit);
+        bool can_charge = dist <= gs.get_charge_distance(*unit.unit,is_unit_a);
 
         switch (unit.unit->ai_type) {
             case AIType::Melee:
@@ -540,9 +545,9 @@ private:
 
         // Move toward center/enemy
         i8 from_pos = my_pos;
-        u8 move_speed = state_.get_move_speed(*unit.unit);
+        u8 move_speed = state_.get_move_speed(*unit.unit,is_unit_a);
         if (unit.state->declined && state_.present(!is_unit_a)) {
-            int room = state_.get_effective_shooting_range(*unit.unit) - state_.distance_between();
+            int room = state_.get_effective_shooting_range(*unit.unit,is_unit_a) - state_.distance_between();
             state_.withdraw(is_unit_a,std::max(0,std::min(int(move_speed),room)));
             unit.state->declined = false;
         } else travel(is_unit_a, move_speed);
@@ -568,7 +573,7 @@ private:
 
         // Shoot if possible (use effective_max_range for Darkborn bonus)
         if (state_.can_shoot(is_unit_a) && !enemy.is_out_of_action()) {
-            if (unit.has_rule(RuleId::Cumbersome) && my_pos != from_pos) return;
+            if (unit.has_rule(RuleId::Cumbersome) && unit.state->moved) return;
             CombatResult result = combat_.resolve_shooting_phased(unit, enemy, dist, true);
             escape(is_unit_a, false);
             state_.stats.record_wounds(is_unit_a, result.wounds_dealt, result.models_killed);
@@ -936,7 +941,7 @@ private:
     void escape(bool a, bool melee) {
         auto u = state_.view(a);
         if (!state_.present(a) || u.state->escaped || u.has_rule(RuleId::Immobile)) return;
-        if (!u.has_rule(RuleId::Harassing) && !u.has_rule_with_modifiers(RuleId::HitAndRun) &&
+        if (!u.has_rule(RuleId::Guerrilla) && !u.has_rule(RuleId::Harassing) && !u.has_rule_with_modifiers(RuleId::HitAndRun) &&
             !u.has_rule_with_modifiers(melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter)) return;
         state_.in_melee = false;
         u.state->escaped = true;
@@ -1052,9 +1057,11 @@ private:
             int old = pos;
             int enemy = a ? state_.pos_b : state_.pos_a;
             int gap = foe.has_rule(RuleId::RepelAmbushers) ? 13 :
-                u.has_rule(RuleId::Infiltrate) || u.has_rule(RuleId::SurpriseAttack) ? 4 : 10;
+                u.has_rule(RuleId::Infiltrate) || u.has_rule(RuleId::SurpriseAttack) ||
+                u.has_rule(RuleId::InfiltratingPrecisionStrike) ? 4 : 10;
             pos = !state_.present(!a) ? 0 : a ? std::min(0, enemy-gap) : std::max(0, enemy+gap);
             reserve = false;
+            u.state->ambushed = !u.state->redeployed;
             (a ? state_.unit_a_deployed_this_round : state_.unit_b_deployed_this_round) = true;
             if (logger_) logger_->on_deployment_rule(a,"Ambush",old,pos,"reserve_arrival");
         }

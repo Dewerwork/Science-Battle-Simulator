@@ -1212,6 +1212,8 @@ private:
             (attacker.has_rule(RuleId::Watchborn) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedWatchborn)));
         if (choice && !attacker.state->choose_ap) ++ctx.hit_modifier;
         if (!shooting && attacker.modifiers().use(RuleId::PrecisionTag)) ++ctx.hit_modifier;
+        if (!shooting && attacker.state->ambushed && attacker.has_rule(RuleId::InfiltratingPrecisionStrike))
+            ++ctx.hit_modifier;
         if (attacker.state->instinct && offensive) ++ctx.hit_modifier;
         if (attacker.has_rule(RuleId::PrecisionGrowth)) ctx.hit_modifier += attacker.state->growth/2;
         if (!weapon.has_rule(RuleId::Lock_On) && !weapon.has_rule(RuleId::Unstoppable)) {
@@ -1327,6 +1329,8 @@ private:
         if (attacker.has_rule(RuleId::Havocbound) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedHavocbound)))
             ++ctx.effective_ap;
         if (choice && attacker.state->choose_ap) ++ctx.effective_ap;
+        if (shooting && attacker.state->ambushed && attacker.has_rule(RuleId::AmbushingPiercingShot))
+            ++ctx.effective_ap;
         if (shooting) ctx.effective_ap = std::max(0,ctx.effective_ap+attacker.state->shooting_ap);
         const int reduction = defender.has_rule(RuleId::Fortified) +
             (defender.has_rule(RuleId::Guardian) ? 1 + defender.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +

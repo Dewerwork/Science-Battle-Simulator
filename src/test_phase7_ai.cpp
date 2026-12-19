@@ -92,6 +92,8 @@ Unit create_shooting_unit() {
     unit.defense = 4;
     unit.points_cost = 100;
     unit.max_range = 24;
+    unit.weapons[0] = Weapon("Rifle", 1, 24, 0);
+    unit.weapon_count = 1;
     unit.ai_type = AIType::Shooting;
 
     // Add shooting-focused rules
@@ -113,6 +115,8 @@ Unit create_defensive_unit() {
     unit.defense = 3;
     unit.points_cost = 150;
     unit.max_range = 12;
+    unit.weapons[0] = Weapon("Carbine", 1, 12, 0);
+    unit.weapon_count = 1;
     unit.ai_type = AIType::Hybrid;
 
     // Add defensive rules

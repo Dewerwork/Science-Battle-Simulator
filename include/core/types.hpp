@@ -479,6 +479,7 @@ enum class RuleId : u16 {
     EnhancedHarassing, EnhancedMischievous, EnhancedHoldTheLine, EnhancedScrapper,
     EnhancedKnightborn, EnhancedFerocious, EnhancedScurry,
     SpellResistance, PiercingMarksman,
+    AmbushingPiercingShot, InfiltratingPrecisionStrike, Dash,
     COUNT // Total number of rules
 };
 

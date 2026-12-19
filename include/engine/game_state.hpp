@@ -232,7 +232,11 @@ struct GameState {
     }
 
     u8 get_move_speed(const Unit& unit) const {
-        const auto& status = &unit == unit_a_ptr ? state_a : state_b;
+        return get_move_speed(unit,&unit == unit_a_ptr);
+    }
+
+    u8 get_move_speed(const Unit& unit, bool a) const {
+        const auto& status = a ? state_a : state_b;
         return movement_limit(unit,status, MovementCalculator::calculate_move_distance(
             unit, nullptr, MovementContext::MoveType::ADVANCE) + status.speed_spell + status.advance_spell + enhanced_speed(unit,status));
     }
@@ -248,15 +252,39 @@ struct GameState {
         return base;
     }
 
+    // A mirror match can use the very same loadout on both sides.
+    // The acting side determines which mutable grants and history apply.
     u8 get_charge_distance(const Unit& unit) const {
-        bool a = &unit == unit_a_ptr;
-        return movement_limit(unit,a ? state_a : state_b, adjusted_range(std::max(0,MovementCalculator::calculate_charge_range(unit, nullptr) + 2*((a ? state_a : state_b).speed_spell + enhanced_speed(unit,a ? state_a : state_b))), true, unit,
-                              *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a, a ? &state_a : &state_b));
+        return get_charge_distance(unit,&unit == unit_a_ptr);
+    }
+
+    u8 get_charge_distance(const Unit& unit, bool a) const {
+        const auto& actor = a ? state_a : state_b;
+        const auto* target = a ? unit_b_ptr : unit_a_ptr;
+        int base = MovementCalculator::calculate_charge_range(unit,nullptr) +
+                   2*(actor.speed_spell + enhanced_speed(unit,actor));
+        if (target) base = adjusted_range(std::max(0,base),true,unit,*target,
+                                          a ? state_b : state_a,&actor);
+        return movement_limit(unit,actor,base);
     }
 
     u8 get_effective_shooting_range(const Unit& unit) const {
-        bool a = &unit == unit_a_ptr;
-        return adjusted_range(unit.max_range ? unit.max_range + (a ? state_a : state_b).range_spell : 0, false, unit, *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a, a ? &state_a : &state_b);
+        return get_effective_shooting_range(unit,&unit == unit_a_ptr);
+    }
+
+    u8 get_effective_shooting_range(const Unit& unit, bool a) const {
+        const auto& actor = a ? state_a : state_b;
+        const auto* target = a ? unit_b_ptr : unit_a_ptr;
+        if (!target) return unit.max_range;
+        int longest = 0;
+        for (int i = 0; i < unit.weapon_count; ++i) {
+            const auto& w = unit.weapons[i];
+            if (!w.is_ranged() || w.has_rule(RuleId::CrossingStrike) ||
+                (w.has_rule(RuleId::Limited) && actor.is_limited_weapon_used(i))) continue;
+            longest = std::max(longest,int(w.range));
+        }
+        return adjusted_range(longest ? longest + actor.range_spell : 0,false,unit,*target,
+                              a ? state_b : state_a,&actor);
     }
 
     bool cross(bool a, int allowance) {
@@ -278,13 +306,14 @@ struct GameState {
     bool can_charge(bool is_unit_a) const {
         if (in_melee || !present(true) || !present(false)) return false;
         const Unit* unit = is_unit_a ? unit_a_ptr : unit_b_ptr;
-        return !unit->has_rule(RuleId::Cumbersome) && !unit->has_rule(RuleId::Immobile) && distance_between() <= get_charge_distance(*unit);
+        return !unit->has_rule(RuleId::Cumbersome) && !unit->has_rule(RuleId::Immobile) && distance_between() <= get_charge_distance(*unit,is_unit_a);
     }
 
     bool can_shoot(bool is_unit_a) const {
         if (in_melee || !present(true) || !present(false)) return false;
         const Unit* shooter = is_unit_a ? unit_a_ptr : unit_b_ptr;
-        return get_effective_shooting_range(*shooter) >= static_cast<u8>(distance_between());
+        auto range = get_effective_shooting_range(*shooter,is_unit_a);
+        return range && range >= static_cast<u8>(distance_between());
     }
 
     // Game state checks

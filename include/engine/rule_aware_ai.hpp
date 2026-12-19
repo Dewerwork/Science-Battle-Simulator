@@ -215,7 +215,7 @@ private:
 
         // Can't charge this turn - rush to get in range
         if (!state.can_charge(is_unit_a)) {
-            u8 charge_range = state.get_charge_distance(*unit);
+            u8 charge_range = state.get_charge_distance(*unit,is_unit_a);
             i8 dist = state.distance_between();
             if (dist <= charge_range + 12) {  // Rush will get us in charge range
                 score += 0.3f;

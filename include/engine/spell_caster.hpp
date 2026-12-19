@@ -102,7 +102,9 @@ public:
     }
 
 private:
+#ifdef BATTLE_TEST_DICE
     friend struct P1Scenarios;
+#endif
     DiceRoller& dice_;
     MatchLogger* logger_;
 
