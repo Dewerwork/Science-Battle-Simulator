@@ -6,7 +6,7 @@
 #include <vector>
 namespace battle {
 // SHA-256 of army_361.tsv followed by spells_361.inc (LF).
-inline constexpr char ruleset_revision[] = "GF-3.6.1/280c347f1dd30af9b2488312bb5f33f82fb0265e2e61f0170a68be1f0c8306e3";
+inline constexpr char ruleset_revision[] = "GF-3.6.1/0b8f44ea6b90c713d55a6f3c99d4d6375e0b48912df8be355be2c118833b73fe";
 
 inline void filter_ranked(std::vector<Unit>& units, std::ostream& report) {
     const auto before = units.size();

@@ -473,6 +473,8 @@ enum class RuleId : u16 {
 
     Cumbersome, Shadowborn, Predator, HitAndRunFighter, EnhancedBloodborn, EnhancedShadowborn,
     EnhancedDarkborn, EnhancedHighborn, EnhancedWolfborn, EnhancedRapidBlink, EnhancedWatchborn,
+    PredatorShooter, Dodge, VersatileExpert, TakedownShot, SpellDrain, DefensiveFrenzy,
+    EnhancedChangebound, EnhancedSturdy, EnhancedPlaguebound, EnhancedDevout, EnhancedHavocbound, EnhancedWarbound,
     COUNT // Total number of rules
 };
 

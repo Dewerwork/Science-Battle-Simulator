@@ -220,7 +220,8 @@ public:
 
     // Roll defense test
     // Returns wounds (failed saves)
-    u32 roll_defense_test(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false) {
+    u32 roll_defense_test(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false, bool fragment = false) {
+        if (fragment) return roll_defense_test_with_ones(hits, defense, ap, modifier, reroll_sixes, true).wounds;
         if (hits == 0) return 0;
 
         // AP increases the target number needed
@@ -316,7 +317,18 @@ public:
 
     // Roll defense test with ones tracking (for Shred)
     // Returns wounds (failed saves) and count of unmodified 1s
-    DefenseResult roll_defense_test_with_ones(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false) {
+    DefenseResult roll_defense_test_with_ones(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false, bool fragment = false) {
+        if (fragment) {
+            DefenseResult result{0,0};
+            const int target = std::clamp(int(defense)+ap-modifier,2,6);
+            for (u32 i=0; i<hits; ++i) {
+                auto face = roll_d6();
+                if (face >= 4 && face >= target) face = roll_d6();
+                result.wounds += face < target;
+                result.ones += face == 1;
+            }
+            return result;
+        }
         if (hits == 0) return {0, 0};
 
         // AP increases the target number needed
