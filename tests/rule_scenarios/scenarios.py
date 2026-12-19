@@ -693,3 +693,172 @@ for r in ("Battleborn", "Steadfast", "Honor Code", "Steadfast Aura"):
               "rnd WHERE {s} AND who = 'B' AND status = 'shaken' AND round < 4 AND wounds_left > 0",
               "NOT EXISTS (SELECT 1 FROM trig t WHERE t.matchup_id = rnd.matchup_id AND t.iteration = rnd.iteration AND t.game = rnd.game "
               "AND t.round = rnd.round + 1 AND t.effect IN ('rallied', 'failed'))"))
+
+
+# =====================================================================
+# Batch 4: aura, buff, mark and "in melee / when shooting" versions
+# Buffs and marks say "once (next time the effect would apply)". The simulator
+# applies them all game and treats "a friendly unit" as the bearer's own unit
+# (agreed approximations, Dec 2026), so these checks expect the effect always.
+# =====================================================================
+ONCE = " [sim: applies all game, to its own unit]"
+REGEN_B = unit("Def", "Regeneration", FIST)
+WOUNDS_WITH_ONES = "wounds_allocated <> total_hits - saves + " + ONES
+
+
+def variants(names, text, a, b, *checks):
+    for n in names:
+        add(n, text + (ONCE if n.endswith((" Buff", " Mark", " Debuff")) else ""),
+            a(n) if callable(a) else a, b(n) if callable(b) else b, *checks)
+
+
+def melee_unit(n):
+    return unit("Att", n, blade())
+
+
+def shoot_unit(n):
+    return unit("Att", n, gun())
+
+
+# Bane
+variants(("Bane in Melee Aura", "Bane in Melee Buff", "Bane Mark"),
+         "Gets Bane on its weapons (in melee): ignores Regeneration, target re-rolls unmodified Defense 6s.",
+         melee_unit, REGEN_B, *sixes_rerolled(), no_wound_rolls())
+variants(("Bane when Shooting Aura",), "This model and its unit get Bane on its weapons when shooting.",
+         shoot_unit, REGEN_B, *sixes_rerolled(), no_wound_rolls(A_SHOOT))
+add("Bane in Melee Aura", "As above: melee only.", unit("Att", "Bane in Melee Aura", gun()), DUMMY,
+    no_rerolls(when="Shooting: "), name="Bane_in_Melee_Aura_shooting")
+add("Bane when Shooting Aura", "As above: shooting only.", unit("Att", "Bane when Shooting Aura", blade()), DUMMY,
+    no_rerolls(when="Melee: "), name="Bane_when_Shooting_Aura_melee")
+
+# Rending
+REND_M = (Check("Against Defense 2+, hits from a 6 are saved only on 6", SIXDICE, "success <> (roll_value >= 6)"),
+          Check("One rending hit per 6", A_MELEE, "rending_hits <> hit_sixes"))
+variants(("Rending in Melee Aura", "Rending in Melee", "Rending Mark"),
+         "Gets Rending on its weapons (in melee).", melee_unit, D2, *REND_M)
+variants(("Rending when Shooting Aura",), "This model and its unit get Rending on its weapons when shooting.",
+         shoot_unit, D2, Check("Against Defense 2+, hits from a 6 are saved only on 6", SIXDICE, "success <> (roll_value >= 6)"),
+         Check("One rending hit per 6", A_SHOOT, "rending_hits <> hit_sixes"))
+add("Rending in Melee Aura", "As above: melee only.", unit("Att", "Rending in Melee Aura", gun()), D2,
+    Check("Shooting: no rending hits", A_SHOOT, "rending_hits <> 0"), name="Rending_in_Melee_Aura_shooting")
+
+# Shred
+variants(("Shred in Melee Aura", "Shred in Melee", "Shred Mark"), "Gets Shred on its weapons (in melee).",
+         melee_unit, DUMMY, Check("Wounds taken = failed saves + defense rolls of 1", A_MELEE + " AND defender_wounds_remaining > 0", WOUNDS_WITH_ONES))
+variants(("Shred when Shooting Aura", "Shred when Shooting"), "Gets Shred on its weapons when shooting.",
+         shoot_unit, DUMMY, Check("Wounds taken = failed saves + defense rolls of 1", A_SHOOT + " AND defender_wounds_remaining > 0", WOUNDS_WITH_ONES))
+add("Shred in Melee Aura", "As above: melee only.", unit("Att", "Shred in Melee Aura", gun()), DUMMY,
+    Check("Shooting: no extra wounds", A_SHOOT + " AND defender_wounds_remaining > 0", "wounds_allocated <> total_hits - saves"),
+    name="Shred_in_Melee_Aura_shooting")
+
+# Unstoppable
+variants(("Unstoppable in Melee Aura", "Unstoppable in Melee", "Unstoppable Mark"), "Gets Unstoppable on its weapons (in melee).",
+         lambda n: unit("Att", n, blade(ap=2)), unit("Def", "Regeneration, Fortified", FIST),
+         no_wound_rolls(), saves_on(6, A_MELEE, "Fortified does not reduce AP(2): "))
+variants(("Unstoppable when Shooting Aura", "Unstoppable when Shooting"), "Gets Unstoppable on its weapons when shooting.",
+         lambda n: unit("Att", n, gun(ap=2)), unit("Def", "Regeneration, Fortified", FIST),
+         no_wound_rolls(A_SHOOT), saves_on(6, A_SHOOT, "Fortified does not reduce AP(2): "))
+
+# Thrust, Furious, Relentless
+variants(("Thrust in Melee Aura", "Thrust in Melee Buff"), "Gets Thrust on its weapons in melee.", melee_unit, DUMMY,
+         hits_on(3, A_CHARGE, "Charging: "), saves_on(5, A_CHARGE, "Charging: "), hits_on(4, A_BACK, "Striking back: "))
+variants(("Furious Mark", "Furious Buff"), "Gets Furious.", melee_unit, DUMMY,
+         extra_per_six(A_CHARGE, "Charging: "), no_extra(A_BACK, "Striking back: "))
+variants(("Relentless Mark",), "Friendly units get Relentless against the marked unit.", shoot_unit, DUMMY,
+         extra_per_six(A_FAR, "Over 9\": "))
+
+# Counter
+variants(("Counter in Melee Aura", "Counter in Melee", "Counter in Melee Buff"), "Gets Counter on its weapons in melee.",
+         unit("Att", "", blade()), lambda n: unit("Def", n, FIST),
+         Check("Charged while fresh: it strikes before the charger", A_CHARGE + " AND enemy_fresh = 1", "NOT " + BEFORE.format("FistB", "<")))
+
+# Hit bonuses
+variants(("Precision Shooter Buff", "Precision Shooting Mark"), "+1 to hit rolls when shooting.", shoot_unit, DUMMY, hits_on(3, A_SHOOT, "Shooting: "))
+variants(("Precision Fighter Buff", "Precision Fighting Mark"), "+1 to hit rolls in melee.", melee_unit, DUMMY, hits_on(3, A_MELEE, "Melee: "))
+variants(("Precision Attacks Buff",), "+1 to hit rolls when attacking.", melee_unit, DUMMY, hits_on(3, A_MELEE))
+add("Precision Debuff", "Pick one enemy unit, which gets -1 to hit rolls when attacking." + ONCE,
+    unit("Att", "Precision Debuff", blade()), DUMMY,
+    Check("The enemy's unfatigued attacks hit on 5+", "att WHERE {s} AND weapon = 'FistB' AND fresh = 1", "hit_target <> 5"))
+
+# AP bonuses
+variants(("Piercing Shooting Mark",), "Friendly units get AP(+1) on their weapons when shooting against the marked unit.",
+         shoot_unit, DUMMY, saves_on(5, A_SHOOT, "Shooting: "))
+variants(("Piercing Charge Aura",), "This model and its unit get Piercing Charge.", melee_unit, DUMMY,
+         saves_on(5, A_CHARGE, "Charging: "), saves_on(4, A_BACK, "Striking back: "))
+variants(("Melee Slayer Aura",), "This model and its unit get Melee Slayer.", melee_unit, BIG,
+         saves_on(6, A_CHARGE, "Charging a Tough(3)+ target: "), saves_on(4, A_BACK, "Striking back: "))
+add("Defense Debuff", "Pick one enemy unit, which gets -1 to Defense rolls." + ONCE,
+    unit("Att", "Defense Debuff", blade()), DUMMY, saves_on(5, A_MELEE, "The enemy saves on 5+: "))
+add("Piercing Debuff", "Pick one enemy unit, which loses AP(1) on its weapons when attacking." + ONCE,
+    unit("Att", "Piercing Debuff", blade()), unit("Def", "", "FistB (A6, AP(2))"),
+    Check("The enemy's AP(2) weapon counts as AP(1): saves on 5+", "att WHERE {s} AND weapon = 'FistB' AND total_hits > 0", "defense_target <> 5"))
+
+# Defensive buffs
+variants(("Regeneration Buff",), "Pick one friendly unit, which gets Regeneration.", unit("Att", "", blade()),
+         lambda n: unit("Def", n, FIST), *ignores_wounds(5))
+variants(("Stealth Buff",), "Pick one friendly unit, which gets Stealth.", unit("Att", "", gun()),
+         lambda n: unit("Def", n, FIST), hits_on(5, A_FAR, "Shot from over 9\": "))
+variants(("Fearless Aura",), "This model and its unit get Fearless.",
+         unit("Att", "", blade(a=16, ap=2)), lambda n: unit("Def", n, FIST, models=10, tough=0, q=5),
+         Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0", "had_fearless_reroll <> 1"),
+         Check("The extra roll passes on 4+", "mor WHERE {s} AND who = 'B' AND had_fearless_reroll = 1",
+               "fearless_passed <> (fearless_roll >= 4) OR final_passed <> fearless_passed"))
+variants(("No Retreat Aura", "No Retreat Buff"), "Gets No Retreat.", BIGGUN, lambda n: unit("Def", n, FIST, **HORDE),
+         Check("A failed roll still counts as passed", "mor WHERE {s} AND who = 'B' AND morale_passed = 0", "final_passed <> 1 OR new_status <> 'normal'"),
+         never("The unit is never Shaken or Routed", "rnd WHERE {s} AND who = 'B' AND status IN ('shaken', 'routed')"))
+variants(("Bravery Buff",), "Pick one friendly unit, which gets +1 to Morale Test rolls.", BIGGUN,
+         lambda n: unit("Def", n, FIST, **HORDE), MOD_ROLL,
+         Check("+1, so the roll is never 1", HALFSTR, "morale_roll < 2"),
+         at_least_once("A 7 is rolled at some point", HALFSTR, "MAX(morale_roll)", 7))
+add("Morale Debuff", "Pick one enemy unit, which gets -1 to Morale Test rolls." + ONCE,
+    unit("Att", "Morale Debuff", gun(a=14, ap=1, rng=30)), unit("Def", "", FIST, **HORDE), MOD_ROLL,
+    # The simulator applies this one once per activation of the bearer, as the text says,
+    # so a second test before the bearer acts again has no penalty.
+    at_least_once("Most tests carry the -1: a modified roll of 6 is rare (under 8% instead of 1 in 6)", HALFSTR,
+                  "CASE WHEN AVG(morale_roll = 6) < 0.08 THEN 1 ELSE 0 END", 1),
+    at_least_once("A modified roll of 0 happens", HALFSTR, "SUM(morale_roll = 0)", 1))
+
+# Movement and deployment variants
+add("Speed Buff", "Pick one friendly unit, which moves +2\" when using Advance actions and +4\" when using Rush/Charge actions." + ONCE,
+    unit("Att", "Speed Buff", blade()), DUMMY,
+    Check("Rush moves at most 16\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 16"),
+    at_least_once("The bonus is actually used", MOVES + " AND move_type IN ('rush', 'charge')", "MAX(ABS(distance_moved))", 13))
+add("Speed Debuff", "Pick one enemy model, which moves -2\" when using Advance actions and -4\" when using Rush/Charge actions." + ONCE,
+    unit("Att", "Speed Debuff", gun()), DUMMY,
+    Check("After the bearer has acted, the enemy's Rush and Charge move at most 8\"",
+          "mv WHERE {s} AND who = 'B' AND round = 1 AND first_act = 0 AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 8"))
+add("Rapid Advance Buff", "Pick one friendly unit, which gets Rapid Advance." + ONCE,
+    unit("Att", "Rapid Advance Buff", gun(rng=12)), STATUE,
+    Check("Advance moves at most 10\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 10"),
+    at_least_once("An advance longer than 6\" happens", MOVES + " AND move_type = 'advance'", "MAX(ABS(distance_moved))", 7))
+add("Swift Buff", "Pick one friendly unit, which gets Swift." + ONCE,
+    unit("Att", "Slow, Swift Buff", blade()), STATUE,
+    at_least_once("A rush longer than Slow's 8\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 9))
+for r in ("Increased Shooting Range Buff", "Increased Shooting Range Mark"):
+    add(r, "Gets +6\" range on its weapons when shooting." + ONCE, unit("Att", "Immobile, " + r, gun(rng=12)), OUTPOST,
+        at_least_once("A 12\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+add("Scout Aura", "This model and its unit get Scout.", unit("Att", "Scout Aura", blade()), DUMMY,
+    Check("Starts ahead of the normal line but within 9\" of it", ARRIVE + " AND round = 1", "ABS(start_pos) >= 12 OR ABS(start_pos) < 3"))
+add("Infiltrate Aura", "This model and its unit get Infiltrate.", unit("Att", "Infiltrate Aura", blade()), DUMMY,
+    never("Does not move in round 1 (in reserve)", "mv WHERE {s} AND who = 'A' AND round = 1"),
+    never("Nobody attacks in round 1 (in reserve)", "att WHERE {s} AND round = 1"),
+    at_least_once("Acts from round 2", "mv WHERE {s} AND who = 'A' AND round = 2", "COUNT(*)", 20))
+
+# Faction "closest target" rules and their Enhanced versions
+WAR_T = CLOSEST + "unmodified results of 1 to block hits from weapons deal 1 extra wound."
+for r in ("Warbound", "Infected"):
+    add(r, WAR_T, unit("Att", r, blade()), DUMMY,
+        Check("Charging: wounds taken = failed saves + defense rolls of 1", A_CHARGE + " AND defender_wounds_remaining > 0", WOUNDS_WITH_ONES),
+        Check("Striking back: no extra wounds", A_BACK + " AND defender_wounds_remaining > 0", "wounds_allocated <> total_hits - saves"))
+add("Enhanced Warbound", "If this model has Warbound, enemies always take wounds on unmodified results of 1 to block from Warbound (instead of only when shooting/charging the closest valid target).",
+    unit("Att", "Warbound, Enhanced Warbound", blade()), DUMMY,
+    Check("Striking back: wounds taken = failed saves + defense rolls of 1", A_BACK + " AND defender_wounds_remaining > 0", WOUNDS_WITH_ONES))
+add("Enhanced Devout", "If this model has Ferocious, the target always takes hits on unmodified hit results of 6 from Ferocious (instead of only when shooting/charging the closest valid target).",
+    # The official text says "Ferocious"; Devout and Ferocious are the same rule in different books.
+    unit("Att", "Devout, Enhanced Devout", blade()), DUMMY, extra_per_six(A_BACK, "Striking back: "))
+add("Enhanced Changebound", "If most models in this unit have Machine-Fog, enemies attacking them always get -1 to hit rolls from Machine-Fog (instead of only as long as this unit hasn't activated yet or activated but didn't move during its activation).",
+    unit("Att", "", gun()), unit("Def", "Machine-Fog, Enhanced Changebound", FIST),
+    hits_on(5, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "))
+add("Enhanced Shadowborn", "If most models in this unit have Darkborn, enemy units shooting/charging it always get -4\"/-2\" range when targeting it from Darkborn.",
+    unit("Att", "", gun(rng=8)), unit("Def", "Shadowborn, Enhanced Shadowborn", FIST),
+    Check("An 8\" gun cannot shoot it from beyond 6\", even after it moved", A_SHOOT, "distance > 6"))

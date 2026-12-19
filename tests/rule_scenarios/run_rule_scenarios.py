@@ -127,8 +127,10 @@ CREATE INDEX ix_trig_k ON trig(matchup_id, iteration, game, round, attacker, att
 CREATE TABLE mv AS
 SELECT m.matchup_name AS scenario, v.*,
        CASE WHEN g.positions_swapped = 1 THEN (CASE v.unit WHEN 'A' THEN 'B' ELSE 'A' END)
-            ELSE v.unit END AS who
-FROM movements v JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+            ELSE v.unit END AS who,
+       (v.unit = 'A') = (r.unit_a_first = 1) AS first_act
+FROM movements v JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY})
+JOIN rounds r USING ({KEY}, round);
 
 -- moved_before = the testing unit activated first this round and moved, so it
 -- no longer counts as "hasn't activated yet or didn't move".

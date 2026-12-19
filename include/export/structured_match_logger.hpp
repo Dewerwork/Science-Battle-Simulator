@@ -481,7 +481,13 @@ public:
     void on_shooting_start(bool /*attacker_is_a*/, const char* /*attacker_name*/,
                            const char* /*defender_name*/, i8 /*distance*/,
                            u8 /*models_shooting*/) override {
-        // Combat start tracked through weapon attacks
+        shooting_first_attack_ = current_activation_ ? current_activation_->attack_sequences.size() : 0;
+    }
+
+    void on_deferred_wounds_start(u32 attack_index_in_shooting) override {
+        const size_t idx = shooting_first_attack_ + attack_index_in_shooting;
+        current_attack_ = current_activation_ && idx < current_activation_->attack_sequences.size()
+            ? &current_activation_->attack_sequences[idx] : nullptr;
     }
 
     void on_shooting_end(bool /*attacker_is_a*/, u16 /*total_wounds*/,
@@ -1009,6 +1015,7 @@ private:
     ActivationData* current_activation_ = nullptr;
     AttackSequenceData* current_attack_ = nullptr;
     bool melee_is_charge_ = false;
+    size_t shooting_first_attack_ = 0;
     MoraleCheckData* current_morale_ = nullptr;
     SpellCastData* current_spell_ = nullptr;
 

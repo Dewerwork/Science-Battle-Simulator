@@ -1164,6 +1164,8 @@ private:
         bool bypass_regen;
         bool bypass_protected;
         i8 target = -1;
+        u8 log_slot = 0;   // which attack of this shooting the packet came from (logging only)
+        bool logged = false;
     };
     struct WeaponAttackResult {
         u32 wounds_dealt = 0;
@@ -1231,6 +1233,7 @@ private:
             bool is_melee = (combat_type == CombatType::MELEE);
             logger_->on_weapon_attack_start(weapon.name.c_str(), is_melee,
                 is_melee ? 0 : weapon.range, distance, weapon.attacks, weapon.ap, rules_str.c_str());
+            ++attack_log_seq_;
             logger_->on_attack_count(models_attacking, weapon.attacks, ctx.attacks);
         }
 
@@ -1660,6 +1663,8 @@ private:
             const bool rupture = weapon.has_rule(RuleId::Rupture);
             if (pending) {
                 *pending = {total_wounds, deadly_value, bypass, rupture, target};
+                pending->log_slot = static_cast<u8>(attack_log_seq_ ? attack_log_seq_ - 1 : 0);
+                pending->logged = logger_ != nullptr;
                 return result;
             }
             auto wound_result = apply_wounds(defender, total_wounds, bypass, target, deadly_value, false, rupture);
@@ -2373,6 +2378,7 @@ public:
         // Roll against a single defender snapshot. Commit casualties only
         // after every profile has resolved, in a stable damage order.
         defender.state->scourge = 0;
+        attack_log_seq_ = 0;
         std::array<DamagePacket, MAX_WEAPONS_PER_MODEL * 2 + 1> packets{};
         size_t packet_count = 0;
         const int sergeant_idx = sergeant_weapon(attacker, false);
@@ -2424,10 +2430,16 @@ public:
         for (size_t i=0; i<packet_count; ++i) {
             const auto& packet = packets[i];
             if (!packet.wounds) continue;
+            // Shooting wounds are applied after every weapon has rolled; point the
+            // logger back at the attack they belong to so its row gets the outcome.
+            if (logger_ && packet.logged) logger_->on_deferred_wounds_start(packet.log_slot);
             auto w = apply_wounds(defender, packet.wounds, packet.bypass_regen, packet.target,
                                   packet.deadly, false, packet.bypass_protected);
             result.wounds_dealt += w.wounds_dealt;
             result.models_killed += w.models_killed;
+            if (logger_ && packet.logged)
+                logger_->on_weapon_attack_end("", w.wounds_dealt, w.models_killed,
+                                              attacker.total_wounds_remaining(), defender.total_wounds_remaining());
         }
 
         result.target_destroyed = defender.is_destroyed();
@@ -2928,6 +2940,7 @@ private:
     DiceRoller& dice_;
     MatchLogger* logger_;
     bool sergeant_attack_ = false;  // Resolving the Sergeant model's share of a profile
+    u32 attack_log_seq_ = 0;        // Attacks logged so far in the current shooting (logging only)
 };
 
 // ==============================================================================
