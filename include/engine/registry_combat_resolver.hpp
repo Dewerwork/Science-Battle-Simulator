@@ -2333,11 +2333,22 @@ public:
         if (!shot && !attacker.is_fatigued()) {
             if (attacker.has_rule(RuleId::Ravage) && !attacker.state->ravaged) {
                 attacker.state->ravaged = true;
-                deal(dice_.roll_d6_target(attacker.alive_count()*attacker.get_rule_value(RuleId::Ravage),6));
+                const u32 dice = attacker.alive_count()*attacker.get_rule_value(RuleId::Ravage);
+                const u32 wounds = dice_.roll_d6_target(dice,6);
+                if (logger_) {
+                    logger_->on_rule_triggered("Ravage", "dice", dice);
+                    logger_->on_rule_triggered("Ravage", "wounds_on_6", wounds);
+                }
+                deal(wounds);
             }
             if (!attacker.state->strength_used && attacker.state->ignored && !defender.is_out_of_action()) {
                 attacker.state->strength_used = true;
-                deal(dice_.roll_d6_target(attacker.state->ignored,4));
+                const u32 wounds = dice_.roll_d6_target(attacker.state->ignored,4);
+                if (logger_) {
+                    logger_->on_rule_triggered("Regenerative Strength", "dice", attacker.state->ignored);
+                    logger_->on_rule_triggered("Regenerative Strength", "wounds_on_4", wounds);
+                }
+                deal(wounds);
             }
         }
         auto& used = shot ? attacker.state->shot_used : attacker.state->takedown_used;
@@ -2345,7 +2356,16 @@ public:
         if (!used && attacks && !defender.is_out_of_action()) {
             used = true;
             auto hits = dice_.roll_quality_test(attacks,2).hits;
-            deal(dice_.roll_defense_test(hits,defender.defense(),2),select_model(defender,true),3);
+            const u32 unsaved = dice_.roll_defense_test(hits,defender.defense(),2);
+            const u32 before = result.wounds_dealt;
+            deal(unsaved,select_model(defender,true),3);
+            if (logger_) {
+                const char* name = shot ? "Takedown Shot" : "Takedown Strike";
+                logger_->on_rule_triggered(name, "attacks", attacks);
+                logger_->on_rule_triggered(name, "hits_on_2", hits);
+                logger_->on_rule_triggered(name, "unsaved_vs_ap2", unsaved);
+                logger_->on_rule_triggered(name, "wounds_dealt", result.wounds_dealt - before);
+            }
         }
     }
 

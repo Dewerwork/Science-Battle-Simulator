@@ -399,8 +399,11 @@ private:
                 if ((unit.has_rule(RuleId::Wolfborn) && (unit.has_rule(RuleId::EnhancedWolfborn) || unit.modifiers().use(RuleId::EnhancedWolfborn))) ||
                     (unit.has_rule(RuleId::RapidBlink) && (unit.has_rule(RuleId::EnhancedRapidBlink) || unit.modifiers().use(RuleId::EnhancedRapidBlink))))
                     d += (dice_.roll_d6()+1)/2;
+                const i8 from = is_unit_a ? state_.pos_a : state_.pos_b;
                 state_.move_toward(is_unit_a, state_.present(!is_unit_a) ?
                     (is_unit_a ? state_.pos_b : state_.pos_a) : 0, d);
+                log_rule_move(is_unit_a, unit.has_rule(RuleId::Wolfborn) ? "Wolfborn" :
+                    unit.has_rule(RuleId::RapidBlink) ? "Rapid Blink" : "Bounding", from, d);
             }
             if (unit.has_rule(RuleId::MindControl) && state_.present(!is_unit_a) &&
                 state_.distance_between() <= 18 && !enemy.state->controlled &&
@@ -483,9 +486,12 @@ private:
 
         // Pre-movement: Wolfborn - place models within 3" before normal action
         const bool moving = action == ActionType::Advance || action == ActionType::Rush || action == ActionType::Charge;
-        if (moving && (unit.has_rule(RuleId::Teleport) || unit.modifiers().use(RuleId::Teleport)))
-            state_.move_toward(is_unit_a, state_.present(!is_unit_a) ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0,
-                action == ActionType::Rush ? 6 : 3);
+        if (moving && (unit.has_rule(RuleId::Teleport) || unit.modifiers().use(RuleId::Teleport))) {
+            const i8 from = is_unit_a ? state_.pos_a : state_.pos_b;
+            const int reach = action == ActionType::Rush ? 6 : 3;
+            state_.move_toward(is_unit_a, state_.present(!is_unit_a) ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0, reach);
+            log_rule_move(is_unit_a, "Teleport", from, reach);
+        }
         if (moving && unit.modifiers().use(RuleId::DangerousTerrainDebuff) &&
             !unit.has_rule_with_modifiers(RuleId::Flying) && !unit.has_rule(RuleId::Strider)) {
             u32 dice_count = 0;
@@ -546,7 +552,10 @@ private:
         if (unit.has_rule(RuleId::Dash) && !unit.state->dashed && state_.present(is_unit_a) &&
             action != ActionType::Rally && !unit.has_rule(RuleId::Immobile) && !state_.in_melee) {
             unit.state->dashed = true;
-            state_.move_toward(is_unit_a,0,1+(dice_.roll_d6()+1)/2);
+            const i8 from = is_unit_a ? state_.pos_a : state_.pos_b;
+            const int d = 1+(dice_.roll_d6()+1)/2;
+            state_.move_toward(is_unit_a,0,d);
+            log_rule_move(is_unit_a, "Dash", from, d);
         }
         if (unit.has_rule(RuleId::AmbushReDeployment) && !unit.state->redeployed &&
             state_.current_round < 4 && state_.present(is_unit_a) && !state_.in_melee &&
@@ -939,10 +948,23 @@ private:
 
         // Both sides finish their strikes first. Each starting bearer triggers
         // once, whether killed during a strike or removed voluntarily below.
-        auto deaths = [](UnitView side, u8 bearers, u16 wounds) -> u32 {
+        auto deaths = [this](UnitView side, u8 bearers, u16 wounds) -> u32 {
             u32 hits = wounds * side.get_rule_value(RuleId::Retaliate);
+            if (logger_ && side.has_rule(RuleId::Retaliate)) {
+                logger_->on_rule_triggered("Retaliate", "wounds_taken_in_melee", wounds);
+                logger_->on_rule_triggered("Retaliate", "hits_on_enemy", hits);
+            }
             hits += (bearers-side.alive_count()) * side.get_rule_value(RuleId::Deathstrike);
+            if (logger_ && side.has_rule(RuleId::Deathstrike)) {
+                logger_->on_rule_triggered("Deathstrike", "models_killed_in_melee", bearers-side.alive_count());
+                logger_->on_rule_triggered("Deathstrike", "hits_on_enemy",
+                    (bearers-side.alive_count()) * side.get_rule_value(RuleId::Deathstrike));
+            }
             if (side.has_rule(RuleId::SelfDestruct)) {
+                if (logger_) {
+                    logger_->on_rule_triggered("Self-Destruct", "models_at_start_of_melee", bearers);
+                    logger_->on_rule_triggered("Self-Destruct", "hits_on_enemy", bearers * side.get_rule_value(RuleId::SelfDestruct));
+                }
                 hits += bearers * side.get_rule_value(RuleId::SelfDestruct);
                 for (u8 i=0; i<side.unit->model_count; ++i)
                     while (side.model_is_alive(i)) side.apply_wound_to_model(i);
@@ -955,6 +977,10 @@ private:
             if (!hits || victim.is_out_of_action()) return 0;
             auto failed = dice_.roll_defense_test(hits,victim.defense(),0);
             auto loss = combat_.apply_wounds(victim,failed);
+            if (logger_) {
+                logger_->on_rule_triggered("AutomaticHits", "hits", hits);
+                logger_->on_rule_triggered("AutomaticHits", "wounds", loss.wounds_dealt);
+            }
             state_.stats.record_wounds(credit_a,loss.wounds_dealt,loss.models_killed);
             return loss.wounds_dealt;
         };
@@ -1059,8 +1085,21 @@ private:
         state_.in_melee = false;
         u.state->escaped = true;
         u.modifiers().use(melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter);
-        state_.withdraw(a,u.has_rule(RuleId::Harassing) && u.has_rule_with_modifiers(RuleId::EnhancedHarassing) ? 6 : 3);
+        const i8 from = a ? state_.pos_a : state_.pos_b;
+        const int reach = u.has_rule(RuleId::Harassing) && u.has_rule_with_modifiers(RuleId::EnhancedHarassing) ? 6 : 3;
+        state_.withdraw(a,reach);
+        log_rule_move(a, melee ? "Hit & Run (after melee)" : "Hit & Run (after shooting)", from, reach);
         u.modifiers().use(RuleId::EnhancedHarassing);
+    }
+
+    // Extra moves granted by rules get their own movement row: move_type
+    // "rule_move", the rule's name as the reason. `allowed` is the distance the
+    // rule permitted (the die result), which the row's value records.
+    void log_rule_move(bool a, const char* rule, i8 from, int allowed) {
+        if (!logger_) return;
+        const i8 to = a ? state_.pos_a : state_.pos_b;
+        logger_->on_movement(a, "rule_move", from, to, static_cast<i8>(std::abs(to - from)), rule);
+        logger_->on_rule_triggered(rule, "extra_move_allowed", static_cast<u32>(allowed));
     }
 
     void inflict(bool a, u32 wounds) {

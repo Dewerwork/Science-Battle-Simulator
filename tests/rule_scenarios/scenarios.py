@@ -957,3 +957,137 @@ add("Assault", "Counts as both a ranged weapon and a melee weapon.",
     unit("Att", "", gun("Assault", rng=12)), DUMMY,
     at_least_once("The weapon is used for shooting", "att WHERE {s} AND weapon LIKE 'GunA%' AND is_melee = 0", "COUNT(*)", 20),
     at_least_once("The same weapon is used in melee", "att WHERE {s} AND weapon LIKE 'GunA%' AND is_melee = 1", "COUNT(*)", 20))
+
+
+# =====================================================================
+# Batch 6: extra moves, hits on death, special strikes
+# Extra moves are logged as movement rows with move_type 'rule_move' and the
+# rule's name as the reason; the distance the rule allowed is a trigger row.
+# =====================================================================
+def rule_moves(reason):
+    return f"mv WHERE {{s}} AND who = 'A' AND move_type = 'rule_move' AND reason = '{reason}'"
+
+
+def allowed(reason):
+    return f"trig WHERE {{s}} AND rule_name = '{reason}' AND effect = 'extra_move_allowed'"
+
+
+def once_per(what, table_where, per="round"):
+    cols = "matchup_id, iteration, game" + (", round" if per == "round" else "")
+    return Check(f"At most once per {per}",
+                 f"(SELECT scenario, COUNT(*) AS n FROM {table_where} GROUP BY scenario, {cols}) WHERE {{s}}", "n > 1")
+
+
+def die_move(rule, text, lo, hi, reason=None, grant=None):
+    reason = reason or rule
+    add(rule, text, unit("Att", grant or rule, blade()), DUMMY,
+        Check(f"The extra move is {lo}\" to {hi}\"", allowed(reason), f"value < {lo} OR value > {hi}"),
+        at_least_once(f"Every result from {lo} to {hi} comes up", allowed(reason), "COUNT(DISTINCT value)", hi - lo + 1),
+        Check("The unit never moves further than the die allows", rule_moves(reason), f"ABS(distance_moved) > {hi}"),
+        once_per("round", rule_moves(reason)))
+
+
+D3_TEXT = "When this unit is activated, you may move all models with this rule in it by up to {}."
+die_move("Wolfborn", D3_TEXT.format("D3\""), 1, 3)
+die_move("Rapid Blink", D3_TEXT.format("D3\""), 1, 3)
+die_move("Bounding", D3_TEXT.format("D3+1\""), 2, 4)
+die_move("Bounding Aura", "This model and its unit get Bounding.", 2, 4, reason="Bounding")
+die_move("Dash", "Once per round, at the end of this unit's activation, you may move all models with this rule in it by up to D3+1\".", 2, 4)
+die_move("Dash Aura", "This model and its unit get Dash.", 2, 4, reason="Dash")
+for r in ("Teleport", "Teleport Aura"):
+    add(r, "Once per activation, before attacking, you may place this model anywhere fully within 3\" of its position when using Advance/Charge actions, or fully within 6\" of its position when using Rush actions.",
+        unit("Att", r, blade()), DUMMY,
+        Check("Allowed distance is 3\" or 6\"", allowed("Teleport"), "value NOT IN (3, 6)"),
+        at_least_once("Both the 3\" and the 6\" case happen", allowed("Teleport"), "COUNT(DISTINCT value)", 2),
+        Check("Never placed further than 6\"", rule_moves("Teleport"), "ABS(distance_moved) > 6"),
+        once_per("round", rule_moves("Teleport")))
+
+HR_MELEE, HR_SHOOT = "Hit & Run (after melee)", "Hit & Run (after shooting)"
+HR_ANY = "mv WHERE {s} AND who = 'A' AND move_type = 'rule_move' AND reason LIKE 'Hit & Run%'"
+HR_TEXT = "Once per round, this model may move by up to 3\" after shooting or being in melee."
+for r in ("Hit & Run", "Harassing", "Guerrilla"):
+    add(r, HR_TEXT, unit("Att", r, blade()), DUMMY,
+        Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"),
+        once_per("round", HR_ANY),
+        at_least_once("It is used after melee", rule_moves(HR_MELEE), "COUNT(*)", 20))
+    add(r, HR_TEXT, unit("Att", r, gun()), DUMMY,
+        Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"),
+        once_per("round", HR_ANY),
+        at_least_once("It is used after shooting", rule_moves(HR_SHOOT), "COUNT(*)", 20), name=r.replace(" ", "_") + "_shooting")
+for r in ("Hit & Run Fighter", "Hit & Run Fighter Aura"):
+    add(r, "Once per round, this model may move by up to 3\" after being in melee.", unit("Att", r, blade()), DUMMY,
+        Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"), once_per("round", HR_ANY),
+        at_least_once("It is used after melee", rule_moves(HR_MELEE), "COUNT(*)", 20))
+    add(r, "As above: not after shooting.", unit("Att", r, gun()), DUMMY,
+        never("No extra move after shooting", rule_moves(HR_SHOOT)), Check("It still shoots", A_SHOOT, "0"),
+        name=r.replace(" ", "_").replace("&", "and") + "_shooting")
+for r in ("Hit & Run Shooter", "Hit & Run Shooter Aura"):
+    add(r, "Once per round, this model may move by up to 3\" after shooting.", unit("Att", r, gun()), DUMMY,
+        Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"), once_per("round", HR_ANY),
+        at_least_once("It is used after shooting", rule_moves(HR_SHOOT), "COUNT(*)", 20))
+    add(r, "As above: not after melee.", unit("Att", r, blade()), DUMMY,
+        never("No extra move after melee", rule_moves(HR_MELEE)), Check("It still fights", A_MELEE, "0"),
+        name=r.replace(" ", "_").replace("&", "and") + "_melee")
+
+# ------------------------------------------------------------ hits back at the attacker
+SAME_TRIG = ("p.matchup_id = trig.matchup_id AND p.iteration = trig.iteration AND p.game = trig.game "
+             "AND p.round = trig.round AND p.attacker = trig.attacker")
+BLADE_SUM = ("(SELECT COALESCE(SUM(p.{}), 0) FROM att p WHERE " + SAME_TRIG + " AND p.weapon = 'BladeA')")
+PAIR = "(SELECT p.value FROM trig p WHERE " + SAME_TRIG + " AND p.rule_name = trig.rule_name AND p.effect = '{}')"
+AUTO = Check("Those hits never cause more wounds than hits", "trig WHERE {s} AND rule_name = 'AutomaticHits' AND effect = 'wounds'",
+             "value > " + PAIR.format("hits"))
+add("Retaliate(2)", "When this model takes wounds in melee, the attacker takes X hits per wound taken.",
+    unit("Att", "", blade()), unit("Def", "Retaliate(2)", FIST),
+    Check("Wounds counted = wounds the attacker's weapon dealt in that melee", "trig WHERE {s} AND rule_name = 'Retaliate' AND effect = 'wounds_taken_in_melee'",
+          "value <> " + BLADE_SUM.format("wounds_allocated")),
+    Check("The attacker takes 2 hits per wound", "trig WHERE {s} AND rule_name = 'Retaliate' AND effect = 'hits_on_enemy'",
+          "value <> 2 * " + PAIR.format("wounds_taken_in_melee")), AUTO)
+add("Deathstrike(3)", "If this model is killed in melee, the attacking unit takes X hits.",
+    unit("Att", "", blade()), unit("Def", "Deathstrike(3)", FIST, models=10, tough=0),
+    Check("Models counted = models the attacker's weapon killed in that melee", "trig WHERE {s} AND rule_name = 'Deathstrike' AND effect = 'models_killed_in_melee'",
+          "value <> " + BLADE_SUM.format("models_killed")),
+    Check("The attacker takes 3 hits per model killed", "trig WHERE {s} AND rule_name = 'Deathstrike' AND effect = 'hits_on_enemy'",
+          "value <> 3 * " + PAIR.format("models_killed_in_melee")), AUTO)
+add("Self-Destruct(3)", "If this model is killed in melee, the attacking unit takes X hits. If this model survives melee, after both sides have finished attacking, it is immediately killed, and the enemy unit takes X hits.",
+    unit("Att", "", blade(a=3)), unit("Def", "Self-Destruct(3)", FIST, models=3, tough=0),
+    Check("The enemy takes 3 hits for every model that started the melee", "trig WHERE {s} AND rule_name = 'Self-Destruct' AND effect = 'hits_on_enemy'",
+          "value <> 3 * " + PAIR.format("models_at_start_of_melee")),
+    never("No Self-Destruct model survives a round in which it fought",
+          "rnd WHERE {s} AND who = 'B' AND wounds_left > 0 AND EXISTS (SELECT 1 FROM att a WHERE a.matchup_id = rnd.matchup_id "
+          "AND a.iteration = rnd.iteration AND a.game = rnd.game AND a.round = rnd.round AND a.is_melee = 1)"), AUTO)
+
+# ------------------------------------------------------------ special strikes
+def strike(rule_name):
+    return f"trig WHERE {{s}} AND rule_name = '{rule_name}'"
+
+
+add("Ravage(6)", "Once per round, when it's this model's turn to strike in melee, roll X dice before attacking, unless this unit is Fatigued. For each 6+ the target takes one wound.",
+    unit("Att", "Ravage(6)", blade()), unit("Def", "", FIST, tough=60),
+    Check("Rolls 6 dice", strike("Ravage") + " AND effect = 'dice'", "value <> 6"),
+    once_per("round", strike("Ravage") + " AND effect = 'dice'"),
+    at_least_once("About 1 die in 6 wounds (between 12% and 22%)", strike("Ravage") + " AND effect = 'wounds_on_6'",
+                  "CASE WHEN ABS(AVG(value) / 6.0 - 1.0 / 6) < 0.05 THEN 1 ELSE 0 END", 1))
+add("Ravage Aura", "This model and its unit get Ravage(+1).",
+    unit("Att", "Ravage(2), Ravage Aura", blade()), unit("Def", "", FIST, tough=60),
+    Check("Ravage(2) with the aura rolls 3 dice", strike("Ravage") + " AND effect = 'dice'", "value <> 3"))
+add("Regenerative Strength", "Place one token on this model when it ignores a wound. Once per round, when it's this model's turn to strike in melee, roll as many dice as tokens on it before attacking, unless this unit is Fatigued. For each 4+ the target takes one wound.",
+    unit("Att", "Regenerative Strength, Regeneration", blade(), tough=60), unit("Def", "", "FistB (A12)", tough=60),
+    once_per("round", strike("Regenerative Strength") + " AND effect = 'dice'"),
+    Check("Never more wounds than dice", strike("Regenerative Strength") + " AND effect = 'wounds_on_4'", "value > " + PAIR.format("dice")),
+    at_least_once("About half the dice wound (between 42% and 58%)", "trig WHERE {s} AND rule_name = 'Regenerative Strength'",
+                  "CASE WHEN ABS(1.0 * SUM(CASE WHEN effect = 'wounds_on_4' THEN value END) / SUM(CASE WHEN effect = 'dice' THEN value END) - 0.5) < 0.08 THEN 1 ELSE 0 END", 1),
+    Check("Never more dice than wounds it has ignored so far in the game (Regeneration rolls passed)",
+          strike("Regenerative Strength") + " AND effect = 'dice'",
+          "value > (SELECT COALESCE(SUM(a.regen_saved), 0) FROM att a WHERE a.matchup_id = trig.matchup_id AND a.iteration = trig.iteration "
+          "AND a.game = trig.game AND a.weapon = 'FistB' AND a.round <= trig.round)"))
+for r, tname, a_unit in (("Takedown Strike(3)", "Takedown Strike", unit("Att", "Takedown Strike(3)", blade())),
+                         ("Takedown Shot(3)", "Takedown Shot", unit("Att", "Takedown Shot(3)", gun()))):
+    add(r, "Once per game, it may make X attacks at Quality 2+ with AP(2), Deadly(3), and Takedown.",
+        a_unit, unit("Def", "", FIST, tough=60),
+        Check("Makes 3 attacks", strike(tname) + " AND effect = 'attacks'", "value <> 3"),
+        once_per("game", strike(tname) + " AND effect = 'attacks'", per="game"),
+        Check("Each unsaved hit does 3 wounds (Deadly 3)", strike(tname) + " AND effect = 'wounds_dealt'", "value <> 3 * " + PAIR.format("unsaved_vs_ap2")),
+        at_least_once("About 5 in 6 attacks hit (Quality 2+)", strike(tname) + " AND effect = 'hits_on_2'",
+                      "CASE WHEN ABS(AVG(value) / 3.0 - 5.0 / 6) < 0.08 THEN 1 ELSE 0 END", 1),
+        at_least_once("About 5 in 6 hits get through Defense 4+ at AP(2)", "trig WHERE {s} AND rule_name = '" + tname + "'",
+                      "CASE WHEN ABS(1.0 * SUM(CASE WHEN effect = 'unsaved_vs_ap2' THEN value END) / SUM(CASE WHEN effect = 'hits_on_2' THEN value END) - 5.0 / 6) < 0.08 THEN 1 ELSE 0 END", 1))

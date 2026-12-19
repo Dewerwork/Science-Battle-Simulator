@@ -345,9 +345,11 @@ private:
                     for (const auto& round : game.rounds) {
                         for (const auto& activation : round.activations) {
                             int move_seq = 0;
-                            std::string unit = activation.is_unit_a ? "A" : "B";
 
                             for (const auto& movement : activation.movements) {
+                                // The unit that moved, which is not always the one activating
+                                // (a Hit & Run unit withdraws during the enemy's activation).
+                                const char* unit = movement.is_unit_a ? "A" : "B";
                                 file << iter.matchup_id << ","
                                      << iter.iteration << ","
                                      << (game_idx + 1) << ","
