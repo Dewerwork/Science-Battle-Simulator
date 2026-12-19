@@ -5,6 +5,8 @@
 #include "simulation/sim_state.hpp"
 #include "rules/movement_rules.hpp"
 #include <array>
+#include <algorithm>
+#include <cstdlib>
 
 namespace battle {
 
@@ -98,6 +100,12 @@ struct GameStats {
 // ==============================================================================
 
 struct GameState {
+    enum class Owner { None, A, B };
+    Owner owner = Owner::None;
+    bool captured_a = false, captured_b = false;
+    bool returned_a = false, returned_b = false;
+    bool moved_a = false, moved_b = false;
+
     // Const pointers to original units (no copying!)
     const Unit* unit_a_ptr = nullptr;
     const Unit* unit_b_ptr = nullptr;
@@ -132,6 +140,9 @@ struct GameState {
 
     // Initialization - just sets pointers and resets state (no copying!)
     void init(const Unit& a, const Unit& b) {
+        owner = Owner::None;
+        captured_a = captured_b = returned_a = returned_b = false;
+        moved_a = moved_b = false;
         unit_a_ptr = &a;
         unit_b_ptr = &b;
         state_a.init_from(a);
@@ -151,47 +162,58 @@ struct GameState {
 
     // Position helpers
     i8 distance_between() const {
-        return pos_b - pos_a;
+        return static_cast<i8>(std::abs(pos_b - pos_a));
     }
 
-    bool unit_a_controls_objective() const {
-        if (state_a.is_out_of_action()) return false;
-        if (unit_a_in_reserve) return false;  // In reserve, can't control
-        if (unit_a_deployed_this_round) return false;  // Ambush: can't seize/contest on deploy round
-        if (std::abs(pos_a) > OBJECTIVE_CONTROL_RANGE) return false;
-        // Check if enemy contests (not in reserve, in range, not shaken, didn't just deploy)
-        if (!state_b.is_out_of_action() && !unit_b_in_reserve &&
-            std::abs(pos_b) <= OBJECTIVE_CONTROL_RANGE &&
-            !state_b.is_shaken() && !unit_b_deployed_this_round) {
-            return false;
-        }
-        return true;
+    bool present(bool a) const {
+        return a ? !unit_a_in_reserve && !state_a.is_out_of_action()
+                 : !unit_b_in_reserve && !state_b.is_out_of_action();
     }
 
-    bool unit_b_controls_objective() const {
-        if (state_b.is_out_of_action()) return false;
-        if (unit_b_in_reserve) return false;  // In reserve, can't control
-        if (unit_b_deployed_this_round) return false;  // Ambush: can't seize/contest on deploy round
-        if (std::abs(pos_b) > OBJECTIVE_CONTROL_RANGE) return false;
-        // Check if enemy contests (not in reserve, in range, not shaken, didn't just deploy)
-        if (!state_a.is_out_of_action() && !unit_a_in_reserve &&
-            std::abs(pos_a) <= OBJECTIVE_CONTROL_RANGE &&
-            !state_a.is_shaken() && !unit_a_deployed_this_round) {
-            return false;
-        }
-        return true;
+    bool eligible(bool a) const {
+        return present(a) && !(a ? unit_a_deployed_this_round : unit_b_deployed_this_round)
+            && std::abs(a ? pos_a : pos_b) <= OBJECTIVE_CONTROL_RANGE;
     }
 
+    bool unit_a_controls_objective() const { return owner == Owner::A; }
+    bool unit_b_controls_objective() const { return owner == Owner::B; }
     bool is_contested() const {
-        if (state_a.is_out_of_action() || state_b.is_out_of_action()) return false;
-        if (unit_a_in_reserve || unit_b_in_reserve) return false;
-        bool a_in_range = std::abs(pos_a) <= OBJECTIVE_CONTROL_RANGE && !unit_a_deployed_this_round;
-        bool b_in_range = std::abs(pos_b) <= OBJECTIVE_CONTROL_RANGE && !unit_b_deployed_this_round;
-        if (!a_in_range || !b_in_range) return false;
-        return !state_a.is_shaken() && !state_b.is_shaken();
+        return eligible(true) && eligible(false) && state_a.is_shaken() == state_b.is_shaken();
     }
 
-    // Movement helpers - delegate to MovementCalculator
+    // No invisible position clamp from a reserve, casualty or routed opponent.
+    void move_toward(bool a, int target, int allowance) {
+        if (!present(a) || in_melee || allowance <= 0) return;
+        auto& pos = a ? pos_a : pos_b;
+        int dest = std::clamp(target, pos - allowance, pos + allowance);
+        if (present(!a)) {
+            int foe = a ? pos_b : pos_a;
+            dest = pos < foe ? std::min(dest, foe - 1) : std::max(dest, foe + 1);
+        }
+        if (pos != dest) (a ? moved_a : moved_b) = true;
+        pos = static_cast<i8>(dest);
+    }
+
+    bool can_return(bool a) const {
+        const auto& side = a ? state_a : state_b;
+        return side.is_destroyed() && !side.is_routed() && !(a ? returned_a : returned_b)
+            && (a ? unit_a_ptr : unit_b_ptr)->has_rule(RuleId::Reinforcement);
+    }
+
+    void reinforce(bool a) {
+        if (current_round < 2 || current_round > MAX_ROUNDS || !can_return(a)) return;
+        // In the one-dimensional arena prefer the original deployment endpoint.
+        int edge = a ? -STARTING_DISTANCE : STARTING_DISTANCE;
+        int enemy = a ? pos_b : pos_a;
+        if (present(!a) && std::abs(enemy - edge) <= 9) edge = -edge;
+        if (present(!a) && std::abs(enemy - edge) <= 9) return;
+        (a ? pos_a : pos_b) = static_cast<i8>(edge);
+        (a ? state_a : state_b).init_from(*(a ? unit_a_ptr : unit_b_ptr));
+        (a ? returned_a : returned_b) = true;
+        (a ? unit_a_deployed_this_round : unit_b_deployed_this_round) = true;
+        in_melee = false;
+    }
+
     u8 get_move_speed(const Unit& unit) const {
         // Use registry-based movement calculation
         return MovementCalculator::calculate_move_distance(
@@ -214,21 +236,23 @@ struct GameState {
     }
 
     bool can_charge(bool is_unit_a) const {
-        if (in_melee) return false;
+        if (in_melee || !present(true) || !present(false)) return false;
         const Unit* unit = is_unit_a ? unit_a_ptr : unit_b_ptr;
-        return distance_between() <= get_charge_distance(*unit);
+        return !unit->has_rule(RuleId::Immobile) && distance_between() <= get_charge_distance(*unit);
     }
 
     bool can_shoot(bool is_unit_a) const {
-        if (in_melee) return false;
+        if (in_melee || !present(true) || !present(false)) return false;
         const Unit* shooter = is_unit_a ? unit_a_ptr : unit_b_ptr;
         return get_effective_shooting_range(*shooter) >= static_cast<u8>(distance_between());
     }
 
     // Game state checks
     bool is_game_over() const {
-        if (state_a.is_out_of_action() && state_b.is_out_of_action()) return true;
-        return current_round > MAX_ROUNDS;
+        if (current_round > MAX_ROUNDS) return true;
+        if (state_a.is_out_of_action() && state_b.is_out_of_action())
+            return !can_return(true) && !can_return(false);
+        return false;
     }
 
     bool round_complete() const {
@@ -237,6 +261,7 @@ struct GameState {
 
     void next_round() {
         current_round++;
+        moved_a = moved_b = false;
         unit_a_activated = false;
         unit_b_activated = false;
         state_a.reset_round_state();
@@ -244,6 +269,12 @@ struct GameState {
     }
 
     void update_objective_control() {
+        const bool a = eligible(true), b = eligible(false);
+        if (is_contested()) owner = Owner::None;
+        else if (a && (!b || !state_a.is_shaken())) owner = Owner::A;
+        else if (b) owner = Owner::B;
+        captured_a |= owner == Owner::A;
+        captured_b |= owner == Owner::B;
         if (unit_a_controls_objective()) stats.rounds_holding_a++;
         if (unit_b_controls_objective()) stats.rounds_holding_b++;
     }
@@ -280,6 +311,17 @@ struct GameResult {
         bool a_controls = state.unit_a_controls_objective();
         bool b_controls = state.unit_b_controls_objective();
 
+        bool fixed_a = state.unit_a_ptr->has_rule(RuleId::Immobile);
+        bool fixed_b = state.unit_b_ptr->has_rule(RuleId::Immobile);
+        if (fixed_a || fixed_b) {
+            if (fixed_a && !fixed_b && state.captured_b) result.winner = GameWinner::UnitB;
+            else if (fixed_b && !fixed_a && state.captured_a) result.winner = GameWinner::UnitA;
+            else if (fixed_a && state.present(true) && state.state_b.is_out_of_action())
+                result.winner = GameWinner::UnitA;
+            else if (fixed_b && state.present(false) && state.state_a.is_out_of_action())
+                result.winner = GameWinner::UnitB;
+            return result;
+        }
         if (a_controls && !b_controls) {
             result.winner = GameWinner::UnitA;
         } else if (b_controls && !a_controls) {

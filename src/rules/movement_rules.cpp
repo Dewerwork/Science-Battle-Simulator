@@ -42,7 +42,7 @@ void effect_fast(MovementContext& ctx) {
 
 // Slow - Decreases base movement by 2"
 void effect_slow(MovementContext& ctx) {
-    ctx.distance_modifier += SLOW_PENALTY;  // Note: penalty is negative
+    ctx.distance_modifier += SLOW_PENALTY * (ctx.move_type == MovementContext::MoveType::CHARGE ? 2 : 1);
 }
 
 // Flying - Can fly over terrain and units
@@ -60,7 +60,7 @@ void effect_strider(MovementContext& ctx) {
 
 // Agile - +1" advance, +2" charge
 void effect_agile(MovementContext& ctx) {
-    if (ctx.move_type == MovementContext::MoveType::ADVANCE) {
+    if (ctx.move_type != MovementContext::MoveType::CHARGE) {
         ctx.distance_modifier += AGILE_ADVANCE_BONUS;
     } else if (ctx.move_type == MovementContext::MoveType::CHARGE) {
         ctx.charge_bonus += AGILE_CHARGE_BONUS;
@@ -270,8 +270,8 @@ u8 MovementCalculator::calculate_move_distance(
     // Apply all movement rules in CALCULATE_DISTANCE phase
     process_movement_effects(ctx, MovementSubPhase::CALCULATE_DISTANCE);
 
-    // If it's an advance move and Agile applies, also run CHARGE_DECLARE for advance bonus
-    if (move_type == MovementContext::MoveType::ADVANCE) {
+    // Agile modifies both Advance and the base of Rush.
+    if (move_type != MovementContext::MoveType::CHARGE) {
         process_movement_effects(ctx, MovementSubPhase::CHARGE_DECLARE);
     }
 

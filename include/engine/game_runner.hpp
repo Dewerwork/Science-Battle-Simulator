@@ -147,11 +147,12 @@ private:
         // Ambush deployment: Units in reserve can deploy at start of round 2+
         if (state_.current_round >= 2) {
             deploy_ambush_units();
+            state_.reinforce(true);
+            state_.reinforce(false);
         }
 
         // Process auras at round start
-        // Check if units are from same faction (for friendly auras)
-        bool same_faction = state_.unit_a_ptr->faction.view() == state_.unit_b_ptr->faction.view();
+        // A and B are opponents even in mirror matches.
         aura_processor_.process_auras_1v1(
             *const_cast<Unit*>(state_.unit_a_ptr),
             *const_cast<Unit*>(state_.unit_b_ptr),
@@ -159,32 +160,21 @@ private:
             state_.state_b.modifiers,
             state_.pos_a,
             state_.pos_b,
-            same_faction
+            false, state_.present(true), state_.present(false)
         );
 
         // Battleborn: 4+ to rally from Shaken at round start
-        check_battleborn(true);   // Unit A
-        check_battleborn(false);  // Unit B
+        if (state_.present(true)) check_battleborn(true);   // Unit A
+        if (state_.present(false)) check_battleborn(false);  // Unit B
 
         // Grant spell tokens at round start (casters get tokens even if in reserve)
-        spell_caster_.grant_round_tokens(state_.state_a, true);
-        spell_caster_.grant_round_tokens(state_.state_b, false);
+        if (state_.present(true)) spell_caster_.grant_round_tokens(state_.state_a, true);
+        if (state_.present(false)) spell_caster_.grant_round_tokens(state_.state_b, false);
 
         // Determine activation order (random for round 1, alternating after)
-        bool a_goes_first;
-        u8 initiative_roll = 0;
-        const char* initiative_reason;
-
-        if (state_.current_round == 1) {
-            initiative_roll = dice_.roll_d6();
-            a_goes_first = (initiative_roll >= 4);
-            initiative_reason = "random_roll";
-        } else {
-            // Loser of initiative last round goes first
-            // For simplicity, alternate based on round number
-            a_goes_first = (state_.current_round % 2 == 1);
-            initiative_reason = "alternating";
-        }
+        const bool a_goes_first = state_.current_round % 2 == 1;
+        const u8 initiative_roll = 0;
+        const char* initiative_reason = "alternating";
 
         if (logger_) {
             logger_->on_initiative(state_.current_round, initiative_roll, a_goes_first, initiative_reason);
@@ -200,12 +190,12 @@ private:
         }
 
         // End-round rule processing (Regeneration, etc.)
-        process_end_round_rules(true);   // Unit A
-        process_end_round_rules(false);  // Unit B
+        if (state_.present(true)) process_end_round_rules(true);   // Unit A
+        if (state_.present(false)) process_end_round_rules(false);  // Unit B
 
         // End of round - check objective control
-        bool a_in_range = std::abs(state_.pos_a) <= OBJECTIVE_CONTROL_RANGE;
-        bool b_in_range = std::abs(state_.pos_b) <= OBJECTIVE_CONTROL_RANGE;
+        bool a_in_range = state_.eligible(true);
+        bool b_in_range = state_.eligible(false);
         bool a_shaken = state_.state_a.is_shaken();
         bool b_shaken = state_.state_b.is_shaken();
         bool a_ooa = state_.state_a.is_out_of_action();
@@ -219,7 +209,7 @@ private:
         const char* control_reason = "none";
         if (a_controls && !b_controls) control_reason = "unit_a_controls";
         else if (b_controls && !a_controls) control_reason = "unit_b_controls";
-        else if (a_in_range && b_in_range && !a_shaken && !b_shaken) control_reason = "contested";
+        else if (state_.is_contested()) control_reason = "contested";
         else if (!a_in_range && !b_in_range) control_reason = "no_unit_in_range";
 
         if (logger_) {
@@ -300,15 +290,10 @@ private:
         if (unit.has_rule(RuleId::Wolfborn) && !state_.in_melee &&
             (action == ActionType::Advance || action == ActionType::Rush || action == ActionType::Charge)) {
             i8& my_pos = is_unit_a ? state_.pos_a : state_.pos_b;
-            i8& enemy_pos = is_unit_a ? state_.pos_b : state_.pos_a;
             i8 from_pos = my_pos;
 
-            // Move 3" toward enemy
-            if (is_unit_a) {
-                my_pos = std::min(static_cast<i8>(my_pos + 3), enemy_pos);
-            } else {
-                my_pos = std::max(static_cast<i8>(my_pos - 3), state_.pos_a);
-            }
+            state_.move_toward(is_unit_a, state_.present(!is_unit_a)
+                ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0, 3);
 
             if (logger_ && my_pos != from_pos) {
                 logger_->on_movement(is_unit_a, "wolfborn", from_pos, my_pos,
@@ -385,6 +370,14 @@ private:
         UnitView enemy = state_.view(!is_unit_a);
 
         // Spell phase: Cast spells before attacking
+        if (!state_.present(!is_unit_a)) {
+            // Retain self-targeted spells without exposing an off-table opponent.
+            UnitSimState absent{};
+            UnitView target = enemy;
+            target.state = &absent;
+            spell_caster_.process_spell_phase(unit, target, 127, is_unit_a);
+            return;
+        }
         i8 dist = state_.distance_between();
         spell_caster_.process_spell_phase(unit, enemy, dist, is_unit_a);
 
@@ -427,11 +420,8 @@ private:
         // Move toward center/enemy
         i8 from_pos = my_pos;
         u8 move_speed = state_.get_move_speed(*unit.unit);
-        if (is_unit_a) {
-            my_pos = std::min(static_cast<i8>(my_pos + move_speed), state_.pos_b);
-        } else {
-            my_pos = std::max(static_cast<i8>(my_pos - move_speed), state_.pos_a);
-        }
+        state_.move_toward(is_unit_a, state_.present(!is_unit_a)
+            ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0, move_speed);
 
         if (logger_) {
             logger_->on_movement(is_unit_a, "advance", from_pos, my_pos,
@@ -439,6 +429,14 @@ private:
         }
 
         // Spell phase: Cast spells after movement, before shooting
+        if (!state_.present(!is_unit_a)) {
+            // Retain self-targeted spells without exposing an off-table opponent.
+            UnitSimState absent{};
+            UnitView target = enemy;
+            target.state = &absent;
+            spell_caster_.process_spell_phase(unit, target, 127, is_unit_a);
+            return;
+        }
         i8 dist = state_.distance_between();
         spell_caster_.process_spell_phase(unit, enemy, dist, is_unit_a);
 
@@ -460,7 +458,6 @@ private:
     void execute_rush(bool is_unit_a) {
         UnitView unit = state_.view(is_unit_a);
         i8& my_pos = is_unit_a ? state_.pos_a : state_.pos_b;
-        i8& enemy_pos = is_unit_a ? state_.pos_b : state_.pos_a;
 
         if (state_.in_melee) {
             execute_melee_round(is_unit_a, false);
@@ -471,11 +468,8 @@ private:
         i8 from_pos = my_pos;
         u8 move_speed = MovementCalculator::calculate_move_distance(
             *unit.unit, nullptr, MovementContext::MoveType::RUSH);
-        if (is_unit_a) {
-            my_pos = std::min(static_cast<i8>(my_pos + move_speed), enemy_pos);
-        } else {
-            my_pos = std::max(static_cast<i8>(my_pos - move_speed), state_.pos_a);
-        }
+        state_.move_toward(is_unit_a, state_.present(!is_unit_a)
+            ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0, move_speed);
 
         if (logger_) {
             logger_->on_movement(is_unit_a, "rush", from_pos, my_pos,
@@ -484,6 +478,8 @@ private:
     }
 
     void execute_charge(bool is_unit_a) {
+        if (!state_.can_charge(is_unit_a)) return;
+        (is_unit_a ? state_.moved_a : state_.moved_b) = true;
         UnitView unit = state_.view(is_unit_a);
         UnitView enemy = state_.view(!is_unit_a);
         i8& my_pos = is_unit_a ? state_.pos_a : state_.pos_b;

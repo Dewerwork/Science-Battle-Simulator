@@ -41,7 +41,7 @@ public:
         }
 
         // Enemy destroyed - move to objective
-        if (enemy_state.is_out_of_action()) {
+        if (!state.present(!is_unit_a)) {
             return decide_move_to_objective(state, is_unit_a);
         }
 
