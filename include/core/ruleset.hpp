@@ -1,0 +1,48 @@
+#pragma once
+#include "core/unit.hpp"
+#include <algorithm>
+#include <fstream>
+#include <stdexcept>
+#include <vector>
+namespace battle {
+// SHA-256 of army_361.tsv followed by spells_361.inc (LF).
+inline constexpr char ruleset_revision[] = "GF-3.6.1/40f0d80db7847b19dc92b9ec1cc85f6273fbb074c7990294b5bb9dfa26d64d0e";
+
+inline void filter_ranked(std::vector<Unit>& units, std::ostream& report) {
+    const auto before = units.size();
+    report << "id\tbook\tunit\treason\n";
+    units.erase(std::remove_if(units.begin(), units.end(), [&](const Unit& u) {
+        auto issue = u.ranking_issue();
+        if (issue.empty()) return false;
+        report << u.unit_id << '\t' << u.faction.view() << '\t' << u.name.view()
+               << '\t' << issue << '\n';
+        return true;
+    }), units.end());
+    report << "# excluded\t" << before - units.size() << '\n';
+}
+
+inline bool compatible_ruleset(const std::string& output) {
+    std::string previous;
+    return std::getline(std::ifstream(output + ".ruleset"), previous) && previous == ruleset_revision;
+}
+
+inline void validate_batch(const std::vector<Unit>& a, const std::vector<Unit>& b,
+                           const std::string& output, bool resume = false) {
+    for (auto list : {&a, &b}) {
+        for (const Unit& u : *list) {
+            auto issue = u.ranking_issue();
+            if (!issue.empty())
+                throw std::invalid_argument(std::string(u.faction.view()) + " / " +
+                    std::to_string(u.unit_id) + " / " + std::string(issue));
+        }
+    }
+    auto path = output + ".ruleset";
+    if (resume && std::ifstream(output).good()) {
+        if (!compatible_ruleset(output))
+            throw std::runtime_error("Missing or incompatible ruleset for resume");
+        return;
+    }
+    if (!(std::ofstream(path) << ruleset_revision << std::endl))
+        throw std::runtime_error("Cannot write ruleset revision");
+}
+} // namespace battle

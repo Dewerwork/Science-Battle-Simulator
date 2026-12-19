@@ -44,46 +44,6 @@ private:
     // Helper to register a spell
     void register_spell(const char* faction, const SpellDef& spell);
 
-    // Register all faction spells
-    void register_alien_hives_spells();
-    void register_battle_brothers_spells();
-    void register_blood_brothers_spells();
-    void register_dark_brothers_spells();
-    void register_knight_brothers_spells();
-    void register_watch_brothers_spells();
-    void register_wolf_brothers_spells();
-    void register_blessed_sisters_spells();
-    void register_custodian_brothers_spells();
-    void register_dao_union_spells();
-    void register_dark_elf_raiders_spells();
-    void register_dwarf_guilds_spells();
-    void register_elven_jesters_spells();
-    void register_eternal_dynasty_spells();
-    void register_goblin_reclaimers_spells();
-    void register_havoc_brothers_spells();
-    void register_change_disciples_spells();
-    void register_lust_disciples_spells();
-    void register_plague_disciples_spells();
-    void register_war_disciples_spells();
-    void register_high_elf_fleets_spells();
-    void register_human_defense_force_spells();
-    void register_human_inquisition_spells();
-    void register_infected_colonies_spells();
-    void register_jackals_spells();
-    void register_machine_cult_spells();
-    void register_orc_marauders_spells();
-    void register_prime_brothers_spells();
-    void register_blood_prime_brothers_spells();
-    void register_dark_prime_brothers_spells();
-    void register_knight_prime_brothers_spells();
-    void register_watch_prime_brothers_spells();
-    void register_wolf_prime_brothers_spells();
-    void register_ratmen_clans_spells();
-    void register_rebel_guerrillas_spells();
-    void register_robot_legions_spells();
-    void register_saurian_starhost_spells();
-    void register_soul_snatcher_cults_spells();
-    void register_wormhole_daemons_spells();
 };
 
 // Helper function to create a direct damage spell

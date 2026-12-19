@@ -6,6 +6,7 @@
 #include "core/modifiers.hpp"
 #include "simulation/sim_state.hpp"
 #include "engine/dice.hpp"
+#include "engine/registry_combat_resolver.hpp"
 #include "engine/match_logger.hpp"
 #include <algorithm>
 
@@ -29,7 +30,7 @@ public:
         SpellRegistry::instance().initialize();
     }
 
-    // Grant spell tokens at round start (even for units in reserve)
+    // The runner only calls this for deployed casters.
     void grant_round_tokens(UnitSimState& state, bool is_unit_a) {
         if (!state.is_caster()) return;
 
@@ -54,7 +55,8 @@ public:
         i8 distance,
         bool is_caster_unit_a
     ) {
-        if (!caster.is_caster()) return 0;
+        if (!caster.is_caster() || caster.is_shaken() || caster.state->cast_window) return 0;
+        caster.state->cast_window = true;
         if (caster.spell_tokens() == 0) return 0;
         if (caster.is_out_of_action()) return 0;
 
@@ -69,7 +71,7 @@ public:
         // AI spell selection loop: keep casting until out of tokens or no valid spells
         while (caster.spell_tokens() > 0) {
             // Select best spell using AI priority
-            i8 selected_spell = select_spell_ai(caster, *spell_list, distance);
+            i8 selected_spell = select_spell_ai(caster, *spell_list, enemy.is_out_of_action() ? 127 : distance);
             if (selected_spell < 0) break;  // No valid spell found
 
             const SpellDef* spell = spell_list->get_spell(static_cast<u8>(selected_spell));
@@ -100,6 +102,9 @@ public:
     }
 
 private:
+#ifdef BATTLE_TEST_DICE
+    friend struct P1Scenarios;
+#endif
     DiceRoller& dice_;
     MatchLogger* logger_;
 
@@ -124,6 +129,14 @@ private:
             const SpellDef* spell = spell_list.get_spell(i);
             if (!spell) continue;
 
+            // Unimplemented utility descriptions remain in the catalog, but must
+            // never consume casting tokens or crowd out an executable spell.
+            if (spell->prerequisite != RuleId::None && !caster.has_rule(spell->prerequisite)) continue;
+            if (!spell->ap_modifier && !spell->drain && !spell->extra_range && !spell->morale_modifier && spell->effect_type != SpellEffectType::Movement &&
+                !spell->is_direct_damage() && spell->grants_rule == RuleId::None &&
+                !spell->hit_modifier && !spell->defense_modifier &&
+                spell->effect_type != SpellEffectType::Morale) continue;
+
             // Skip if already attempted
             if (caster.is_spell_attempted(i)) continue;
 
@@ -133,6 +146,8 @@ private:
             // Check range for enemy-targeting spells
             bool in_range = (spell->range >= static_cast<u8>(distance));
 
+            if (spell->targets_self() && (spell->speed > 0 || spell->advance || spell->rush)
+                && !caster.state->moved) return i;
             if (spell->is_direct_damage() && in_range) {
                 // Priority 1: Direct damage
                 if (spell->cost > best_direct_cost) {
@@ -170,7 +185,7 @@ private:
         i8 distance,
         bool is_caster_unit_a
     ) {
-        (void)distance;  // May be used for range checks in future
+
 
         SpellCastResult result;
 
@@ -204,7 +219,7 @@ private:
 
         // Enemy interference: AI spends 1 token if available
         i8 modifier = 0;
-        if (enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
+        if (!spell.drain && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
             // Enemy spends 1 token for -1 to the roll
             enemy.spend_spell_tokens(1);
             modifier = -1;
@@ -229,19 +244,28 @@ private:
 
         // Apply spell effect if successful
         if (result.success) {
-            apply_spell_effect(caster, enemy, spell, result, is_caster_unit_a);
+            apply_spell_effect(caster, enemy, spell, result, is_caster_unit_a, distance);
         }
 
         return result;
     }
 
     // Apply the spell's effect
+    static ActiveModifier granted_effect(const SpellDef& spell, const UnitView& caster) {
+        ActiveModifier mod(spell.grants_rule,1);
+        mod.source_unit_id = caster.unit->unit_id;
+        std::string_view text(spell.wording);
+        if (text.find("when shooting") != text.npos || text.find("when Shooting") != text.npos) mod.condition = ModifierCondition::SHOOTING_ONLY;
+        if (spell.grants_rule == RuleId::Shred && text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
+        return mod;
+    }
+
     void apply_spell_effect(
         UnitView& caster,
         UnitView& enemy,
         const SpellDef& spell,
         SpellCastResult& result,
-        bool is_caster_unit_a
+        bool is_caster_unit_a, i8 distance
     ) {
         (void)is_caster_unit_a;  // May be used for side-specific effects in future
 
@@ -253,36 +277,41 @@ private:
                 effect_type = "direct_damage";
                 // Apply hits to enemy
                 if (spell.hits > 0 && !enemy.is_out_of_action()) {
-                    result.hits_dealt = spell.hits;
-
-                    // Roll defense for the hits
-                    u8 ap = spell.hit_rules.ap;
-                    u8 defense = enemy.defense();
-
-                    u32 wounds = dice_.roll_defense_test(
-                        spell.hits,
-                        defense,
-                        ap,
-                        0,  // No reroll sixes for spells
-                        false);
-
-                    result.wounds_dealt = static_cast<u8>(wounds);
-
-                    // Apply wounds
-                    if (wounds > 0) {
-                        apply_spell_wounds(enemy, wounds, result, spell);
-                    }
+                    const auto& rules = spell.hit_rules;
+                    auto hits = u32(spell.hits);
+                    if (rules.has_surge) hits += dice_.roll_d6_target(hits,6);
+                    std::string_view text(spell.wording);
+                    if (rules.has_blast && !spell.target_model)
+                        hits *= std::min(enemy.alive_count(),rules.blast_value);
+                    const bool reroll = rules.has_bane || (rules.has_smash && distance * 2 > spell.range);
+                    auto ap = rules.ap;
+                    if (text.find("Purge") != text.npos && (enemy.is_shaken() || enemy.is_fatigued())) ap += 2;
+                    const bool fragment = text.find("Fragment") != text.npos && enemy.defense() >= 4;
+                    const bool disintegrate = text.find("Disintegrate") != text.npos;
+                    const bool decimate = text.find("Decimate") != text.npos && enemy.above_half_for_decimate();
+                    if (disintegrate && RegistryCombatResolver::tough_majority(enemy)) ap += 2;
+                    if (enemy.has_rule(RuleId::Fortified) && ap) --ap;
+                    auto saves = dice_.roll_defense_test_with_ones(hits, enemy.defense(), ap, 0, reroll || decimate, fragment ? 4 : 0);
+                    RegistryCombatResolver resolver(get_default_registry(),dice_,logger_);
+                    auto target = spell.target_model ? resolver.select_model(enemy,false) : -1;
+                    const auto outcome = resolver.apply_wounds(enemy,
+                        saves.wounds + (rules.has_shred ? saves.ones : 0),rules.has_bane || disintegrate,target,
+                        rules.has_deadly ? rules.deadly_value : 1,true,rules.has_rupture);
+                    result.hits_dealt = static_cast<u8>(hits);
+                    result.wounds_dealt = static_cast<u8>(outcome.wounds_dealt);
+                    result.models_killed = outcome.models_killed;
                 }
                 break;
             }
 
             case SpellEffectType::Buff: {
                 effect_type = "buff";
+                if (spell.extra_range) caster.state->range_spell = spell.extra_range;
                 // Apply buff to caster's unit
                 if (spell.grants_rule != RuleId::None) {
-                    ActiveModifier mod(spell.grants_rule, 1);
+                    auto mod = granted_effect(spell, caster);
                     mod.source = ModifierSource::BUFF;
-                    mod.duration = ModifierDuration::UNTIL_END_OF_ROUND;
+                    mod.duration = ModifierDuration::ONE_USE;
                     caster.modifiers().add_modifier(mod);
                     buff_applied = "rule_granted";
                 }
@@ -290,7 +319,7 @@ private:
                     // Use Precise for +1 to hit
                     ActiveModifier mod(RuleId::Precise, 1);
                     mod.source = ModifierSource::BUFF;
-                    mod.duration = ModifierDuration::UNTIL_END_OF_ROUND;
+                    mod.duration = ModifierDuration::ONE_USE;
                     caster.modifiers().add_modifier(mod);
                     buff_applied = "hit_modifier";
                 }
@@ -298,7 +327,7 @@ private:
                     // Use Shielded for +1 to defense
                     ActiveModifier mod(RuleId::Shielded, 1);
                     mod.source = ModifierSource::BUFF;
-                    mod.duration = ModifierDuration::UNTIL_END_OF_ROUND;
+                    mod.duration = ModifierDuration::ONE_USE;
                     caster.modifiers().add_modifier(mod);
                     buff_applied = "defense_modifier";
                 }
@@ -307,19 +336,34 @@ private:
 
             case SpellEffectType::Debuff: {
                 effect_type = "debuff";
+                if (spell.ap_modifier > 0) caster.state->shooting_ap = 1;
+                if (spell.ap_modifier < 0) enemy.state->shooting_ap = -1;
+                if (spell.drain) enemy.state->spell_tokens = std::max(0,enemy.spell_tokens()-2);
+                if (spell.extra_range) caster.state->range_spell = spell.extra_range;
+                if (spell.morale_modifier < 0) enemy.state->morale_penalty = true;
+                if (spell.grants_rule != RuleId::None) {
+                    auto mod = granted_effect(spell, caster);
+                    mod.source = ModifierSource::DEBUFF;
+                    mod.duration = ModifierDuration::ONE_USE;
+                    if (std::string_view(spell.wording).find("friendly units") != std::string_view::npos) {
+                        // A mark grants the opposing attacker a bonus against this target.
+                        caster.modifiers().add_modifier(mod);
+                    } else enemy.modifiers().add_modifier(mod);
+                }
                 // Apply debuff to enemy
                 if (spell.hit_modifier < 0) {
                     // Use BadShot for -1 to hit (applied to enemy)
                     ActiveModifier mod(RuleId::BadShot, 1);
                     mod.source = ModifierSource::DEBUFF;
-                    mod.duration = ModifierDuration::UNTIL_END_OF_ROUND;
+                    mod.duration = ModifierDuration::ONE_USE;
                     enemy.modifiers().add_modifier(mod);
                     buff_applied = "enemy_hit_debuff";
                 }
                 // Note: defense_modifier debuffs are not yet implemented
                 // They would require adding special rules to the combat resolver
                 if (spell.defense_modifier < 0) {
-                    buff_applied = "defense_debuff_pending";
+                    enemy.state->defense_penalty = true;
+                    buff_applied = "defense_debuff";
                 }
                 break;
             }
@@ -330,8 +374,9 @@ private:
                 if (!enemy.is_out_of_action() && !enemy.is_shaken()) {
                     u8 roll = dice_.roll_d6();
                     if (roll < enemy.quality()) {
-                        enemy.become_shaken();
-                        buff_applied = "enemy_shaken";
+                        if (spell.fatigue) enemy.set_fatigued(true);
+                        else enemy.become_shaken();
+                        buff_applied = spell.fatigue ? "enemy_fatigued" : "enemy_shaken";
                     }
                 }
                 break;
@@ -339,7 +384,15 @@ private:
 
             case SpellEffectType::Movement:
                 effect_type = "movement";
-                // Movement effects are handled during movement phase
+                if (spell.push) {
+                    if (!enemy.state->controlled && !dice_.roll_quality_test(1,enemy.quality()).hits)
+                        enemy.state->push_pending = true;
+                } else {
+                    auto* recipient = spell.targets_self() ? caster.state : enemy.state;
+                    if (spell.speed) recipient->speed_spell = spell.speed;
+                    if (spell.advance) recipient->advance_spell = spell.advance;
+                    if (spell.rush) recipient->rush_spell = spell.rush;
+                }
                 buff_applied = "movement_effect";
                 break;
         }
@@ -355,57 +408,6 @@ private:
         }
     }
 
-    // Apply wounds from spell to target
-    void apply_spell_wounds(
-        UnitView& target,
-        u32 wounds,
-        SpellCastResult& result,
-        const SpellDef& spell
-    ) {
-        (void)spell;  // May be used for spell-specific wound effects in future
-
-        // Knightborn: 4+ to ignore spell wounds
-        if (target.has_rule(RuleId::Knightborn) && wounds > 0) {
-            u32 original_wounds = wounds;
-            wounds = dice_.roll_regeneration(wounds, 4);  // 4+ vs spells
-            if (logger_) {
-                u32 blocked = original_wounds - wounds;
-                logger_->on_rule_triggered("Knightborn", "blocked_spell_wounds", blocked);
-            }
-        }
-
-        // Get wound allocation order
-        std::array<u8, MAX_MODELS_PER_UNIT> allocation_order;
-        u8 allocation_count;
-        target.get_wound_allocation_order(allocation_order, allocation_count);
-
-        u32 remaining_wounds = wounds;
-        u8 model_idx = 0;
-
-        while (remaining_wounds > 0 && model_idx < allocation_count) {
-            u8 target_model = allocation_order[model_idx];
-            const Model& model = target.get_model(target_model);
-
-            if (!target.model_is_alive(target_model)) {
-                model_idx++;
-                continue;
-            }
-
-            // Apply wounds to model
-            u8 wounds_to_apply = static_cast<u8>(std::min(
-                static_cast<u32>(model.tough - target.model_wounds_taken(target_model)),
-                remaining_wounds));
-
-            for (u8 w = 0; w < wounds_to_apply; ++w) {
-                if (target.apply_wound_to_model(target_model)) {
-                    result.models_killed++;
-                }
-            }
-
-            remaining_wounds -= wounds_to_apply;
-            model_idx++;
-        }
-    }
 };
 
 } // namespace battle

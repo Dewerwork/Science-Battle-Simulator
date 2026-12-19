@@ -143,13 +143,6 @@ public:
                 if (logger_) logger_->on_hit_modifier("BadShot", -1, "poor_shooter");
             }
 
-            // Purge: +1 to hit vs Tough(3+)
-            u8 defender_tough = defender.get_rule_value(RuleId::Tough);
-            if (w.has_rule(RuleId::Purge) && defender_tough >= 3) {
-                hit_modifier += 1;
-                if (logger_) logger_->on_hit_modifier("Purge", +1, "targeting_tough_3+");
-            }
-
             // Enable roll recording for logging
             if (logger_) dice_.enable_roll_recording(true);
 
@@ -243,6 +236,10 @@ public:
 
             // Roll defense for normal hits
             u8 ap = w.ap;
+            if (w.has_rule(RuleId::Purge) && (defender.is_shaken() || defender.is_fatigued())) {
+                ap += 2;
+                if (logger_) logger_->on_rule_triggered("Purge","ap_bonus",2);
+            }
 
             // VersatileAttack AP bonus (if rolled earlier)
             ap += versatile_ap_bonus;
@@ -556,13 +553,6 @@ public:
                 if (logger_) logger_->on_hit_modifier("MeleeShrouding", -1, "shrouded_target");
             }
 
-            // Purge: +1 to hit vs Tough(3+)
-            u8 defender_tough = defender.get_rule_value(RuleId::Tough);
-            if (w.has_rule(RuleId::Purge) && defender_tough >= 3) {
-                hit_modifier += 1;
-                if (logger_) logger_->on_hit_modifier("Purge", +1, "targeting_tough_3+");
-            }
-
             // Shaken/Fatigued: Only hit on 6s (unmodified)
             bool only_sixes = attacker.is_shaken() || attacker.is_fatigued();
             if (only_sixes) {
@@ -627,6 +617,10 @@ public:
 
             // Calculate AP
             u8 ap = w.ap;
+            if (w.has_rule(RuleId::Purge) && (defender.is_shaken() || defender.is_fatigued())) {
+                ap += 2;
+                if (logger_) logger_->on_rule_triggered("Purge","ap_bonus",2);
+            }
 
             // VersatileAttack AP bonus (if rolled earlier)
             ap += versatile_ap_bonus;
@@ -1127,8 +1121,7 @@ public:
             passed = hold_line_passed;
 
             if (logger_) {
-                // Reuse fearless roll logging - similar mechanic
-                logger_->on_fearless_roll(hold_line_roll, unit.quality(), hold_line_passed);
+                logger_->on_rule_triggered("Hold the Line",hold_line_passed ? "passed" : "failed",hold_line_roll);
             }
         }
 

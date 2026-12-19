@@ -1,4 +1,5 @@
 #pragma once
+#include "core/ruleset.hpp"
 
 #include "core/types.hpp"
 #include "core/unit.hpp"
@@ -723,6 +724,7 @@ public:
             return;
         }
 
+        validate_batch(units_a, units_b, config_.output_file, try_resume);
         u64 total_matchups = static_cast<u64>(units_a.size()) * units_b.size();
         u64 resume_from = 0;
         bool resumed = false;
@@ -937,6 +939,7 @@ public:
         const std::vector<Unit>& units_b,
         ProgressCallback progress = nullptr
     ) {
+        validate_batch(units_a,units_b,config_.output_file);
         const size_t num_units = units_a.size();
         const u64 total_matchups = static_cast<u64>(num_units) * units_b.size();
 
@@ -957,7 +960,7 @@ public:
 
         // Initialize each result with unit info
         for (size_t i = 0; i < num_units; ++i) {
-            aggregated_results[i].unit_id = static_cast<u32>(i);
+            aggregated_results[i].unit_id = units_a[i].unit_id;
             aggregated_results[i].points_cost = units_a[i].points_cost;
         }
 
@@ -1111,7 +1114,7 @@ private:
                     GameRunner runner(dice);
 
                     // Local accumulators to reduce atomic contention
-                    u64 local_games = 0;
+                    u64 local_games = 0, rounds = 0, eliminations = 0;
                     u64 local_wounds = 0;
                     u64 local_models_killed = 0;
                     u64 local_obj_rounds = 0;
@@ -1124,20 +1127,19 @@ private:
                         results[i] = CompactMatchResult::from_match(mr);
 
                         // Accumulate full game stats
-                        // run_match runs 3 games (best of 3), so we get stats from all 3
-                        local_games += 3;  // Best-of-3 match
+                        local_games += mr.games_played;
+                        rounds += mr.rounds_played;
+                        eliminations += mr.elimination_wins;
+                        local_objective_games += mr.objective_wins;
                         local_wounds += mr.total_wounds_dealt_a + mr.total_wounds_dealt_b;
                         local_models_killed += mr.total_models_killed_a + mr.total_models_killed_b;
                         local_obj_rounds += mr.total_rounds_holding_a + mr.total_rounds_holding_b;
 
-                        // Track game endings - we can infer from match results
-                        // If objective rounds are significant, it was likely an objective game
-                        if (mr.total_rounds_holding_a > 0 || mr.total_rounds_holding_b > 0) {
-                            local_objective_games += 3;  // Approximate - objective was contested
-                        }
                     }
 
                     // Update global stats atomically (batched to reduce contention)
+                    game_stats_.total_rounds_played.fetch_add(rounds, std::memory_order_relaxed);
+                    game_stats_.games_ended_by_destruction.fetch_add(eliminations, std::memory_order_relaxed);
                     game_stats_.total_games_played.fetch_add(local_games, std::memory_order_relaxed);
                     game_stats_.total_wounds_dealt.fetch_add(local_wounds, std::memory_order_relaxed);
                     game_stats_.total_models_killed.fetch_add(local_models_killed, std::memory_order_relaxed);
@@ -1196,7 +1198,7 @@ private:
                     GameRunner runner(dice);
 
                     // Local accumulators to reduce atomic contention
-                    u64 local_games = 0;
+                    u64 local_games = 0, rounds = 0, eliminations = 0;
                     u64 local_wounds = 0;
                     u64 local_models_killed = 0;
                     u64 local_obj_rounds = 0;
@@ -1209,20 +1211,19 @@ private:
                         results[i] = ExtendedMatchResult::from_match(mr);
 
                         // Accumulate full game stats
-                        // run_match runs 3 games (best of 3), so we get stats from all 3
-                        local_games += 3;  // Best-of-3 match
+                        local_games += mr.games_played;
+                        rounds += mr.rounds_played;
+                        eliminations += mr.elimination_wins;
+                        local_objective_games += mr.objective_wins;
                         local_wounds += mr.total_wounds_dealt_a + mr.total_wounds_dealt_b;
                         local_models_killed += mr.total_models_killed_a + mr.total_models_killed_b;
                         local_obj_rounds += mr.total_rounds_holding_a + mr.total_rounds_holding_b;
 
-                        // Track game endings - we can infer from match results
-                        // If objective rounds are significant, it was likely an objective game
-                        if (mr.total_rounds_holding_a > 0 || mr.total_rounds_holding_b > 0) {
-                            local_objective_games += 3;  // Approximate - objective was contested
-                        }
                     }
 
                     // Update global stats atomically (batched to reduce contention)
+                    game_stats_.total_rounds_played.fetch_add(rounds, std::memory_order_relaxed);
+                    game_stats_.games_ended_by_destruction.fetch_add(eliminations, std::memory_order_relaxed);
                     game_stats_.total_games_played.fetch_add(local_games, std::memory_order_relaxed);
                     game_stats_.total_wounds_dealt.fetch_add(local_wounds, std::memory_order_relaxed);
                     game_stats_.total_models_killed.fetch_add(local_models_killed, std::memory_order_relaxed);
@@ -1281,7 +1282,7 @@ private:
                     GameRunner runner(dice);
 
                     // Local accumulators to reduce atomic contention
-                    u64 local_games = 0;
+                    u64 local_games = 0, rounds = 0, eliminations = 0;
                     u64 local_wounds = 0;
                     u64 local_models_killed = 0;
                     u64 local_obj_rounds = 0;
@@ -1294,20 +1295,19 @@ private:
                         results[i] = CompactExtendedMatchResult::from_match(mr);
 
                         // Accumulate full game stats
-                        // run_match runs 3 games (best of 3), so we get stats from all 3
-                        local_games += 3;  // Best-of-3 match
+                        local_games += mr.games_played;
+                        rounds += mr.rounds_played;
+                        eliminations += mr.elimination_wins;
+                        local_objective_games += mr.objective_wins;
                         local_wounds += mr.total_wounds_dealt_a + mr.total_wounds_dealt_b;
                         local_models_killed += mr.total_models_killed_a + mr.total_models_killed_b;
                         local_obj_rounds += mr.total_rounds_holding_a + mr.total_rounds_holding_b;
 
-                        // Track game endings - we can infer from match results
-                        // If objective rounds are significant, it was likely an objective game
-                        if (mr.total_rounds_holding_a > 0 || mr.total_rounds_holding_b > 0) {
-                            local_objective_games += 3;  // Approximate - objective was contested
-                        }
                     }
 
                     // Update global stats atomically (batched to reduce contention)
+                    game_stats_.total_rounds_played.fetch_add(rounds, std::memory_order_relaxed);
+                    game_stats_.games_ended_by_destruction.fetch_add(eliminations, std::memory_order_relaxed);
                     game_stats_.total_games_played.fetch_add(local_games, std::memory_order_relaxed);
                     game_stats_.total_wounds_dealt.fetch_add(local_wounds, std::memory_order_relaxed);
                     game_stats_.total_models_killed.fetch_add(local_models_killed, std::memory_order_relaxed);
@@ -1383,7 +1383,7 @@ private:
                     GameRunner runner(dice);
 
                     // Local accumulators for global stats
-                    u64 local_games = 0;
+                    u64 local_games = 0, rounds = 0, eliminations = 0;
                     u64 local_wounds = 0;
                     u64 local_models_killed = 0;
                     u64 local_obj_rounds = 0;
@@ -1425,13 +1425,13 @@ private:
                         const Unit& unit_b = units_b[b_idx];
 
                         // Update global game stats (thread-local, no locking)
-                        local_games += 3;
+                        local_games += mr.games_played;
+                        rounds += mr.rounds_played;
+                        eliminations += mr.elimination_wins;
+                        local_objective_games += mr.objective_wins;
                         local_wounds += mr.total_wounds_dealt_a + mr.total_wounds_dealt_b;
                         local_models_killed += mr.total_models_killed_a + mr.total_models_killed_b;
                         local_obj_rounds += mr.total_rounds_holding_a + mr.total_rounds_holding_b;
-                        if (mr.total_rounds_holding_a > 0 || mr.total_rounds_holding_b > 0) {
-                            local_objective_games += 3;
-                        }
 
                         // Get faction hash from cache (O(1) vector lookup)
                         u16 faction_hash = faction_hash_cache[b_idx];
@@ -1448,6 +1448,8 @@ private:
                     flush_accumulator();
 
                     // Update global stats atomically
+                    game_stats_.total_rounds_played.fetch_add(rounds, std::memory_order_relaxed);
+                    game_stats_.games_ended_by_destruction.fetch_add(eliminations, std::memory_order_relaxed);
                     game_stats_.total_games_played.fetch_add(local_games, std::memory_order_relaxed);
                     game_stats_.total_wounds_dealt.fetch_add(local_wounds, std::memory_order_relaxed);
                     game_stats_.total_models_killed.fetch_add(local_models_killed, std::memory_order_relaxed);

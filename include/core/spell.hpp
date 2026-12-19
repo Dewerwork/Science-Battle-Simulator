@@ -51,6 +51,12 @@ struct SpellHitRules {
 
 // Spell definition
 struct SpellDef {
+    // Static catalog storage preserves conditions and scope for complex effects.
+    const char* wording = "";
+    bool target_model = false;
+    bool one_use = false;
+    u8 target_limit = 1;
+
     FixedString<48> name;       // Spell name (e.g., "Psychic Blast")
     FixedString<64> faction;    // Faction this spell belongs to
     u8 cost = 1;                // Token cost (1-3)
@@ -61,6 +67,10 @@ struct SpellDef {
     SpellHitRules hit_rules;    // Rules applied to hits
 
     // For buff/debuff spells
+    RuleId prerequisite = RuleId::None;
+    i8 speed = 0;
+    u8 advance = 0, rush = 0, extra_range = 0;
+    bool push = false, fatigue = false, drain = false;
     RuleId grants_rule = RuleId::None;  // Rule granted to target
     i8 hit_modifier = 0;        // +/- to hit rolls
     i8 defense_modifier = 0;    // +/- to defense rolls

@@ -32,6 +32,26 @@ struct UnitSimState {
     UnitStatus status = UnitStatus::Normal;
     u8 alive_count = 0;
     bool is_fatigued = false;
+    bool pending_morale = false;
+    bool activated = false;
+    bool moved = false;
+    bool extra_used = false, redeployed = false, takedown_used = false, first_activation = true;
+    bool escaped = false, controlled = false, ravaged = false;
+    u8 growth = 0, accumulator = 0, ignored = 0, frenzy = 0;
+    bool shot_used = false, strength_used = false;
+
+    bool cast_window = false, group_caster = false, push_pending = false;
+    i8 speed_spell = 0, shooting_ap = 0;
+    struct FactionResources {
+        bool protection_used = false, precision_used = false, piercing_used = false;
+        bool precision_target = false, piercing_target = false;
+        u8 precision_tags = 0, piercing_tags = 0, precision_spots = 0, piercing_spots = 0;
+        u8 kills = 0, vengeance = 0;
+    } resources;
+    bool declined = false, dashed = false, ambushed = false;
+    u8 advance_spell = 0, rush_spell = 0, range_spell = 0;
+    bool defense_penalty = false, morale_penalty = false;
+    bool choose_ap = false, instinct = false;
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
 
     // Spell casting state (Caster(X) rule)
@@ -49,10 +69,20 @@ struct UnitSimState {
         alive_count = unit.model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
+        pending_morale = activated = moved = false;
+        ambushed = dashed = declined = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
+        extra_used = redeployed = takedown_used = false;
+        first_activation = true;
+        growth = accumulator = ignored = frenzy = 0;
+        shot_used = cast_window = push_pending = defense_penalty = morale_penalty = false;
+        resources = {};
+        shooting_ap = 0;
+        speed_spell = advance_spell = rush_spell = range_spell = 0;
+        group_caster = unit.has_rule(RuleId::CasterGroup);
         // Initialize spell casting state
         spell_tokens = 0;
-        caster_value = unit.get_rule_value(RuleId::Casting);  // Caster(X) value
+        caster_value = unit.has_rule(RuleId::CasterGroup) ? unit.model_count : unit.get_rule_value(RuleId::Casting);  // Caster(X) value
         spells_attempted = 0;
         modifiers.clear();
         for (u8 i = 0; i < unit.model_count; ++i) {
@@ -65,6 +95,8 @@ struct UnitSimState {
         alive_count = model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
+        pending_morale = activated = moved = false;
+        ambushed = dashed = declined = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
         // Note: caster_value is preserved from init_from, tokens reset at round start
         spell_tokens = 0;
@@ -129,6 +161,7 @@ struct UnitSimState {
         if (m.wounds_taken >= tough) {
             m.state = ModelState::Dead;
             alive_count--;
+            if (group_caster) caster_value = alive_count;
             return true;
         }
         m.state = ModelState::Wounded;
@@ -144,12 +177,16 @@ struct UnitSimState {
     void rally() { if (status == UnitStatus::Shaken) status = UnitStatus::Normal; }
     void rout() { status = UnitStatus::Routed; }
     void reset_round_state() {
+        modifiers.expire_modifiers(true,true);
         is_fatigued = false;
+        pending_morale = activated = moved = false;
+        ambushed = dashed = declined = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         reset_spell_attempts();  // Spells can be attempted again each round
     }
 
     // Reset state at start of each activation
     void reset_activation_state() {
+        cast_window = false;
         breath_attack_used = false;  // Can use Breath Attack again
     }
 
@@ -178,11 +215,9 @@ struct UnitView {
     u8 max_range() const { return unit->max_range; }
     // Effective max range includes Darkborn bonus (+3" when shooting)
     u8 effective_max_range() const {
-        u8 range = unit->max_range;
-        if (unit->has_rule(RuleId::Darkborn)) {
-            range += 3;
-        }
-        return range;
+        if (!unit->max_range) return 0;
+        return unit->max_range + state->range_spell + (unit->has_rule(RuleId::Highborn) ?
+            (unit->has_rule(RuleId::EnhancedHighborn) ? 8 : 4) : 0);
     }
     AIType ai_type() const { return unit->ai_type; }
 
@@ -277,12 +312,14 @@ struct UnitView {
         return total;
     }
 
+    bool above_half_for_decimate() const {
+        return unit->model_count == 1 ? !is_at_half_strength() : 2*alive_count() > unit->model_count;
+    }
+
     bool is_at_half_strength() const {
-        if (unit->model_count == 1) {
-            u16 total_tough = unit->models[0].tough;
-            return total_wounds_remaining() <= total_tough / 2;
-        }
-        return state->alive_count <= unit->model_count / 2;
+        u16 initial = 0;
+        for (u8 i = 0; i < unit->model_count; ++i) initial += unit->models[i].tough;
+        return total_wounds_remaining() * 2 <= initial;
     }
 
     // Get wound allocation order (same logic as Unit but uses sim state)

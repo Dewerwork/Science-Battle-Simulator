@@ -41,10 +41,18 @@ public:
         }
 
         // Enemy destroyed - move to objective
-        if (enemy_state.is_out_of_action()) {
-            return decide_move_to_objective(state, is_unit_a);
+        if (!state.present(!is_unit_a)) {
+            return unit->has_rule(RuleId::Cumbersome) ? ActionType::Advance : decide_move_to_objective(state, is_unit_a);
         }
 
+        if (unit->has_rule(RuleId::Cumbersome))
+            return state.can_shoot(is_unit_a) ? ActionType::Hold : ActionType::Advance;
+        if (unit->has_rule(RuleId::Instinctive)) {
+            if (state.can_shoot(is_unit_a)) return ActionType::Hold;
+            if (state.can_charge(is_unit_a)) return ActionType::Charge;
+        }
+        if (!unit->shooting_damage && !unit->charging_damage && !unit->weapon_count)
+            return decide_move_to_objective(state, is_unit_a);
         // Evaluate options based on rules
         float charge_score = evaluate_charge(state, is_unit_a);
         float shoot_score = evaluate_shooting(state, is_unit_a);
@@ -207,7 +215,7 @@ private:
 
         // Can't charge this turn - rush to get in range
         if (!state.can_charge(is_unit_a)) {
-            u8 charge_range = state.get_charge_distance(*unit);
+            u8 charge_range = state.get_charge_distance(*unit,is_unit_a);
             i8 dist = state.distance_between();
             if (dist <= charge_range + 12) {  // Rush will get us in charge range
                 score += 0.3f;

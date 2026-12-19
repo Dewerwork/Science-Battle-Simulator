@@ -5,6 +5,8 @@
 #include "simulation/sim_state.hpp"
 #include "rules/movement_rules.hpp"
 #include <array>
+#include <algorithm>
+#include <cstdlib>
 
 namespace battle {
 
@@ -98,6 +100,12 @@ struct GameStats {
 // ==============================================================================
 
 struct GameState {
+    enum class Owner { None, A, B };
+    Owner owner = Owner::None;
+    bool captured_a = false, captured_b = false;
+    bool returned_a = false, returned_b = false;
+    bool moved_a = false, moved_b = false;
+
     // Const pointers to original units (no copying!)
     const Unit* unit_a_ptr = nullptr;
     const Unit* unit_b_ptr = nullptr;
@@ -132,6 +140,9 @@ struct GameState {
 
     // Initialization - just sets pointers and resets state (no copying!)
     void init(const Unit& a, const Unit& b) {
+        owner = Owner::None;
+        captured_a = captured_b = returned_a = returned_b = false;
+        moved_a = moved_b = false;
         unit_a_ptr = &a;
         unit_b_ptr = &b;
         state_a.init_from(a);
@@ -151,84 +162,168 @@ struct GameState {
 
     // Position helpers
     i8 distance_between() const {
-        return pos_b - pos_a;
+        return static_cast<i8>(std::abs(pos_b - pos_a));
     }
 
-    bool unit_a_controls_objective() const {
-        if (state_a.is_out_of_action()) return false;
-        if (unit_a_in_reserve) return false;  // In reserve, can't control
-        if (unit_a_deployed_this_round) return false;  // Ambush: can't seize/contest on deploy round
-        if (std::abs(pos_a) > OBJECTIVE_CONTROL_RANGE) return false;
-        // Check if enemy contests (not in reserve, in range, not shaken, didn't just deploy)
-        if (!state_b.is_out_of_action() && !unit_b_in_reserve &&
-            std::abs(pos_b) <= OBJECTIVE_CONTROL_RANGE &&
-            !state_b.is_shaken() && !unit_b_deployed_this_round) {
-            return false;
-        }
-        return true;
+    bool present(bool a) const {
+        return a ? !unit_a_in_reserve && !state_a.is_out_of_action()
+                 : !unit_b_in_reserve && !state_b.is_out_of_action();
     }
 
-    bool unit_b_controls_objective() const {
-        if (state_b.is_out_of_action()) return false;
-        if (unit_b_in_reserve) return false;  // In reserve, can't control
-        if (unit_b_deployed_this_round) return false;  // Ambush: can't seize/contest on deploy round
-        if (std::abs(pos_b) > OBJECTIVE_CONTROL_RANGE) return false;
-        // Check if enemy contests (not in reserve, in range, not shaken, didn't just deploy)
-        if (!state_a.is_out_of_action() && !unit_a_in_reserve &&
-            std::abs(pos_a) <= OBJECTIVE_CONTROL_RANGE &&
-            !state_a.is_shaken() && !unit_a_deployed_this_round) {
-            return false;
-        }
-        return true;
+    bool eligible(bool a) const {
+        return present(a) && !(a ? unit_a_deployed_this_round : unit_b_deployed_this_round)
+            && std::abs(a ? pos_a : pos_b) <= OBJECTIVE_CONTROL_RANGE;
     }
 
+    bool unit_a_controls_objective() const { return owner == Owner::A; }
+    bool unit_b_controls_objective() const { return owner == Owner::B; }
     bool is_contested() const {
-        if (state_a.is_out_of_action() || state_b.is_out_of_action()) return false;
-        if (unit_a_in_reserve || unit_b_in_reserve) return false;
-        bool a_in_range = std::abs(pos_a) <= OBJECTIVE_CONTROL_RANGE && !unit_a_deployed_this_round;
-        bool b_in_range = std::abs(pos_b) <= OBJECTIVE_CONTROL_RANGE && !unit_b_deployed_this_round;
-        if (!a_in_range || !b_in_range) return false;
-        return !state_a.is_shaken() && !state_b.is_shaken();
+        return eligible(true) && eligible(false) && state_a.is_shaken() == state_b.is_shaken();
     }
 
-    // Movement helpers - delegate to MovementCalculator
-    u8 get_move_speed(const Unit& unit) const {
-        // Use registry-based movement calculation
-        return MovementCalculator::calculate_move_distance(
-            unit, nullptr, MovementContext::MoveType::ADVANCE);
-    }
-
-    // Calculate effective charge distance based on unit rules
-    u8 get_charge_distance(const Unit& unit) const {
-        // Use registry-based charge calculation
-        return MovementCalculator::calculate_charge_range(unit, nullptr);
-    }
-
-    // Calculate effective shooting range based on unit rules (Darkborn: +3")
-    u8 get_effective_shooting_range(const Unit& unit) const {
-        u8 range = unit.max_range;
-        if (unit.has_rule(RuleId::Darkborn)) {
-            range += 3;
+    // No invisible position clamp from a reserve, casualty or routed opponent.
+    void move_toward(bool a, int target, int allowance) {
+        if (!present(a) || in_melee || allowance <= 0) return;
+        auto& pos = a ? pos_a : pos_b;
+        int dest = std::clamp(target, pos - allowance, pos + allowance);
+        if (present(!a)) {
+            int foe = a ? pos_b : pos_a;
+            dest = pos < foe ? std::min(dest, foe - 1) : std::max(dest, foe + 1);
         }
-        return range;
+        if (pos != dest) {
+            (a ? moved_a : moved_b) = true;
+            (a ? state_a : state_b).moved = true;
+        }
+        pos = static_cast<i8>(dest);
+    }
+
+    bool can_return(bool a) const {
+        const auto& side = a ? state_a : state_b;
+        return side.is_destroyed() && !side.is_routed() && !(a ? returned_a : returned_b)
+            && (a ? unit_a_ptr : unit_b_ptr)->has_rule(RuleId::Reinforcement);
+    }
+
+    void reinforce(bool a) {
+        if (current_round < 2 || current_round > MAX_ROUNDS || !can_return(a)) return;
+        // In the one-dimensional arena prefer the original deployment endpoint.
+        int edge = a ? -STARTING_DISTANCE : STARTING_DISTANCE;
+        int enemy = a ? pos_b : pos_a;
+        if (present(!a) && std::abs(enemy - edge) <= 9) edge = -edge;
+        if (present(!a) && std::abs(enemy - edge) <= 9) return;
+        (a ? pos_a : pos_b) = static_cast<i8>(edge);
+        (a ? state_a : state_b).init_from(*(a ? unit_a_ptr : unit_b_ptr));
+        (a ? returned_a : returned_b) = true;
+        (a ? unit_a_deployed_this_round : unit_b_deployed_this_round) = true;
+        in_melee = false;
+    }
+
+    static int enhanced_speed(const Unit& u, const UnitSimState& st) {
+        return (u.has_rule(RuleId::Lustbound) &&
+                (u.has_rule(RuleId::EnhancedLustbound) || st.modifiers.has_rule(RuleId::EnhancedLustbound))) ||
+               (u.has_rule(RuleId::Scurry) &&
+                (u.has_rule(RuleId::EnhancedScurry) || st.modifiers.has_rule(RuleId::EnhancedScurry)));
+    }
+
+    static int movement_limit(const Unit& unit, const UnitSimState& status, int amount) {
+        if (status.modifiers.has_rule(RuleId::DifficultTerrainDebuff) &&
+            !unit.has_rule(RuleId::Strider) && !unit.has_rule(RuleId::Flying) &&
+            !status.modifiers.has_rule(RuleId::Flying)) amount = std::min(amount,6);
+        return std::max(0,amount);
+    }
+
+    u8 get_move_speed(const Unit& unit) const {
+        return get_move_speed(unit,&unit == unit_a_ptr);
+    }
+
+    u8 get_move_speed(const Unit& unit, bool a) const {
+        const auto& status = a ? state_a : state_b;
+        return movement_limit(unit,status, MovementCalculator::calculate_move_distance(
+            unit, nullptr, MovementContext::MoveType::ADVANCE) + status.speed_spell + status.advance_spell + enhanced_speed(unit,status));
+    }
+
+    static int adjusted_range(int base, bool charge, const Unit& source, const Unit& target,
+                              const UnitSimState& target_state, const UnitSimState* shooter = nullptr) {
+        if (!base) return 0;
+        if (!charge && source.has_rule(RuleId::IncreasedShootingRange)) base += 6;
+        if (source.has_rule(RuleId::Highborn)) base += (charge ? 2 : 4) * (source.has_rule(RuleId::EnhancedHighborn) || (shooter && shooter->modifiers.has_rule(RuleId::EnhancedHighborn)) ? 2 : 1);
+        bool stationary = !target_state.activated || !target_state.moved;
+        if ((charge && stationary && target.faction.view() == "DAO Union" && target.has_rule(RuleId::MeleeShrouding)) ||
+            (target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn) || target_state.modifiers.has_rule(RuleId::EnhancedDarkborn))) ||
+            (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn) || target_state.modifiers.has_rule(RuleId::EnhancedShadowborn))))
+            base = std::min(base, std::max(6, base - (charge ? 2 : 4)));
+        return base;
+    }
+
+    // A mirror match can use the very same loadout on both sides.
+    // The acting side determines which mutable grants and history apply.
+    u8 get_charge_distance(const Unit& unit) const {
+        return get_charge_distance(unit,&unit == unit_a_ptr);
+    }
+
+    u8 get_charge_distance(const Unit& unit, bool a) const {
+        const auto& actor = a ? state_a : state_b;
+        const auto* target = a ? unit_b_ptr : unit_a_ptr;
+        int base = MovementCalculator::calculate_charge_range(unit,nullptr) +
+                   2*(actor.speed_spell + enhanced_speed(unit,actor));
+        if (target) base = adjusted_range(std::max(0,base),true,unit,*target,
+                                          a ? state_b : state_a,&actor);
+        return movement_limit(unit,actor,base);
+    }
+
+    u8 get_effective_shooting_range(const Unit& unit) const {
+        return get_effective_shooting_range(unit,&unit == unit_a_ptr);
+    }
+
+    u8 get_effective_shooting_range(const Unit& unit, bool a) const {
+        const auto& actor = a ? state_a : state_b;
+        const auto* target = a ? unit_b_ptr : unit_a_ptr;
+        if (!target) return unit.max_range;
+        int longest = 0;
+        for (int i = 0; i < unit.weapon_count; ++i) {
+            const auto& w = unit.weapons[i];
+            if (!w.is_ranged() || w.has_rule(RuleId::CrossingStrike) ||
+                (w.has_rule(RuleId::Limited) && actor.is_limited_weapon_used(i))) continue;
+            longest = std::max(longest,int(w.range));
+        }
+        return adjusted_range(longest ? longest + actor.range_spell : 0,false,unit,*target,
+                              a ? state_b : state_a,&actor);
+    }
+
+    bool cross(bool a, int allowance) {
+        const auto& unit = *(a ? unit_a_ptr : unit_b_ptr);
+        if (!present(a) || !present(!a) || in_melee || (!unit.has_rule(RuleId::Flying) && !(a ? state_a : state_b).modifiers.has_rule(RuleId::Flying))
+            || distance_between() + 1 > allowance) return false;
+        auto& pos = a ? pos_a : pos_b;
+        int enemy = a ? pos_b : pos_a;
+        pos = enemy + (pos < enemy ? 1 : -1);
+        (a ? state_a : state_b).moved = (a ? moved_a : moved_b) = true;
+        return true;
+    }
+
+    void withdraw(bool a, int distance) {
+        int pos = a ? pos_a : pos_b, enemy = a ? pos_b : pos_a;
+        move_toward(a, std::clamp(pos + (pos < enemy ? -distance : distance), -60, 60), distance);
     }
 
     bool can_charge(bool is_unit_a) const {
-        if (in_melee) return false;
+        if (in_melee || !present(true) || !present(false)) return false;
         const Unit* unit = is_unit_a ? unit_a_ptr : unit_b_ptr;
-        return distance_between() <= get_charge_distance(*unit);
+        return !unit->has_rule(RuleId::Cumbersome) && !unit->has_rule(RuleId::Immobile) && distance_between() <= get_charge_distance(*unit,is_unit_a);
     }
 
     bool can_shoot(bool is_unit_a) const {
-        if (in_melee) return false;
+        if (in_melee || !present(true) || !present(false)) return false;
         const Unit* shooter = is_unit_a ? unit_a_ptr : unit_b_ptr;
-        return get_effective_shooting_range(*shooter) >= static_cast<u8>(distance_between());
+        auto range = get_effective_shooting_range(*shooter,is_unit_a);
+        return range && range >= static_cast<u8>(distance_between());
     }
 
     // Game state checks
     bool is_game_over() const {
-        if (state_a.is_out_of_action() && state_b.is_out_of_action()) return true;
-        return current_round > MAX_ROUNDS;
+        if (current_round > MAX_ROUNDS) return true;
+        if (state_a.is_out_of_action() && state_b.is_out_of_action())
+            return !can_return(true) && !can_return(false);
+        return false;
     }
 
     bool round_complete() const {
@@ -237,6 +332,7 @@ struct GameState {
 
     void next_round() {
         current_round++;
+        moved_a = moved_b = false;
         unit_a_activated = false;
         unit_b_activated = false;
         state_a.reset_round_state();
@@ -244,6 +340,12 @@ struct GameState {
     }
 
     void update_objective_control() {
+        const bool a = eligible(true), b = eligible(false);
+        if (is_contested()) owner = Owner::None;
+        else if (a && (!b || !state_a.is_shaken())) owner = Owner::A;
+        else if (b) owner = Owner::B;
+        captured_a |= owner == Owner::A;
+        captured_b |= owner == Owner::B;
         if (unit_a_controls_objective()) stats.rounds_holding_a++;
         if (unit_b_controls_objective()) stats.rounds_holding_b++;
     }
@@ -271,7 +373,8 @@ struct GameResult {
     static GameResult determine(const GameState& state) {
         GameResult result;
         result.stats = state.stats;
-        result.rounds_played = state.current_round > MAX_ROUNDS ? MAX_ROUNDS : state.current_round;
+        // GameRunner advances the round after scoring, including an early finish.
+        result.rounds_played = std::min<int>(MAX_ROUNDS, state.current_round - 1);
         result.a_destroyed = state.state_a.is_destroyed();
         result.b_destroyed = state.state_b.is_destroyed();
         result.a_routed = state.state_a.is_routed();
@@ -280,6 +383,17 @@ struct GameResult {
         bool a_controls = state.unit_a_controls_objective();
         bool b_controls = state.unit_b_controls_objective();
 
+        bool fixed_a = state.unit_a_ptr->has_rule(RuleId::Immobile);
+        bool fixed_b = state.unit_b_ptr->has_rule(RuleId::Immobile);
+        if (fixed_a || fixed_b) {
+            if (fixed_a && !fixed_b && state.captured_b) result.winner = GameWinner::UnitB;
+            else if (fixed_b && !fixed_a && state.captured_a) result.winner = GameWinner::UnitA;
+            else if (fixed_a && state.present(true) && state.state_b.is_out_of_action())
+                result.winner = GameWinner::UnitA;
+            else if (fixed_b && state.present(false) && state.state_a.is_out_of_action())
+                result.winner = GameWinner::UnitB;
+            return result;
+        }
         if (a_controls && !b_controls) {
             result.winner = GameWinner::UnitA;
         } else if (b_controls && !a_controls) {
@@ -310,7 +424,20 @@ struct MatchResult {
     u8 total_rounds_holding_a = 0;
     u8 total_rounds_holding_b = 0;
 
+    u8 games_played = 0;
+    u8 rounds_played = 0;
+    u8 objective_wins = 0;
+    u8 elimination_wins = 0;
+
     void add_game(const GameResult& game) {
+        ++games_played;
+        rounds_played += game.rounds_played;
+        if (game.winner != GameWinner::Draw) {
+            const auto held = game.winner == GameWinner::UnitA
+                ? game.stats.rounds_holding_a : game.stats.rounds_holding_b;
+            if (held) ++objective_wins;
+            else ++elimination_wins;
+        }
         if (game.winner == GameWinner::UnitA) games_won_a++;
         else if (game.winner == GameWinner::UnitB) games_won_b++;
 

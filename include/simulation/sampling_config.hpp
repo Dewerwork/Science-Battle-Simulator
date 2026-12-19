@@ -73,12 +73,14 @@ class SamplingDecider {
 public:
     explicit SamplingDecider(const SamplingConfig& config)
         : config_(config)
-        , threshold_(static_cast<u64>(config.sample_rate * static_cast<f64>(UINT64_MAX)))
+        , threshold_(config.sample_rate >= 1.0 ? UINT64_MAX :
+                     config.sample_rate > 0.0 ? static_cast<u64>(config.sample_rate * static_cast<f64>(UINT64_MAX)) : 0)
     {}
 
     // Determine if a matchup should be sampled (deterministic based on indices)
     bool should_sample(u32 a_idx, u32 b_idx) const {
         if (!config_.enable_sampling) return false;
+        if (config_.sample_rate >= 1.0) return true;
 
         // Fast hash combining unit indices and seed
         u64 hash = hash_combine(a_idx, b_idx, config_.sample_seed);

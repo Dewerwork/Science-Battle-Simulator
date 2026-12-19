@@ -318,10 +318,10 @@ public:
 
     void on_defense_rolls(u8 /*base_defense*/, u8 /*total_ap*/, u8 effective_target, bool reroll_sixes,
                           const std::vector<u8>& rolls, u32 saves, u32 wounds,
-                          u32 /*sixes_rerolled*/, const std::vector<u8>& /*rerolls*/, u32 /*reroll_saves*/) override {
+                          u32 /*sixes_rerolled*/, const std::vector<u8>& rerolls, u32 /*reroll_saves*/) override {
         out_ << ind() << "  Defense rolls (need " << (int)effective_target << "+): "
              << format_rolls(rolls) << " = " << saves << " saves, " << wounds << " wounds";
-        if (reroll_sixes) out_ << " (poison/bane)";
+        if (reroll_sixes && !rerolls.empty()) out_ << " rerolls " << format_rolls(rerolls);
         out_ << "\n";
     }
 

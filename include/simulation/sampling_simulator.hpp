@@ -1,4 +1,5 @@
 #pragma once
+#include "core/ruleset.hpp"
 
 #include "core/types.hpp"
 #include "core/unit.hpp"
@@ -52,6 +53,7 @@ public:
         const std::vector<Unit>& units_b,
         ProgressCallback progress = nullptr
     ) {
+        validate_batch(units_a, units_b, batch_config_.output_file);
         const size_t num_units_a = units_a.size();
         const size_t num_units_b = units_b.size();
         const u64 total_matchups = static_cast<u64>(num_units_a) * num_units_b;
@@ -71,7 +73,7 @@ public:
 
         // Initialize each result with unit info
         for (size_t i = 0; i < num_units_a; ++i) {
-            aggregated_results[i].unit_id = static_cast<u32>(i);
+            aggregated_results[i].unit_id = units_a[i].unit_id;
             aggregated_results[i].points_cost = units_a[i].points_cost;
         }
 
@@ -315,7 +317,7 @@ private:
                     GameRunner runner(dice);
 
                     // Thread-local stats
-                    u64 local_games = 0;
+                    u64 local_games = 0, rounds = 0, control = 0, eliminations = 0;
                     u64 local_wounds = 0;
                     u64 local_models_killed = 0;
                     u64 local_obj_rounds = 0;
@@ -352,15 +354,14 @@ private:
 
                         // Track per-game winners for samples
                         u8 game_winners[3] = {3, 3, 3};
-                        u8 games_played = 0;
-
-                        MatchResult result = run_match_with_tracking(
-                            runner, unit_a, unit_b,
-                            game_winners, games_played
-                        );
+                        const auto result = runner.run_match(unit_a,unit_b,game_winners);
+                        const u8 games_played = result.games_played;
 
                         // Update global stats
                         local_games += games_played;
+                        rounds += result.rounds_played;
+                        control += result.objective_wins;
+                        eliminations += result.elimination_wins;
                         local_wounds += result.total_wounds_dealt_a + result.total_wounds_dealt_b;
                         local_models_killed += result.total_models_killed_a + result.total_models_killed_b;
                         local_obj_rounds += result.total_rounds_holding_a + result.total_rounds_holding_b;
@@ -376,7 +377,7 @@ private:
                         // TIER 2: Check if should sample
                         if (sampling_config_.enable_sampling && sampler_.should_sample(a_idx, b_idx)) {
                             MatchupSample sample = MatchupSample::from_match(
-                                result, a_idx, b_idx,
+                                result, unit_a.unit_id, unit_b.unit_id,
                                 unit_a.points_cost, unit_b.points_cost,
                                 game_winners, games_played
                             );
@@ -385,7 +386,7 @@ private:
 
                         // TIER 3: Check for showcase update
                         if (sampling_config_.enable_showcases && result.overall_winner == GameWinner::UnitA) {
-                            maybe_update_showcase(a_idx, b_idx, unit_a, unit_b, result, game_winners, games_played);
+                            maybe_update_showcase(a_idx, unit_a, unit_b, result, game_winners, games_played);
                         }
                     }
 
@@ -393,6 +394,9 @@ private:
                     flush_accumulator();
 
                     // Update global stats
+                    game_stats_.total_rounds_played.fetch_add(rounds,std::memory_order_relaxed);
+                    game_stats_.games_ended_by_objective.fetch_add(control,std::memory_order_relaxed);
+                    game_stats_.games_ended_by_destruction.fetch_add(eliminations,std::memory_order_relaxed);
                     game_stats_.total_games_played.fetch_add(local_games, std::memory_order_relaxed);
                     game_stats_.total_wounds_dealt.fetch_add(local_wounds, std::memory_order_relaxed);
                     game_stats_.total_models_killed.fetch_add(local_models_killed, std::memory_order_relaxed);
@@ -432,48 +436,8 @@ private:
         }
     }
 
-    MatchResult run_match_with_tracking(
-        GameRunner& runner,
-        const Unit& unit_a,
-        const Unit& unit_b,
-        u8 game_winners[3],
-        u8& games_played
-    ) {
-        MatchResult result;
-        result.unit_a_id = unit_a.unit_id;
-        result.unit_b_id = unit_b.unit_id;
-
-        for (int game = 0; game < 3; ++game) {
-            GameResult game_result;
-            if (game % 2 == 0) {
-                game_result = runner.run_game(unit_a, unit_b);
-            } else {
-                game_result = runner.run_game(unit_b, unit_a);
-                if (game_result.winner == GameWinner::UnitA) {
-                    game_result.winner = GameWinner::UnitB;
-                } else if (game_result.winner == GameWinner::UnitB) {
-                    game_result.winner = GameWinner::UnitA;
-                }
-                std::swap(game_result.stats.wounds_dealt_a, game_result.stats.wounds_dealt_b);
-                std::swap(game_result.stats.models_killed_a, game_result.stats.models_killed_b);
-                std::swap(game_result.stats.rounds_holding_a, game_result.stats.rounds_holding_b);
-            }
-
-            game_winners[game] = static_cast<u8>(game_result.winner);
-            games_played++;
-            result.add_game(game_result);
-
-            if (result.games_won_a == 2 || result.games_won_b == 2) {
-                break;
-            }
-        }
-
-        result.determine_winner();
-        return result;
-    }
-
     void maybe_update_showcase(
-        u32 unit_idx, u32 opponent_idx,
+        u32 unit_idx,
         const Unit& unit, const Unit& opponent,
         const MatchResult& result,
         const u8 game_winners[3], u8 games_played
@@ -490,8 +454,8 @@ private:
         }
 
         ShowcaseReplay replay;
-        replay.unit_id = unit_idx;
-        replay.opponent_id = opponent_idx;
+        replay.unit_id = unit.unit_id;
+        replay.opponent_id = opponent.unit_id;
         replay.unit_points = unit.points_cost;
         replay.opponent_points = opponent.points_cost;
         replay.unit_elo = unit.points_cost;
@@ -517,7 +481,7 @@ private:
 
         i32 new_score = replay.score(sampling_config_.showcase_strategy);
         if (!candidate.has_replay || new_score > candidate.cached_score) {
-            candidate.opponent_id = opponent_idx;
+            candidate.opponent_id = opponent.unit_id;
             candidate.opponent_points = opponent.points_cost;
             candidate.elo_differential = elo_diff;
             candidate.cached_score = new_score;
@@ -548,7 +512,7 @@ private:
 
         for (size_t i = 0; i < showcase_candidates_.size(); ++i) {
             if (showcase_candidates_[i].has_replay) {
-                index.emplace_back(static_cast<u32>(i), data_offset);
+                index.emplace_back(showcase_candidates_[i].replay.unit_id, data_offset);
                 data_offset += sizeof(ShowcaseReplay);
             }
         }

@@ -13,6 +13,22 @@ namespace battle {
 // ==============================================================================
 
 struct Unit {
+    // Keep the first issue for ranked diagnostics. Debug replays remain readable.
+    Name input_issue{};
+    void reject_input(std::string_view token) {
+        if (input_issue.view().empty()) input_issue = Name(token);
+    }
+    std::string_view ranking_issue() const {
+        if (!input_issue.view().empty()) return input_issue.view();
+        if (has_rule(RuleId::Hero) && model_count > 1) return "attached Hero";
+        if (has_rule(RuleId::Spawn)) return "Spawn";
+        if (has_rule(RuleId::Split)) return "Split";
+        for (u8 i = 0; i < weapon_count; ++i)
+            if (weapons[i].has_rule(RuleId::Spawn) || weapons[i].has_rule(RuleId::Split))
+                return "multi-unit weapon";
+        return {};
+    }
+
     Name name;
     Name faction;
     std::array<Model, MAX_MODELS_PER_UNIT> models{};
@@ -80,10 +96,10 @@ struct Unit {
     }
 
     u8 get_rule_value(RuleId id) const {
-        for (u8 i = 0; i < rule_count; ++i) {
-            if (rules[i].id == id) return rules[i].value;
-        }
-        return 0;
+        u8 value = 0;
+        for (u8 i = 0; i < rule_count; ++i)
+            if (rules[i].id == id && rules[i].value > value) value = rules[i].value;
+        return value;
     }
 
     // Bucket hash helpers
@@ -281,19 +297,28 @@ struct Unit {
         return total;
     }
 
-    // Compute and set AI type based on weapons
+    // Immutable loadout benchmark, shared by every game in a match.
+    double shooting_damage = 0, charging_damage = 0;
     void compute_ai_type() {
-        u16 melee = total_melee_attacks();
-        u16 ranged = total_ranged_attacks();
-
-        if (ranged == 0) {
-            ai_type = AIType::Melee;
-        } else if (melee >= ranged) {
-            ai_type = AIType::Hybrid;
-        } else {
-            ai_type = AIType::Shooting;
+        shooting_damage = charging_damage = 0;
+        for (int i = 0; i < weapon_count; ++i) {
+            const auto& w = weapons[i];
+            if (w.has_rule(RuleId::CrossingStrike)) continue;
+            const double hit = w.has_rule(RuleId::Reliable) ? 5./6 :
+                std::clamp(7 - int(quality), 1, 5) / 6.;
+            double mean = 0;
+            for (int defense : {5,4,3}) for (int tough : {1,3}) {
+                const double failed = std::clamp(defense + int(w.ap) - 1, 1, 5) / 6.;
+                const int damage = std::clamp(int(w.get_rule_value(RuleId::Deadly)), 1, tough);
+                mean += hit * failed * damage / 6.;
+            }
+            (w.is_ranged() ? shooting_damage : charging_damage) += mean * w.count * w.attacks;
         }
+        double best = std::max(shooting_damage,charging_damage);
+        ai_type = best > 0 && std::min(shooting_damage,charging_damage) + 1e-10 >= .8 * best
+            ? AIType::Hybrid : charging_damage > shooting_damage ? AIType::Melee : AIType::Shooting;
     }
+
 };
 
 } // namespace battle

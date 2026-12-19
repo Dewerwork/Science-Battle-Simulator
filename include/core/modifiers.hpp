@@ -73,7 +73,7 @@ struct ActiveModifier {
     ModifierCondition condition = ModifierCondition::ALWAYS;
 
     // For auras: which unit is the source
-    u16 source_unit_id = 0;
+    u32 source_unit_id = 0;
 
     // For conditional modifiers: range or other parameter
     u8 condition_param = 0;
@@ -184,6 +184,12 @@ public:
 
     UnitModifiers() = default;
 
+    template<class F>
+    void for_active(F fn) {
+        for (size_t i = 0; i < modifier_count_; ++i)
+            if (!modifiers_[i].used) fn(modifiers_[i]);
+    }
+
     // Add a new modifier
     bool add_modifier(const ActiveModifier& mod) {
         if (modifier_count_ >= MAX_ACTIVE_MODIFIERS) return false;
@@ -193,7 +199,7 @@ public:
     }
 
     // Remove modifiers from a specific source unit (for aura expiration)
-    void remove_modifiers_from_source(u16 source_unit_id) {
+    void remove_modifiers_from_source(u32 source_unit_id) {
         size_t write = 0;
         for (size_t read = 0; read < modifier_count_; ++read) {
             if (modifiers_[read].source_unit_id != source_unit_id) {
@@ -237,7 +243,7 @@ public:
     // Check if unit has a specific rule (including from modifiers)
     bool has_rule(RuleId id) const {
         for (size_t i = 0; i < modifier_count_; ++i) {
-            if (modifiers_[i].rule_id == id) return true;
+            if (!modifiers_[i].used && modifiers_[i].rule_id == id) return true;
         }
         return false;
     }
@@ -246,7 +252,7 @@ public:
     u8 get_rule_value(RuleId id) const {
         u8 max_value = 0;
         for (size_t i = 0; i < modifier_count_; ++i) {
-            if (modifiers_[i].rule_id == id && modifiers_[i].value > max_value) {
+            if (!modifiers_[i].used && modifiers_[i].rule_id == id && modifiers_[i].value > max_value) {
                 max_value = modifiers_[i].value;
             }
         }
@@ -300,6 +306,16 @@ public:
     }
 
     u8 modifier_count() const { return modifier_count_; }
+
+    bool use(RuleId id) {
+        bool active = false;
+        for_active([&](ActiveModifier& m) {
+            if (m.rule_id != id || m.condition != ModifierCondition::ALWAYS) return;
+            active = true;
+            if (m.duration == ModifierDuration::ONE_USE) m.used = true;
+        });
+        return active;
+    }
 
     // Mark a one-use modifier as used
     void mark_used(RuleId id) {

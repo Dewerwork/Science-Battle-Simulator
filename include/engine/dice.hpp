@@ -1,4 +1,5 @@
 #pragma once
+#include <stdexcept>
 
 #include "core/types.hpp"
 #include <array>
@@ -40,6 +41,10 @@ public:
 
     void enable_roll_recording(bool enable) {
         record_rolls_ = enable;
+#ifdef BATTLE_TEST_DICE
+        // A logger ending a phase must not bypass the rest of a scripted volley.
+        if (!script_.empty()) record_rolls_ = true;
+#endif
         if (enable) {
             recorded_rolls_.clear();
             recorded_rolls_.reserve(256);
@@ -61,7 +66,27 @@ public:
     }
 
     // Roll a single D6 (1-6) using fast Lemire reduction
+#ifdef BATTLE_TEST_DICE
+    void prescribe(std::vector<u8> values) {
+        for (auto v : values)
+            if (!v || v > 6) throw std::invalid_argument("invalid D6");
+        script_ = std::move(values);
+        cursor_ = 0;
+        enable_roll_recording(true);
+    }
+private:
+    std::vector<u8> script_;
+    size_t cursor_ = 0;
+public:
+#endif
     u8 roll_d6() {
+#ifdef BATTLE_TEST_DICE
+        if (!script_.empty()) {
+            auto face = script_.at(cursor_++);
+            recorded_rolls_.push_back(face);
+            return face;
+        }
+#endif
         // (byte * 6) >> 8 gives uniform 0-5, +1 for 1-6
         u8 result = static_cast<u8>(((next() & 0xFF) * 6) >> 8) + 1;
         if (record_rolls_) [[unlikely]] {
@@ -199,7 +224,8 @@ public:
 
     // Roll defense test
     // Returns wounds (failed saves)
-    u32 roll_defense_test(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false) {
+    u32 roll_defense_test(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false, u8 reroll_min = 0) {
+        if (reroll_min) return roll_defense_test_with_ones(hits, defense, ap, modifier, reroll_sixes, reroll_min).wounds;
         if (hits == 0) return 0;
 
         // AP increases the target number needed
@@ -295,7 +321,18 @@ public:
 
     // Roll defense test with ones tracking (for Shred)
     // Returns wounds (failed saves) and count of unmodified 1s
-    DefenseResult roll_defense_test_with_ones(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false) {
+    DefenseResult roll_defense_test_with_ones(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false, u8 reroll_min = 0) {
+        if (reroll_min) {
+            DefenseResult result{0,0};
+            const int target = std::clamp(int(defense)+ap-modifier,2,6);
+            for (u32 i=0; i<hits; ++i) {
+                auto face = roll_d6();
+                if (face >= reroll_min && face >= target) face = roll_d6();
+                result.wounds += face < target;
+                result.ones += face == 1;
+            }
+            return result;
+        }
         if (hits == 0) return {0, 0};
 
         // AP increases the target number needed

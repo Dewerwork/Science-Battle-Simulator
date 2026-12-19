@@ -265,7 +265,7 @@ TEST(shooting_purge_vs_tough_3) {
         attacker, defender, weapon, CombatType::SHOOTING, 12, false, registry);
     print_ab_result(result);
     assert(result.passed);
-    assert(result.old_modifier == 1);  // +1 from Purge vs Tough(3+)
+    assert(result.old_modifier == 0);  // Tough alone never triggers Purge.
 }
 
 TEST(shooting_purge_vs_tough_2) {
@@ -365,7 +365,7 @@ TEST(melee_thrust_charging) {
         attacker, defender, weapon, CombatType::MELEE, 0, true, registry);
     print_ab_result(result);
     assert(result.passed);
-    assert(result.old_modifier == 1);  // +1 from Thrust when charging
+    assert(result.old_modifier == 0);  // Thrust modifies AP only.
 }
 
 TEST(melee_thrust_not_charging) {
@@ -428,7 +428,7 @@ TEST(melee_purge_vs_tough) {
         attacker, defender, weapon, CombatType::MELEE, 0, false, registry);
     print_ab_result(result);
     assert(result.passed);
-    assert(result.old_modifier == 1);  // +1 from Purge vs Tough(3+)
+    assert(result.old_modifier == 0);  // Tough alone never triggers Purge.
 }
 
 TEST(melee_multiple_modifiers) {
@@ -443,12 +443,12 @@ TEST(melee_multiple_modifiers) {
         CompactRule(RuleId::Thrust, 0)
     });
 
-    // Charging: Precise +1, Thrust +1, MeleeEvasion -1, MeleeShrouding -1 = 0
+    // Charging: Precise +1, MeleeEvasion -1, MeleeShrouding -1 = -1
     auto result = run_ab_test("melee_multiple_modifiers",
         attacker, defender, weapon, CombatType::MELEE, 0, true, registry);
     print_ab_result(result);
     assert(result.passed);
-    assert(result.old_modifier == 0);  // +1 + +1 - 1 - 1 = 0
+    assert(result.old_modifier == -1);  // Thrust modifies AP only.
 }
 
 //==============================================================================

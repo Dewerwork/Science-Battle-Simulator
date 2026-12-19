@@ -16,6 +16,7 @@
 #include <iostream>
 #include <iomanip>
 #include <chrono>
+#include <algorithm>
 
 using namespace battle;
 
@@ -105,6 +106,13 @@ int main(int argc, char* argv[]) {
     auto end_load = std::chrono::high_resolution_clock::now();
     f64 load_time = std::chrono::duration<f64>(end_load - start_load).count();
 
+    if (!parse_result.errors.empty()) {
+        for (const auto& issue : parse_result.errors) std::cerr << issue << '\n';
+        return 1;
+    }
+    std::ofstream exclusions(config.output_file + ".excluded.tsv");
+    if (!exclusions) return 1;
+    filter_ranked(parse_result.units,exclusions);
     if (parse_result.units.empty()) {
         std::cerr << "Error: Failed to load units from " << unit_file << "\n";
         return 1;
@@ -113,9 +121,6 @@ int main(int argc, char* argv[]) {
     std::cout << "Loaded " << parse_result.units.size() << " units in "
               << std::fixed << std::setprecision(2) << load_time << "s\n";
 
-    if (!parse_result.errors.empty()) {
-        std::cout << "Warnings: " << parse_result.errors.size() << " parse errors\n";
-    }
 
     // Calculate simulation size
     u64 total_matchups = static_cast<u64>(parse_result.units.size()) * parse_result.units.size();
@@ -290,9 +295,12 @@ int main(int argc, char* argv[]) {
         auto top = analyzer.get_top_units(10, 3);
         for (size_t i = 0; i < top.size(); ++i) {
             const auto& [id, stats] = top[i];
-            if (id < parse_result.units.size()) {
-                std::cout << "  " << (i + 1) << ". " << parse_result.units[id].name.view()
-                          << " (" << parse_result.units[id].points_cost << "pts) - "
+            // Excluded loadouts leave gaps in the source IDs.
+            auto unit = std::lower_bound(parse_result.units.begin(),parse_result.units.end(),id,
+                [](const Unit& u, u32 key) { return u.unit_id < key; });
+            if (unit != parse_result.units.end() && unit->unit_id == id) {
+                std::cout << "  " << (i + 1) << ". " << unit->name.view()
+                          << " (" << unit->points_cost << "pts) - "
                           << std::fixed << std::setprecision(1) << stats.win_rate() << "% win rate\n";
             }
         }

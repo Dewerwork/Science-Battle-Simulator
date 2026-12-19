@@ -163,7 +163,7 @@ enum class RuleId : u16 {
     GoodShot,       // Good Shot - +1 to hit when shooting (40)
     BadShot,        // Bad Shot - -1 to hit when shooting (41)
     VersatileAttack,// Versatile Attack - Choose AP+1 or +1 to hit (42)
-    Purge,          // Purge - +1 to hit vs Tough(3+) (43)
+    Purge,          // Purge - AP(+2) vs Shaken or Fatigued (43)
     PiercingAssault,// Piercing Assault - AP(1) on melee in charge (44)
 
     // Hit modifier rules - defender side
@@ -471,13 +471,24 @@ enum class RuleId : u16 {
     // === Category Y: Unit Combat Order Rules ===
     CounterAttack,            // Counter-Attack - Unit strikes first when charged (no Impact reduction) (279)
 
+    Cumbersome, Shadowborn, Predator, HitAndRunFighter, EnhancedBloodborn, EnhancedShadowborn,
+    EnhancedDarkborn, EnhancedHighborn, EnhancedWolfborn, EnhancedRapidBlink, EnhancedWatchborn,
+    PredatorShooter, Dodge, VersatileExpert, TakedownShot, SpellDrain, DefensiveFrenzy,
+    EnhancedChangebound, EnhancedSturdy, EnhancedPlaguebound, EnhancedDevout, EnhancedHavocbound, EnhancedWarbound,
+    EnhancedHiveBond, EnhancedGuardian, EnhancedTargetingVisor, EnhancedLustbound,
+    EnhancedHarassing, EnhancedMischievous, EnhancedHoldTheLine, EnhancedScrapper,
+    EnhancedKnightborn, EnhancedFerocious, EnhancedScurry,
+    SpellResistance, PiercingMarksman,
+    AmbushingPiercingShot, InfiltratingPrecisionStrike, Dash,
+    Imprecise, PiercingCharge, QuickShot, PiercingFrenzy, PrecisionFrenzy,
+    Slayer, PrecisionFighter, QuickThrow, PrecisionCharge,
     COUNT // Total number of rules
 };
 
 // Compile-time validation
 static_assert(static_cast<size_t>(RuleId::PRIMARY_COUNT) == 64,
               "PRIMARY_COUNT must be exactly 64 for PrimaryRuleMask");
-static_assert(static_cast<size_t>(RuleId::COUNT) <= 320,
+static_assert(static_cast<size_t>(RuleId::COUNT) <= 384,
               "RuleId::COUNT exceeds ExtendedRuleMask capacity");
 
 // Primary rule mask - 64-bit for cache-friendly O(1) lookup of hot rules

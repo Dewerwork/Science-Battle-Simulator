@@ -43,8 +43,8 @@ static_assert(static_cast<size_t>(RuleId::PRIMARY_COUNT) == 64,
     "PRIMARY_COUNT must be exactly 64");
 
 // Total rule count must not exceed extended capacity
-static_assert(static_cast<size_t>(RuleId::COUNT) <= 320,
-    "RuleId::COUNT must not exceed 320");
+static_assert(static_cast<size_t>(RuleId::COUNT) <= 384,
+    "RuleId::COUNT must not exceed 384");
 
 // Verify the rule slots are in the expected position
 static_assert(static_cast<size_t>(RuleId::Immobile) == 59,

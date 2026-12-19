@@ -148,13 +148,26 @@ void DeploymentProcessor::apply_deployment(
     const Unit& unit_a,
     const Unit& unit_b)
 {
-    // Set reserve flags for Ambush units
-    state.unit_a_in_reserve = unit_a.has_rule(RuleId::Ambush);
-    state.unit_b_in_reserve = unit_b.has_rule(RuleId::Ambush);
+    auto starts_off_table = [](const Unit& u) {
+        return u.has_rule(RuleId::Ambush) || u.has_rule(RuleId::Infiltrate) ||
+               u.has_rule(RuleId::RapidAmbush) || u.has_rule(RuleId::SurpriseAttack) ||
+               u.has_rule(RuleId::AmbushingPiercingShot) || u.has_rule(RuleId::InfiltratingPrecisionStrike);
+    };
+    state.unit_a_in_reserve = starts_off_table(unit_a);
+    state.unit_b_in_reserve = starts_off_table(unit_b);
 
     // Calculate and apply starting positions
     state.pos_a = calculate_starting_position(unit_a, true);
     state.pos_b = calculate_starting_position(unit_b, false);
+    // Vanguard and Fanatic use the closest legal point toward the objective.
+    if (!state.unit_a_in_reserve && unit_a.has_rule(RuleId::Fanatic)) {
+        const int limit = state.unit_b_in_reserve || unit_b.has_rule(RuleId::Fanatic) ? 0 : state.pos_b - 10;
+        state.pos_a = std::max<int>(state.pos_a,std::min({0,limit,state.pos_a+9}));
+    }
+    if (!state.unit_b_in_reserve && unit_b.has_rule(RuleId::Fanatic)) {
+        const int limit = state.unit_a_in_reserve ? 0 : state.pos_a + (unit_a.has_rule(RuleId::Fanatic) ? 1 : 10);
+        state.pos_b = std::min<int>(state.pos_b,std::max({0,limit,state.pos_b-9}));
+    }
 }
 
 i8 DeploymentProcessor::calculate_ambush_position(
