@@ -73,7 +73,7 @@ public:
 
         // Initialize each result with unit info
         for (size_t i = 0; i < num_units_a; ++i) {
-            aggregated_results[i].unit_id = static_cast<u32>(i);
+            aggregated_results[i].unit_id = units_a[i].unit_id;
             aggregated_results[i].points_cost = units_a[i].points_cost;
         }
 
@@ -377,7 +377,7 @@ private:
                         // TIER 2: Check if should sample
                         if (sampling_config_.enable_sampling && sampler_.should_sample(a_idx, b_idx)) {
                             MatchupSample sample = MatchupSample::from_match(
-                                result, a_idx, b_idx,
+                                result, unit_a.unit_id, unit_b.unit_id,
                                 unit_a.points_cost, unit_b.points_cost,
                                 game_winners, games_played
                             );
@@ -386,7 +386,7 @@ private:
 
                         // TIER 3: Check for showcase update
                         if (sampling_config_.enable_showcases && result.overall_winner == GameWinner::UnitA) {
-                            maybe_update_showcase(a_idx, b_idx, unit_a, unit_b, result, game_winners, games_played);
+                            maybe_update_showcase(a_idx, unit_a, unit_b, result, game_winners, games_played);
                         }
                     }
 
@@ -437,7 +437,7 @@ private:
     }
 
     void maybe_update_showcase(
-        u32 unit_idx, u32 opponent_idx,
+        u32 unit_idx,
         const Unit& unit, const Unit& opponent,
         const MatchResult& result,
         const u8 game_winners[3], u8 games_played
@@ -454,8 +454,8 @@ private:
         }
 
         ShowcaseReplay replay;
-        replay.unit_id = unit_idx;
-        replay.opponent_id = opponent_idx;
+        replay.unit_id = unit.unit_id;
+        replay.opponent_id = opponent.unit_id;
         replay.unit_points = unit.points_cost;
         replay.opponent_points = opponent.points_cost;
         replay.unit_elo = unit.points_cost;
@@ -481,7 +481,7 @@ private:
 
         i32 new_score = replay.score(sampling_config_.showcase_strategy);
         if (!candidate.has_replay || new_score > candidate.cached_score) {
-            candidate.opponent_id = opponent_idx;
+            candidate.opponent_id = opponent.unit_id;
             candidate.opponent_points = opponent.points_cost;
             candidate.elo_differential = elo_diff;
             candidate.cached_score = new_score;
@@ -512,7 +512,7 @@ private:
 
         for (size_t i = 0; i < showcase_candidates_.size(); ++i) {
             if (showcase_candidates_[i].has_replay) {
-                index.emplace_back(static_cast<u32>(i), data_offset);
+                index.emplace_back(showcase_candidates_[i].replay.unit_id, data_offset);
                 data_offset += sizeof(ShowcaseReplay);
             }
         }

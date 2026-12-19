@@ -16,6 +16,7 @@
 #include <iostream>
 #include <iomanip>
 #include <chrono>
+#include <algorithm>
 
 using namespace battle;
 
@@ -294,9 +295,12 @@ int main(int argc, char* argv[]) {
         auto top = analyzer.get_top_units(10, 3);
         for (size_t i = 0; i < top.size(); ++i) {
             const auto& [id, stats] = top[i];
-            if (id < parse_result.units.size()) {
-                std::cout << "  " << (i + 1) << ". " << parse_result.units[id].name.view()
-                          << " (" << parse_result.units[id].points_cost << "pts) - "
+            // Excluded loadouts leave gaps in the source IDs.
+            auto unit = std::lower_bound(parse_result.units.begin(),parse_result.units.end(),id,
+                [](const Unit& u, u32 key) { return u.unit_id < key; });
+            if (unit != parse_result.units.end() && unit->unit_id == id) {
+                std::cout << "  " << (i + 1) << ". " << unit->name.view()
+                          << " (" << unit->points_cost << "pts) - "
                           << std::fixed << std::setprecision(1) << stats.win_rate() << "% win rate\n";
             }
         }

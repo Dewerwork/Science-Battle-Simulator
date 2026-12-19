@@ -246,6 +246,9 @@ if(BUILD_TESTING)
     target_link_libraries(test_p0 PRIVATE Threads::Threads)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME p0_ranked_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_ranked_cli.py
+            $<TARGET_FILE:batch_sim> $<TARGET_FILE:chunk_sim>)
         add_test(NAME p0_catalog COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_catalog.py)
     endif()
     add_test(NAME p0_paths COMMAND test_p0)

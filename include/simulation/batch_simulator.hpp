@@ -960,7 +960,7 @@ public:
 
         // Initialize each result with unit info
         for (size_t i = 0; i < num_units; ++i) {
-            aggregated_results[i].unit_id = static_cast<u32>(i);
+            aggregated_results[i].unit_id = units_a[i].unit_id;
             aggregated_results[i].points_cost = units_a[i].points_cost;
         }
 
