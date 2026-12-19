@@ -265,7 +265,8 @@ void combat_checks() {
     roll("Rending, AP(1)",{4,5},0,"Regeneration, Tough(9)");
     roll("Rending, AP(1)",{6,5},1,"Regeneration, Tough(9)");
     roll("Precise, Lock-On",{3,1},1,"Tough(9), Stealth");
-    roll("Indirect, Unstoppable",{4},0,"Tough(9), Stealth",13,true);
+    // v3.6.1 Indirect has no penalty for moving: a 3 misses, a 4 would hit.
+    roll("Indirect, Unstoppable",{3},0,"Tough(9), Stealth",13,true);
     roll("Indirect, Unstoppable",{5,1},1,"Tough(9), Stealth, Regeneration",13,true);
     roll("Deadly(3)",{4,1,1,4,6},0,"Tough(9), Protected, Regeneration, Resistance");
     roll("Deadly(3)",{4,1,6},0,"Tough(9), Protected, Regeneration, Resistance");
@@ -286,7 +287,7 @@ void combat_checks() {
         target.defense = 2;
         dice.prescribe({4,static_cast<u8>(std::string(name) == "Lance" ? 4 : 3)});
         CHECK(!resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt);
-        dice.prescribe({3});
+        dice.prescribe({2});  // Thrust's +1 to hit still misses on a 2
         CHECK(!resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt);
     }
     target.defense = 4;
@@ -378,13 +379,14 @@ struct BattleScenarios {
         auto swords = armed("Tough(3)", "Sword (A1)");
         auto counter = armed("Tough(3)", "Spear (A1, Counter, Reliable)");
         auto charger = armed("Impact(1)", "Knife (A1)");
-        // Counter still precedes attacks while shaken. A five misses,
-        // Counter cancels Impact, then the attacker's only weapon misses.
+        // Counter still precedes attacks while shaken. A five misses, the
+        // Impact die misses (Counter no longer cancels Impact in v3.6.1),
+        // then the attacker's only weapon misses.
         s.init(charger,counter);
         s.state_b.become_shaken();
-        dice.prescribe({5,1});
+        dice.prescribe({5,1,1});
         g.execute_melee_round(true,true,6);
-        CHECK(dice.peek_recorded_rolls().size()==2 && s.present(true));
+        CHECK(dice.peek_recorded_rolls().size()==3 && s.present(true));
         s.init(charger,counter);
         s.state_b.become_shaken();
         dice.prescribe({6,1});

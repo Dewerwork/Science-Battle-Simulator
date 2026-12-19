@@ -249,7 +249,8 @@ struct GameState {
         bool stationary = !target_state.activated || !target_state.moved;
         if ((charge && stationary && target.faction.view() == "DAO Union" && target.has_rule(RuleId::MeleeShrouding)) ||
             (target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn) || target_state.modifiers.has_rule(RuleId::EnhancedDarkborn))) ||
-            (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn) || target_state.modifiers.has_rule(RuleId::EnhancedShadowborn))))
+            (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn) || target_state.modifiers.has_rule(RuleId::EnhancedShadowborn))) ||
+            (!charge && stationary && target.has_rule(RuleId::RangedShrouding)))
             base = std::min(base, std::max(6, base - (charge ? 2 : 4)));
         return base;
     }

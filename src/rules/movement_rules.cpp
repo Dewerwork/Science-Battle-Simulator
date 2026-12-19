@@ -41,6 +41,7 @@ void effect_fast(MovementContext& ctx) {
 
 // Slow - Decreases base movement by 2"
 void effect_slow(MovementContext& ctx) {
+    if (ctx.unit && ctx.unit->has_rule(RuleId::Swift)) return;  // Swift ignores Slow
     ctx.distance_modifier += SLOW_PENALTY * (ctx.move_type == MovementContext::MoveType::CHARGE ? 2 : 1);
 }
 
@@ -101,6 +102,11 @@ void effect_wolfborn(MovementContext& /*ctx*/) {
 }
 
 // Lustbound - +1" Advance, +2" Rush/Charge
+void effect_rapid_rush(MovementContext& ctx) {
+    // Rapid Rush: +6" when using Rush actions
+    if (ctx.move_type == MovementContext::MoveType::RUSH) ctx.rush_bonus += 6;
+}
+
 void effect_lustbound(MovementContext& ctx) {
     if (ctx.move_type == MovementContext::MoveType::ADVANCE) {
         ctx.distance_modifier += LUSTBOUND_ADVANCE_BONUS;
@@ -180,12 +186,7 @@ void init_movement_rules() {
     };
 
     // Teleport - +6" bonus movement before normal action
-    g_movement_rules[static_cast<u16>(RuleId::Teleport)] = {
-        RuleId::Teleport,
-        MovementSubPhase::CALCULATE_DISTANCE,
-        effect_teleport,
-        {0.8f, 0.2f, true, false}  // Strong mobility preference
-    };
+    // Teleport is applied once by the game loop (3" Advance/Charge, 6" Rush), not here.
 
     // Wolfborn - +3" bonus movement before normal action
     g_movement_rules[static_cast<u16>(RuleId::Wolfborn)] = {
@@ -205,6 +206,10 @@ void init_movement_rules() {
 
     g_movement_rules[static_cast<u16>(RuleId::Scurry)] = {
         RuleId::Scurry, MovementSubPhase::CALCULATE_DISTANCE, effect_lustbound,
+        {0.6f,0.3f,true,false}
+    };
+    g_movement_rules[static_cast<u16>(RuleId::RapidRush)] = {
+        RuleId::RapidRush, MovementSubPhase::CALCULATE_DISTANCE, effect_rapid_rush,
         {0.6f,0.3f,true,false}
     };
     g_movement_rules_initialized = true;

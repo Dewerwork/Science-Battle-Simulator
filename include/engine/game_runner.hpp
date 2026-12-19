@@ -648,7 +648,7 @@ private:
         auto enemy = state_.view(!is_unit_a);
         if (state_.present(!is_unit_a)) cast(unit,enemy,state_.distance_between(),is_unit_a);
         else cast_without_opponent(unit,enemy,is_unit_a);
-        if (state_.can_shoot(is_unit_a) && (unit.has_rule(RuleId::QuickShot) || unit.modifiers().use(RuleId::QuickShotMark))) {
+        if (state_.can_shoot(is_unit_a) && (unit.has_rule(RuleId::QuickShot) || unit.has_rule(RuleId::QuickShotMark) || unit.modifiers().use(RuleId::QuickShotMark))) {
             auto result = combat_.resolve_shooting_phased(unit,enemy,state_.distance_between(),true);
             state_.stats.record_wounds(is_unit_a,result.wounds_dealt,result.models_killed);
             enemy.state->pending_morale |= result.wounds_dealt > 0;
@@ -727,12 +727,11 @@ private:
         bool defender_has_counter_attack = defender.has_rule(RuleId::CounterAttack) || defender.modifiers().use(RuleId::CounterAttack);
 
         // Check if defender has any melee weapon with Counter (for strike order and Impact reduction)
-        bool defender_has_counter_weapon = combat_.has_counter_weapon(defender);
+        // Counter: strike first when charged, unless the defender is Fatigued.
+        bool defender_has_counter_weapon = combat_.has_counter_weapon(defender) && !defender.is_fatigued();
 
-        // Count models with Counter weapons in defender (for Impact reduction)
-        // Counter-Attack does NOT reduce Impact, only Counter (weapon) does
-        // If any weapon has Counter, all alive models count for Impact reduction
-        u8 counter_models = defender_has_counter_weapon ? defender.alive_count() : 0;
+        // Brace(X): the charger gets -X total Impact rolls, unless the defender is Fatigued.
+        u8 brace_dice = defender.is_fatigued() ? 0 : defender.get_rule_value(RuleId::Brace);
 
         const bool decline = !defender.state->activated && !defender.is_shaken() &&
             defender.unit->ai_type != AIType::Melee && defender.unit->max_range &&
@@ -779,10 +778,9 @@ private:
             }
 
             // Phase 2: Attacker's all weapons (if not destroyed)
-            // Note: Counter-Attack does NOT reduce Impact
             if (!attacker.is_out_of_action()) {
                 CombatResult atk_result = combat_.resolve_melee_phased(
-                    attacker, defender, is_charging, 0, WeaponFilter::ALL, charge_distance);  // 0 counter_models = no Impact reduction
+                    attacker, defender, is_charging, brace_dice, WeaponFilter::ALL, charge_distance);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
 
@@ -811,7 +809,7 @@ private:
             // Phase 2: Attacker's all weapons (if not destroyed)
             if (!attacker.is_out_of_action()) {
                 CombatResult atk_result = combat_.resolve_melee_phased(
-                    attacker, defender, is_charging, counter_models, WeaponFilter::ALL, charge_distance);
+                    attacker, defender, is_charging, brace_dice, WeaponFilter::ALL, charge_distance);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
 
@@ -836,9 +834,9 @@ private:
                 }
             }
         } else {
-            // Normal order: attacker first (pass counter_models for Impact reduction)
+            // Normal order: attacker first (Brace reduces Impact)
             CombatResult atk_result = combat_.resolve_melee_phased(
-                attacker, defender, is_charging, counter_models, WeaponFilter::ALL, charge_distance);
+                attacker, defender, is_charging, brace_dice, WeaponFilter::ALL, charge_distance);
             state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
             defender_wounds = atk_result.wounds_dealt;
 
@@ -1104,9 +1102,9 @@ private:
             int enemy = a ? state_.pos_b : state_.pos_a;
             int gap = foe.has_rule(RuleId::RepelAmbushers) ? 13 :
                 u.has_rule(RuleId::Infiltrate) || u.has_rule(RuleId::SurpriseAttack) ||
-                u.has_rule(RuleId::InfiltratingPrecisionStrike) ? 4 : 9;
+                u.has_rule(RuleId::InfiltratingPrecisionStrike) ? 4 : 10;  // "over 9\"" on the 1\" grid
             pos = !state_.present(!a) ? 0 : a ? std::min(0, enemy-gap) : std::max(0, enemy+gap);
-            if (gap == 9 && u.unit->ai_type == AIType::Shooting)
+            if (gap == 10 && u.unit->ai_type == AIType::Shooting)
                 pos = a ? std::min<int>(-6,pos) : std::max<int>(6,pos);
             reserve = false;
             u.state->ambushed = !u.state->redeployed;

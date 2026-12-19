@@ -482,6 +482,7 @@ enum class RuleId : u16 {
     AmbushingPiercingShot, InfiltratingPrecisionStrike, Dash,
     Imprecise, PiercingCharge, QuickShot, PiercingFrenzy, PrecisionFrenzy,
     Slayer, PrecisionFighter, QuickThrow, PrecisionCharge,
+    Brace, RapidRush,
     COUNT // Total number of rules
 };
 

@@ -163,6 +163,7 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"relentless", RuleId::Relentless},
         {"fear", RuleId::Fear},
         {"counter", RuleId::Counter},
+        {"brace", RuleId::Brace},
         {"counter-attack", RuleId::CounterAttack},
         {"counterattack", RuleId::CounterAttack},
         {"counter attack", RuleId::CounterAttack},
@@ -642,8 +643,8 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"precisionfighteraura", RuleId::PrecisionFighterAura},
         {"mischievous boost aura", RuleId::MischievousBoostAura},
         {"mischievousboostaura", RuleId::MischievousBoostAura},
-        {"quick shot aura", RuleId::QuickShotAura},
-        {"quickshotaura", RuleId::QuickShotAura},
+        {"quick shot aura", RuleId::QuickShot},
+        {"quickshotaura", RuleId::QuickShot},
         {"havocbound boost aura", RuleId::HavocboundBoostAura},
         {"havocboundboostaura", RuleId::HavocboundBoostAura},
         {"warbound boost aura", RuleId::WarboundBoostAura},
@@ -798,12 +799,13 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"courageaura", RuleId::CourageAura},
         {"hold the line boost aura", RuleId::HoldTheLineBoostAura},
         {"holdthelineboostaura", RuleId::HoldTheLineBoostAura},
-        {"rapid rush aura", RuleId::RapidRushAura},
+        {"rapid rush aura", RuleId::RapidRush},
+        {"rapid rush", RuleId::RapidRush},
         {"rapidrushaura", RuleId::RapidRushAura},
         {"harassing boost aura", RuleId::HarassingBoostAura},
         {"harassingboostaura", RuleId::HarassingBoostAura},
-        {"swift aura", RuleId::SwiftAura},
-        {"swiftaura", RuleId::SwiftAura},
+        {"swift aura", RuleId::Swift},
+        {"swiftaura", RuleId::Swift},
         {"rapid blink boost aura", RuleId::RapidBlinkBoostAura},
         {"rapidblinkboostaura", RuleId::RapidBlinkBoostAura},
         {"rapid advance aura", RuleId::RapidAdvanceAura},
@@ -826,8 +828,8 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"stealthbuff", RuleId::StealthBuff},
         {"protective dome", RuleId::ProtectiveDome},
         {"protectivedome", RuleId::ProtectiveDome},
-        {"guarded buff", RuleId::GuardedBuff},
-        {"guardedbuff", RuleId::GuardedBuff},
+        {"guarded buff", RuleId::Sturdy},
+        {"guardedbuff", RuleId::Sturdy},
         {"regeneration buff", RuleId::RegenerationBuff},
         {"regenerationbuff", RuleId::RegenerationBuff},
         {"entrenched buff", RuleId::EntrenchedBuff},
@@ -842,8 +844,8 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"noretreatbuff", RuleId::NoRetreatBuff},
         {"rapid advance buff", RuleId::RapidAdvanceBuff},
         {"rapidadvancebuff", RuleId::RapidAdvanceBuff},
-        {"swift buff", RuleId::SwiftBuff},
-        {"swiftbuff", RuleId::SwiftBuff},
+        {"swift buff", RuleId::Swift},
+        {"swiftbuff", RuleId::Swift},
         {"speed buff", RuleId::SpeedBuff},
         {"speedbuff", RuleId::SpeedBuff},
         {"increased shooting range mark", RuleId::IncreasedShootingRangeMark},
@@ -1015,6 +1017,19 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
                     continue;
                 }
             }
+        }
+        if (token == "ravageaura") {
+            // "This model and its unit get Ravage(+1)": add one to any Ravage it already has.
+            const u8 current = unit.get_rule_value(RuleId::Ravage);
+            if (current) {
+                for (u8 i = 0; i < unit.rule_count; ++i)
+                    if (unit.rules[i].id == RuleId::Ravage) unit.rules[i].value = static_cast<u8>(current + 1);
+            } else if (unit.rule_count < unit.rules.size()) {
+                unit.add_rule(RuleId::Ravage, 1);
+            } else {
+                unit.reject_input(rule_sv);
+            }
+            continue;
         }
         auto rule = parse_rule(rule_sv);
         if (rule && (token.ends_with("inmeleeaura") || token.ends_with("whenshootingaura"))) {
