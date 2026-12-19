@@ -1908,58 +1908,92 @@ std::vector<WeaponGroup> OprPipeline::group_weapons_by_rules(const std::string& 
 // Output Writing
 // ==============================================================================
 
+namespace {
+
+// Write `text` with `pad` spaces added after every newline.
+void write_indented(std::ostream& out, const std::string& text, const std::string& pad) {
+    size_t start = 0;
+    while (true) {
+        size_t nl = text.find('\n', start);
+        if (nl == std::string::npos) {
+            out.write(text.data() + start, static_cast<std::streamsize>(text.size() - start));
+            return;
+        }
+        out.write(text.data() + start, static_cast<std::streamsize>(nl + 1 - start));
+        out << pad;
+        start = nl + 1;
+    }
+}
+
+JsonValue raw_loadout_to_json(const RawLoadout& lo) {
+    JsonValue lo_obj;
+    lo_obj["uid"] = lo.uid;
+    lo_obj["combo_index"] = static_cast<int64_t>(lo.combo_index);
+    lo_obj["points"] = static_cast<int64_t>(lo.points);
+
+    std::vector<JsonValue> rules_arr;
+    for (const auto& r : lo.rules) {
+        rules_arr.push_back(JsonValue(r));
+    }
+    lo_obj["rules"] = JsonValue(std::move(rules_arr));
+
+    std::vector<JsonValue> weapons_arr;
+    for (const auto& w : lo.weapons) {
+        JsonValue w_obj;
+        w_obj["name"] = w.name;
+        w_obj["count"] = static_cast<int64_t>(w.count);
+        w_obj["range"] = w.range;
+        w_obj["attacks"] = static_cast<int64_t>(w.attacks);
+        if (w.ap) {
+            w_obj["ap"] = static_cast<int64_t>(*w.ap);
+        }
+
+        std::vector<JsonValue> special_arr;
+        for (const auto& s : w.special_rules) {
+            special_arr.push_back(JsonValue(s));
+        }
+        w_obj["special"] = JsonValue(std::move(special_arr));
+
+        weapons_arr.push_back(std::move(w_obj));
+    }
+    lo_obj["weapons"] = JsonValue(std::move(weapons_arr));
+    return lo_obj;
+}
+
+}  // namespace
+
 void OprPipeline::write_raw_loadouts_json(const std::vector<RawLoadout>& loadouts,
                                            const std::filesystem::path& path) {
-    JsonValue output;
-    output["unit"] = loadouts.empty() ? "" : loadouts[0].unit_name;
-    output["total_loadouts"] = static_cast<int64_t>(loadouts.size());
-    output["total_combinations_processed"] = static_cast<int64_t>(loadouts.size());
-
     JsonValue settings;
     settings["RAW_LOADOUT_MODE"] = true;
     settings["UID_FORMAT"] = "8-char hex hash";
-    output["settings"] = std::move(settings);
 
-    std::vector<JsonValue> loadouts_array;
-    for (const auto& lo : loadouts) {
-        JsonValue lo_obj;
-        lo_obj["uid"] = lo.uid;
-        lo_obj["combo_index"] = static_cast<int64_t>(lo.combo_index);
-        lo_obj["points"] = static_cast<int64_t>(lo.points);
-
-        std::vector<JsonValue> rules_arr;
-        for (const auto& r : lo.rules) {
-            rules_arr.push_back(JsonValue(r));
-        }
-        lo_obj["rules"] = JsonValue(std::move(rules_arr));
-
-        std::vector<JsonValue> weapons_arr;
-        for (const auto& w : lo.weapons) {
-            JsonValue w_obj;
-            w_obj["name"] = w.name;
-            w_obj["count"] = static_cast<int64_t>(w.count);
-            w_obj["range"] = w.range;
-            w_obj["attacks"] = static_cast<int64_t>(w.attacks);
-            if (w.ap) {
-                w_obj["ap"] = static_cast<int64_t>(*w.ap);
-            }
-
-            std::vector<JsonValue> special_arr;
-            for (const auto& s : w.special_rules) {
-                special_arr.push_back(JsonValue(s));
-            }
-            w_obj["special"] = JsonValue(std::move(special_arr));
-
-            weapons_arr.push_back(std::move(w_obj));
-        }
-        lo_obj["weapons"] = JsonValue(std::move(weapons_arr));
-
-        loadouts_array.push_back(std::move(lo_obj));
+    std::ofstream file(path, std::ios::binary);
+    if (loadouts.empty()) {
+        JsonValue output;
+        output["unit"] = "";
+        output["total_loadouts"] = static_cast<int64_t>(0);
+        output["total_combinations_processed"] = static_cast<int64_t>(0);
+        output["settings"] = std::move(settings);
+        output["loadouts"] = JsonValue(std::vector<JsonValue>{});
+        file << output.dump(2);
+        return;
     }
-    output["loadouts"] = JsonValue(std::move(loadouts_array));
 
-    std::ofstream file(path);
-    file << output.dump(2);
+    // Stream one loadout at a time. Building the whole document first held
+    // several GB in memory for units with 100k+ combinations. Output is
+    // byte-identical to JsonValue::dump(2) of the full document (keys sorted).
+    const auto n = static_cast<int64_t>(loadouts.size());
+    file << "{\n  \"loadouts\": [\n    ";
+    for (size_t i = 0; i < loadouts.size(); ++i) {
+        if (i > 0) file << ",\n    ";
+        write_indented(file, raw_loadout_to_json(loadouts[i]).dump(2), "    ");
+    }
+    file << "\n  ],\n  \"settings\": ";
+    write_indented(file, settings.dump(2), "  ");
+    file << ",\n  \"total_combinations_processed\": " << JsonValue(n).dump(2)
+         << ",\n  \"total_loadouts\": " << JsonValue(n).dump(2)
+         << ",\n  \"unit\": " << JsonValue(loadouts[0].unit_name).dump(2) << "\n}";
 }
 
 void OprPipeline::write_raw_loadouts_txt(const std::vector<RawLoadout>& loadouts,
@@ -2236,7 +2270,7 @@ FactionPipelineResult OprPipeline::process_json_file(const std::filesystem::path
         std::filesystem::path unit_dir = faction_dir / safe_filename(unit.name);
         std::filesystem::create_directories(unit_dir);
 
-        std::cout << "\n  --- " << unit.name << " ---\n";
+        std::cout << "\n  --- " << unit.name << " ---" << std::endl;
 
         auto unit_result = process_unit(unit);
         std::string base_name = safe_filename(unit.name);
@@ -2248,7 +2282,8 @@ FactionPipelineResult OprPipeline::process_json_file(const std::filesystem::path
                                    unit_dir / (base_name + ".final.txt"));
 
             std::cout << "  [OK] Raw loadouts: " << unit_result.raw_loadouts.size()
-                      << " loadouts (from " << unit_result.total_combinations << " combos)\n";
+                      << " loadouts (from " << unit_result.total_combinations << " combos)"
+                      << std::endl;
         } else {
             write_stage1_json(unit_result, unit_dir / (base_name + ".loadouts.reduced.json"));
             write_stage2_json(unit_result, unit_dir / (base_name + ".final.supergroups.json"));
@@ -2259,6 +2294,11 @@ FactionPipelineResult OprPipeline::process_json_file(const std::filesystem::path
             std::cout << "  [OK] Stage-2: " << unit_result.supergroups.size() << " supergroups\n";
         }
 
+        // Everything has been written to disk; keep only the counts so memory
+        // does not grow with every unit and faction in a large run.
+        std::vector<RawLoadout>().swap(unit_result.raw_loadouts);
+        std::vector<Stage1Group>().swap(unit_result.stage1_groups);
+        std::vector<Stage2SuperGroup>().swap(unit_result.supergroups);
         result.unit_results.push_back(std::move(unit_result));
         result.total_units_processed++;
     }
