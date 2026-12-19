@@ -124,6 +124,23 @@ class ConvertBookTest(unittest.TestCase):
             data = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(data["total_units"], 4)
 
+    def test_default_loadouts_keep_faction_names(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            for sample in ("human_defense_force_sample.json", "alien_hives_sample.json"):
+                self.assertEqual(af.main(["--from-file", str(DATA / sample), "-o", tmp]), 0)
+            out = Path(tmp) / "defaults.json"
+            subprocess.run([sys.executable, str(ROOT / "scripts" / "extract_base_units.py"),
+                            "--input-dir", tmp, "-o", str(out)],
+                           check=True, capture_output=True)
+            factions = json.loads(out.read_text(encoding="utf-8"))["factions"]
+            self.assertEqual([f["name"] for f in factions], ["Alien Hives", "Human Defense Force"])
+            hdf = factions[1]["units"]
+            headers = [line for line in hdf if "pts |" in line]
+            self.assertEqual(len(headers), 4)
+            # Two lines per unit plus a blank separator, header then weapons.
+            self.assertEqual(len(hdf), 3 * len(headers))
+
 
 if __name__ == "__main__":
     unittest.main()

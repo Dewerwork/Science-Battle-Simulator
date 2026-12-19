@@ -3,9 +3,12 @@
 Extract base units from army JSON files for simulation.
 
 Reads *_units.json files and extracts only the base unit configurations
-(without upgrades), outputting a batch_sim compatible text file.
+(the default loadout, without upgrades), outputting a batch_sim compatible file.
 
-Output format (two lines per unit):
+If the output path ends in .json, units are grouped by faction
+({"factions": [{"name": ..., "units": [lines]}]}) so the simulator and
+analyze_results report each unit's real faction name. Otherwise a flat text
+file is written, two lines per unit:
   UnitName [FID:XXXXXXXX] [BKT:YYYYYYYY] [count] QX+ DX+ | Xpts | Rule1, Rule2, ...
   weapons line
 """
@@ -120,7 +123,8 @@ def process_file(filepath: Path) -> tuple[str, List[Dict[str, Any]]]:
         data = json.load(f)
 
     units = data.get("units", [])
-    army_name = extract_army_name(filepath)
+    # Army Forge imports carry the faction name; PDF output only has the filename.
+    army_name = data.get("faction") or extract_army_name(filepath)
 
     return army_name, units
 
@@ -139,6 +143,9 @@ Examples:
 
   # All files in a directory
   %(prog)s --input-dir docs/parsed_output/ --output all_base_units.txt
+
+  # Every imported Army Forge book, keeping faction names (recommended)
+  %(prog)s --input-dir army_data/ --output default_loadouts.json
 
 Output format (two lines per unit):
   UnitName [FID:XXXXXXXX] [BKT:YYYYYYYY] [count] QX+ DX+ | Xpts | Rule1, Rule2
@@ -162,7 +169,7 @@ Output format (two lines per unit):
         "--output", "-o",
         type=Path,
         required=True,
-        help="Output text file path",
+        help="Output file (.txt for flat text, .json to keep faction names)",
     )
 
     args = parser.parse_args()
@@ -198,6 +205,7 @@ Output format (two lines per unit):
 
     # Process all files and collect output
     output_lines: List[str] = []
+    factions: List[Dict[str, Any]] = []
     total_units = 0
 
     for filepath in input_files:
@@ -210,9 +218,13 @@ Output format (two lines per unit):
             army_name, units = process_file(filepath)
             faction_id = compute_faction_id(army_name)
 
+            faction_lines: List[str] = []
             for unit in units:
-                output_lines.append(format_unit_text(unit, faction_id))
+                text = format_unit_text(unit, faction_id)
+                output_lines.append(text)
+                faction_lines.extend(text.rstrip("\n").split("\n") + [""])
                 total_units += 1
+            factions.append({"name": army_name, "units": faction_lines})
 
             print(f"    -> {len(units)} base units from {army_name} [FID:{faction_id}]")
         except json.JSONDecodeError as e:
@@ -231,7 +243,10 @@ Output format (two lines per unit):
 
     # Write output
     with open(args.output, "w", encoding="utf-8") as f:
-        f.write("\n".join(output_lines))
+        if args.output.suffix.lower() == ".json":
+            json.dump({"factions": factions}, f, ensure_ascii=False, indent=1)
+        else:
+            f.write("\n".join(output_lines))
 
     print(f"\nWrote {total_units} base units to: {args.output}")
     return 0

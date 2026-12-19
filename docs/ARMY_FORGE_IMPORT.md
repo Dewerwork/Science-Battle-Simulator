@@ -14,6 +14,22 @@ build/opr_pipeline army_data -o pipeline_output                   # expand loado
 Only the Python standard library is needed. `--save-raw DIR` keeps the raw Army Forge
 JSON, and `--from-file` converts a saved book without network access.
 
+## Default loadouts only
+
+To simulate each unit once, as Army Forge lists it with no upgrades, skip `opr_pipeline`:
+
+```bash
+python scripts/import_army_forge.py --all -o army_data
+python scripts/extract_base_units.py --input-dir army_data -o default_loadouts.json
+build/batch_sim default_loadouts.json -o defaults.bin
+build/analyze_results csv-stats defaults.bin default_loadouts.json defaults.csv
+```
+
+Writing `.json` keeps each unit's faction name in the results (`.txt` works too, but every
+unit is then labelled with the file name). With the 48 v3.6.1 books this is 1,087 units;
+units with rules the parser doesn't know yet are listed in `defaults.bin.excluded.tsv`
+and left out of the run (see Known limits).
+
 ## Output
 
 The same `*_units.json` schema `opr_pipeline` already reads, plus structured fields on
