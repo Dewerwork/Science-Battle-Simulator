@@ -251,7 +251,7 @@ struct P2Scenarios {
         CHECK(attack({4,1})==1);
         source="SR-053 SR-055";
         reset("Impact(1)");
-        dice.prescribe({2,4});
+        dice.prescribe({2,3});  // Impact hits have no AP in v3.6.1; the 4th argument is now Brace dice
         CHECK(game.combat_.resolve_melee_phased(s.view_a(),s.view_b(),true).wounds_dealt==1);
         CHECK(game.combat_.resolve_melee_phased(s.view_a(),s.view_b(),true,1).wounds_dealt==0);
         source="SR-058 B48 12 14 16";
@@ -297,7 +297,7 @@ struct P2Scenarios {
         a.ai_type=AIType::Melee;
         s.current_round=2; s.unit_a_in_reserve=true; s.pos_b=0;
         game.deploy_ambush_units();
-        CHECK(s.pos_a==-9);
+        CHECK(s.pos_a==-10);  // Ambush: over 9" away
         source="SR-077 B48 18";
         reset("Casting(2)","Casting(1), Tough(9)");
         s.view_a().grant_spell_tokens(); s.view_b().grant_spell_tokens();
@@ -405,7 +405,7 @@ struct P2Scenarios {
             Hit{"SR-003 FR-145","Good Shot",false,3,4},
             Hit{"SR-004 FR-406","Bad Shot",false,5,4},
             Hit{"SR-005","Stealth",true,5,4},
-            Hit{"SR-006","Ranged Shrouding",true,5,4},
+            Hit{"SR-006","Ranged Shrouding",true,4,4},  // range only (v3.6.1)
             Hit{"SR-007 FR-171","Melee Evasion",true,4,5},
             Hit{"SR-008","Melee Shrouding",true,4,5},
             Hit{"FR-010","Imprecise",false,5,5},

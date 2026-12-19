@@ -199,6 +199,8 @@ private:
             return result;
         }
 
+        // Casting Buff: +1 to the first casting roll of the activation.
+        const bool casting_buff = caster.has_rule(RuleId::CastingBuff) && caster.state->spells_attempted == 0;
         // Mark spell as attempted and spend tokens
         caster.mark_spell_attempted(spell_index);
         caster.spend_spell_tokens(spell.cost);
@@ -218,11 +220,11 @@ private:
         }
 
         // Enemy interference: AI spends 1 token if available
-        i8 modifier = 0;
+        i8 modifier = casting_buff ? 1 : 0;
         if (!spell.drain && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
             // Enemy spends 1 token for -1 to the roll
             enemy.spend_spell_tokens(1);
-            modifier = -1;
+            modifier -= 1;
             result.enemy_tokens_spent = 1;
 
             if (logger_) {

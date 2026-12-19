@@ -10,7 +10,7 @@ namespace battle {
 // ==============================================================================
 
 // Ambush deployment minimum distance from enemy
-constexpr i8 AMBUSH_MIN_DISTANCE = 9;
+constexpr i8 AMBUSH_MIN_DISTANCE = 10;  // "over 9\""
 
 namespace {
 

@@ -290,7 +290,7 @@ Daemons of Plague	FR-189	Special	Difficult Terrain Debuff	parser-key
 Daemons of Plague	FR-190	Special	Enhanced Plaguebound	parser-key
 Daemons of Plague	FR-191	Special	Fortified Growth	parser-key
 Daemons of Plague	FR-192	Special	Precision Attacks Buff	parser-key
-Daemons of Plague	FR-193	Special	Rapid Rush	excluded-unmapped
+Daemons of Plague	FR-193	Special	Rapid Rush	parser-key
 Daemons of Plague	FR-194	Special	Regeneration Buff	parser-key
 Daemons of Plague	FR-195	Special	Screened	parser-key
 Daemons of Plague	FR-128	Special	Steadfast	parser-key
@@ -852,7 +852,7 @@ Plague Disciples	FR-190	Special	Enhanced Plaguebound	parser-key
 Plague Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 Plague Disciples	FR-048	Special	Mend	parser-key
 Plague Disciples	FR-159	Special	Protected	parser-key
-Plague Disciples	FR-193	Special	Rapid Rush	excluded-unmapped
+Plague Disciples	FR-193	Special	Rapid Rush	parser-key
 Plague Disciples	FR-107	Special	Scourge	excluded-unmapped
 Plague Disciples	FR-108	Special	Unpredictable	parser-key
 Plague Disciples	FR-030	Special	Unpredictable Fighter	parser-key
@@ -1084,7 +1084,7 @@ Titan Lords Plague Disciples	FR-188	Special	Decimate	parser-key
 Titan Lords Plague Disciples	FR-349	Special	Delayed Action	parser-key
 Titan Lords Plague Disciples	FR-190	Special	Enhanced Plaguebound	parser-key
 Titan Lords Plague Disciples	FR-069	Special	Fortified	parser-key
-Titan Lords Plague Disciples	FR-193	Special	Rapid Rush	excluded-unmapped
+Titan Lords Plague Disciples	FR-193	Special	Rapid Rush	parser-key
 Titan Lords Plague Disciples	FR-032	Special	Unstoppable	parser-key
 Titan Lords Plague Disciples	FR-200	Spell	Aura of Pestilence (1)	spell
 Titan Lords Plague Disciples	FR-201	Spell	Rapid Putrefaction (1)	spell

@@ -772,7 +772,15 @@ private:
                     case RuleId::Ravage: case RuleId::TakedownStrike: case RuleId::RegenerativeStrength:
                     case RuleId::Indirect: case RuleId::Lock_On: case RuleId::Unstoppable:
                     case RuleId::Purge: case RuleId::Thrust: case RuleId::Smash:
-                    case RuleId::Rupture: case RuleId::Protected: continue;
+                    case RuleId::Rupture: case RuleId::Protected:
+                    case RuleId::Fracture: case RuleId::Shatter: case RuleId::Puncture:
+                    case RuleId::Destructive: case RuleId::Reap: case RuleId::Hazardous:
+                    // Handled below on the correct side, or no effect in the 1v1 arena.
+                    case RuleId::RangedShrouding: case RuleId::GroundedPrecisionAura:
+                    case RuleId::RangedSlayerAura: case RuleId::QuickShotMark: case RuleId::QuickShotAura:
+                    case RuleId::EntrenchedBuff: case RuleId::GuardedBuff: case RuleId::SlayerMark:
+                    case RuleId::PrecisionShootingMark: case RuleId::PiercingShootingMark:
+                    case RuleId::DefenseDebuff: case RuleId::CastingBuff: continue;
                     default: break;
                 }
             }
@@ -1124,6 +1132,10 @@ public:
         return best;
     }
 
+    static bool stationary_target(UnitView target) {
+        return !target.state->activated || !target.state->moved;
+    }
+
     static bool tough_majority(UnitView target) {
         int count = 0;
         for (u8 i=0; i<target.unit->model_count; ++i)
@@ -1218,7 +1230,6 @@ private:
         // ============================================
         apply_all_phase_effects(CombatSubPhase::HIT_MODIFIERS, ctx);
 
-        // Moving Indirect is a single self penalty even with two sources.
         const bool shooting = combat_type == CombatType::SHOOTING;
         const bool offensive = shooting || is_charge;
         const bool stationary = !defender.state->activated || !defender.state->moved;
@@ -1232,6 +1243,10 @@ private:
         };
         if ((attacker.has_rule(RuleId::Imprecise) || weapon.has_rule(RuleId::Imprecise)) &&
             !weapon.has_rule(RuleId::Lock_On)) hit_delta("Imprecise",-1);
+        if (is_charge && !shooting && weapon.has_rule(RuleId::Thrust)) hit_delta("Thrust",1);
+        if (shooting && attacker.has_rule(RuleId::PrecisionShootingMark)) hit_delta("Precision Shooting Mark",1);
+        if (shooting && distance > 12 && defender.has_rule(RuleId::EntrenchedBuff) && stationary_target(defender) &&
+            !weapon.has_rule(RuleId::Unstoppable)) hit_delta("Entrenched",-1);
         if (attacker.has_rule(RuleId::PrecisionFighter)) hit_delta("Precision Fighter",!shooting);
         if (attacker.has_rule(RuleId::PrecisionCharge)) hit_delta("Precision Charge",is_charge);
         if (attacker.has_rule(RuleId::PrecisionFrenzy)) hit_delta("Precision Frenzy",resources.kills);
@@ -1256,9 +1271,7 @@ private:
                 ((offensive && stationary) || defender.has_rule_with_modifiers(RuleId::EnhancedChangebound))) --ctx.hit_modifier;
             if (!shooting && defender.has_rule(RuleId::Dodge) && !defender.is_fatigued()) --ctx.hit_modifier;
         }
-        if (combat_type == CombatType::SHOOTING && moved &&
-            (weapon.has_rule(RuleId::Indirect) || attacker.has_rule(RuleId::Indirect)) &&
-            !weapon.has_rule(RuleId::Lock_On)) --ctx.hit_modifier;
+        // v3.6.1 Indirect has no penalty for moving; without line of sight it changes nothing here.
 
         apply_all_phase_effects(CombatSubPhase::ROLL_HITS, ctx);
 
@@ -1268,7 +1281,28 @@ private:
             ctx.quality_used = 6;
             ctx.hit_modifier = 0;
         }
-        auto hit_result = dice_.roll_quality_test(ctx.attacks, ctx.quality_used, ctx.hit_modifier);
+        // Hazardous needs the unmodified 1s, so roll those dice one at a time.
+        u32 hazard_ones = 0;
+        DiceRoller::QualityResult hit_result{0,0,0};
+        if (weapon.has_rule(RuleId::Hazardous)) {
+            const int eff = std::max(2, std::min(6, int(ctx.quality_used) - ctx.hit_modifier));
+            for (u32 i = 0; i < ctx.attacks; ++i) {
+                const u8 die = dice_.roll_d6();
+                hit_result.hits += die >= eff;
+                hit_result.sixes += die == 6;
+                hit_result.fives += die == 5;
+                hazard_ones += die == 1;
+            }
+        } else {
+            hit_result = dice_.roll_quality_test(ctx.attacks, ctx.quality_used, ctx.hit_modifier);
+        }
+        if (hazard_ones) {
+            // Hazardous: each unmodified 1 to hit wounds the attacker once,
+            // or X times if the weapon has Blast(X) or Deadly(X).
+            const u32 per_one = std::max<u32>({1u, weapon.get_rule_value(RuleId::Blast), weapon.get_rule_value(RuleId::Deadly)});
+            apply_wounds(attacker, hazard_ones * per_one);
+            if (logger_) logger_->on_rule_triggered("Hazardous", "self_wounds_on_ones", hazard_ones * per_one);
+        }
         ctx.hits = hit_result.hits;
         ctx.natural_sixes = hit_result.sixes;
         ctx.natural_fives = hit_result.fives;
@@ -1286,6 +1320,12 @@ private:
         // Phase 4: HIT_SEPARATION
         // ============================================
         apply_all_phase_effects(CombatSubPhase::HIT_SEPARATION, ctx);
+        // Rending: natural 6s get AP(+4). Shatter: AP(+3). Fracture: AP(+2).
+        u8 six_ap = 4;
+        if (ctx.rending_hits == 0 && (weapon.has_rule(RuleId::Shatter) || weapon.has_rule(RuleId::Fracture))) {
+            ctx.rending_hits = std::min(ctx.hits, ctx.natural_sixes);
+            six_ap = weapon.has_rule(RuleId::Shatter) ? 3 : 2;
+        }
         if (ctx.rending_hits == 0) {
             ctx.normal_hits = ctx.hits;
         } else {
@@ -1369,14 +1409,23 @@ private:
         const bool fragment = weapon.has_rule(RuleId::Fragment) && defender.defense() >= 4;
         const bool trick = (attacker.has_rule(RuleId::Mischievous) && attacker.has_rule_with_modifiers(RuleId::EnhancedMischievous)) ||
             (attacker.has_rule(RuleId::Scrapper) && attacker.has_rule_with_modifiers(RuleId::EnhancedScrapper));
-        const u8 reroll_min = fragment ? 4 : trick ? 5 : 0;
+        const bool reap = weapon.has_rule(RuleId::Reap) && (defender.is_shaken() || defender.is_fatigued());
+        const u8 reroll_min = (fragment || reap) ? 4 : trick ? 5 : 0;
         if (attacker.has_rule(RuleId::Mischievous) || attacker.has_rule(RuleId::Scrapper)) ctx.forces_defense_reroll = true;
         const bool disintegrate = weapon.has_rule(RuleId::Disintegrate);
         if (shooting && distance > 9 && (attacker.has_rule(RuleId::PiercingMarksman) ||
             attacker.modifiers().use(RuleId::PiercingMarksman))) ++ctx.effective_ap;
         if (((shooting && !moved) || is_charge) && tough_majority(defender) &&
-            attacker.modifiers().use(RuleId::SlayerMark)) ctx.effective_ap += 2;
+            (attacker.has_rule(RuleId::SlayerMark) || attacker.modifiers().use(RuleId::SlayerMark))) ctx.effective_ap += 2;
+        if (shooting && !moved && tough_majority(defender) && attacker.has_rule(RuleId::RangedSlayerAura))
+            ctx.effective_ap += 2;
+        if (shooting && attacker.has_rule(RuleId::PiercingShootingMark)) ++ctx.effective_ap;
         if (disintegrate && tough_majority(defender)) ctx.effective_ap += 2;
+        if (weapon.has_rule(RuleId::Hazardous))  // Hazardous weapons count as AP(4).
+            ctx.effective_ap = static_cast<u8>(ctx.effective_ap - weapon.ap + std::max<u8>(weapon.ap, 4));
+        const bool puncture = weapon.has_rule(RuleId::Puncture);
+        if (puncture && defender.defense() <= 3) ctx.effective_ap += 2;
+        if (weapon.has_rule(RuleId::Destructive) && defender.above_half_for_decimate()) ++ctx.effective_ap;
         if (weapon.has_rule(RuleId::Decimate) && defender.above_half_for_decimate()) ctx.forces_defense_reroll = true;
         if (attacker.has_rule(RuleId::PiercingGrowth)) ctx.effective_ap += attacker.state->growth/2;
         if (attacker.has_rule(RuleId::Havocbound) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedHavocbound)))
@@ -1385,7 +1434,9 @@ private:
         if (shooting && attacker.state->ambushed && attacker.has_rule(RuleId::AmbushingPiercingShot))
             ++ctx.effective_ap;
         if (shooting) ctx.effective_ap = std::max(0,ctx.effective_ap+attacker.state->shooting_ap);
-        const int reduction = defender.has_rule(RuleId::Fortified) +
+        // Unstoppable ignores negative modifiers that are not from the attacker's own rules,
+        // including the defender's AP reductions (Fortified, Guardian, Fortified Growth).
+        const int reduction = weapon.has_rule(RuleId::Unstoppable) ? 0 : defender.has_rule(RuleId::Fortified) +
             (defender.has_rule(RuleId::Guardian) ? 1 + defender.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +
             (defender.has_rule(RuleId::FortifiedGrowth) ? defender.state->growth/2 : 0);
         ctx.effective_ap = std::max(0, int(ctx.effective_ap)-reduction);
@@ -1394,6 +1445,7 @@ private:
             ctx.defense_modifier += applies;
             if (logger_) logger_->on_defense_modifier("Sturdy",applies,applies ? "defense_roll" : "moved");
         }
+        if (attacker.has_rule(RuleId::DefenseDebuff)) --ctx.defense_modifier;
         ctx.defense_modifier += defender.state->frenzy;
         if (logger_ && defender.state->frenzy)
             logger_->on_defense_modifier("Defensive Frenzy",defender.state->frenzy,"defense_roll");
@@ -1452,7 +1504,7 @@ private:
                         rerolls.push_back(all_rolls.at(cursor++));
                 }
                 sixes_count = static_cast<u32>(rerolls.size());
-                logger_->on_rule_triggered(fragment ? "Fragment" :
+                logger_->on_rule_triggered(fragment ? "Fragment" : reap ? "Reap" :
                     attacker.has_rule(RuleId::Scrapper) ? "Scrapper" : "Mischievous",
                     "successful_saves_rerolled",sixes_count);
             } else if (ctx.forces_defense_reroll && all_rolls.size() > ctx.normal_hits) {
@@ -1476,7 +1528,7 @@ private:
         // Roll defense for rending hits (AP+4)
         u32 wounds_from_rending = 0;
         if (ctx.rending_hits > 0) {
-            u8 rending_ap = ctx.effective_ap + 4;
+            u8 rending_ap = ctx.effective_ap + six_ap;
             if (logger_) dice_.enable_roll_recording(true);
 
             if (warbound_active) {
@@ -1524,7 +1576,7 @@ private:
         if (total_wounds > 0) {
             u8 deadly_value = weapon.get_rule_value(RuleId::Deadly);
             if (deadly_value == 0) deadly_value = 1;  // No Deadly = 1 damage per wound
-            const bool bypass = ctx.bypasses_regeneration || bane || disintegrate ||
+            const bool bypass = ctx.bypasses_regeneration || bane || disintegrate || puncture ||
                 weapon.has_rule(RuleId::Rending) || weapon.has_rule(RuleId::Unstoppable);
             const bool rupture = weapon.has_rule(RuleId::Rupture);
             if (pending) {
@@ -2313,66 +2365,55 @@ public:
     // weapon_filter: controls which weapons participate (for Counter ordering)
     // charge_distance: distance the attacker charged from (for Reinforced/Guardian rule)
     CombatResult resolve_melee_phased(UnitView attacker, UnitView defender, bool is_charging,
-                                      u8 counter_models = 0, WeaponFilter weapon_filter = WeaponFilter::ALL,
+                                      u8 brace_dice = 0, WeaponFilter weapon_filter = WeaponFilter::ALL,
                                       u8 charge_distance = 0) {
         CombatResult result;
 
         u8 models_fighting = attacker.alive_count();
         if (models_fighting == 0) return result;
 
-        // Impact attacks (only when charging) - handle separately as it's a unit-level effect
-        if (is_charging && attacker.has_rule(RuleId::Impact)) {
-            u8 impact_value = attacker.get_rule_value(RuleId::Impact);
-            if (impact_value > 0) {
-                u8 effective_impact = (impact_value > counter_models) ? (impact_value - counter_models) : 0;
-                if (effective_impact > 0) {
-                    u32 impact_attacks = static_cast<u32>(effective_impact) * models_fighting;
+        // Impact(X) / Heavy Impact(X): when charging and not Fatigued, roll X dice per
+        // model, each 2+ is one hit (AP 0 for Impact, AP 1 for Heavy Impact).
+        // brace_dice: the defender's total Brace(X) reduction (0 if it is Fatigued).
+        if (is_charging && !attacker.is_fatigued()) {
+            for (const bool heavy : {false, true}) {
+                const RuleId id = heavy ? RuleId::HeavyImpact : RuleId::Impact;
+                if (!attacker.has_rule(id)) continue;
+                const u32 per_model = attacker.get_rule_value(id);
+                u32 impact_attacks = per_model * models_fighting;
+                const u32 braced = std::min<u32>(impact_attacks, brace_dice);
+                impact_attacks -= braced;
+                brace_dice = static_cast<u8>(brace_dice - braced);
+                if (!impact_attacks) continue;
+                if (logger_) {
+                    logger_->on_rule_triggered(heavy ? "Heavy Impact" : "Impact", "bonus_attacks_on_charge", impact_attacks);
+                    if (braced) logger_->on_rule_triggered("Brace", "reduced_impact_rolls", braced);
+                    dice_.enable_roll_recording(true);
+                }
+                u32 impact_hits = dice_.roll_d6_target(impact_attacks, 2);
+                if (logger_) {
+                    std::vector<u8> rolls = dice_.take_recorded_rolls();
+                    logger_->on_hit_rolls(2, 0, 2, rolls, impact_hits, 0);
+                }
+                if (!impact_hits) continue;
+                const u8 impact_ap = heavy ? 1 : 0;
+                if (logger_) dice_.enable_roll_recording(true);
+                u32 impact_wounds = dice_.roll_defense_test(impact_hits, defender.defense(), impact_ap, 0, false);
+                if (logger_) {
+                    std::vector<u8> def_rolls = dice_.take_recorded_rolls();
+                    u8 defense_target = std::min(static_cast<u8>(6), static_cast<u8>(defender.defense() + impact_ap));
+                    logger_->on_defense_rolls(defender.defense(), impact_ap, defense_target, false,
+                                              def_rolls, impact_hits - impact_wounds, impact_wounds, 0, {}, 0);
+                    dice_.enable_roll_recording(false);
+                }
+                if (impact_wounds > 0) {
+                    auto wound_result = apply_wounds(defender, impact_wounds, false);
+                    result.wounds_dealt += wound_result.wounds_dealt;
+                    result.models_killed += wound_result.models_killed;
+                    result.self_destruct_hits += wound_result.self_destruct_hits;
                     if (logger_) {
-                        logger_->on_rule_triggered("Impact", "bonus_attacks_on_charge", impact_attacks);
-                        if (counter_models > 0) {
-                            logger_->on_rule_triggered("Counter", "reduced_impact_attacks", counter_models);
-                        }
-                    }
-
-                    // Impact attacks hit on 2+ (automatic hit on 2+, not quality-based)
-                    if (logger_) dice_.enable_roll_recording(true);
-                    u32 impact_hits = dice_.roll_d6_target(impact_attacks, 2);
-
-                    if (logger_) {
-                        std::vector<u8> rolls = dice_.take_recorded_rolls();
-                        logger_->on_hit_rolls(2, 0, 2, rolls, impact_hits, 0);
-                    }
-
-                    if (impact_hits > 0) {
-                        // Impact has AP(1) by default
-                        u8 impact_ap = 1;
-
-                        // Roll defense for Impact hits
-                        if (logger_) dice_.enable_roll_recording(true);
-                        u32 impact_wounds = dice_.roll_defense_test(
-                            impact_hits, defender.defense(), impact_ap, 0, false);
-
-                        if (logger_) {
-                            std::vector<u8> def_rolls = dice_.take_recorded_rolls();
-                            u32 saves = impact_hits - impact_wounds;
-                            u8 defense_target = std::min(static_cast<u8>(6),
-                                static_cast<u8>(defender.defense() + impact_ap));
-                            logger_->on_defense_rolls(defender.defense(), impact_ap, defense_target, false,
-                                                      def_rolls, saves, impact_wounds, 0, {}, 0);
-                            dice_.enable_roll_recording(false);
-                        }
-
-                        if (impact_wounds > 0) {
-                            auto wound_result = apply_wounds(defender, impact_wounds, false);
-                            result.wounds_dealt += wound_result.wounds_dealt;
-                            result.models_killed += wound_result.models_killed;
-                            result.self_destruct_hits += wound_result.self_destruct_hits;
-
-                            if (logger_) {
-                                logger_->on_weapon_attack_end("Impact", impact_wounds, wound_result.models_killed,
-                                                              attacker.total_wounds_remaining(), defender.total_wounds_remaining());
-                            }
-                        }
+                        logger_->on_weapon_attack_end(heavy ? "Heavy Impact" : "Impact", impact_wounds, wound_result.models_killed,
+                                                      attacker.total_wounds_remaining(), defender.total_wounds_remaining());
                     }
                 }
             }
@@ -2475,17 +2516,6 @@ public:
                 u32 blocked = original_wounds - wounds;
                 const char* action = from_spell ? "blocked_spell_wounds" : "blocked_wounds";
                 logger_->on_rule_triggered("Knightborn", action, blocked);
-            }
-        }
-
-        // Plaguebound: 6+ to ignore wounds (5+ with Plaguebound Boost)
-        if (unit.has_rule(RuleId::Plaguebound) && wounds > 0) {
-            u32 original_wounds = wounds;
-            u8 target = unit.has_rule(RuleId::PlaegueboundBoost) ? 5 : 6;
-            wounds = dice_.roll_regeneration(wounds, target);
-            if (logger_) {
-                u32 blocked = original_wounds - wounds;
-                logger_->on_rule_triggered("Plaguebound", "blocked_wounds", blocked);
             }
         }
 
@@ -2676,6 +2706,9 @@ public:
                 }
             }
             result_desc = "no_retreat_wounds_taken";
+            // No Retreat: the failed test counts as passed once the wounds are rolled.
+            if (logger_) logger_->on_morale_check_end(true, old_status, old_status, result_desc);
+            return true;
         } else if (is_from_melee) {
             if (unit.is_at_half_strength()) {
                 unit.rout();
