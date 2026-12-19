@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Rule scenario checker.
+
+Runs every scenario in scenarios.py through batch_test (full games with the
+detailed logger), loads the CSV logs into SQLite and runs each scenario's
+checks. A check is a set of logged rows (the "population") plus a condition
+that must never be true for any of them. A check with an empty population is
+reported as NOT EXERCISED, so a rule that never fires cannot pass by accident.
+
+Usage:
+    python tests/rule_scenarios/run_rule_scenarios.py
+        [--batch-test PATH] [--out DIR] [--only NAME] [--iterations N]
+
+Without --batch-test the program is looked for in build/ (and build/Release
+etc. for Visual Studio builds). With --out the CSV logs, a SQLite file with
+everything loaded and report.csv are kept for a closer look.
+
+Exit code is 1 if any check fails or is not exercised.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scenarios as S  # noqa: E402
+
+TABLES = ["matchups", "iterations", "games", "rounds", "movements", "morale",
+          "attacks", "rule_triggers", "rolls"]
+KEY = "matchup_id, iteration, game"
+
+# Views give every row the scenario name and the real unit ("A" or "B" as
+# written in the scenario). The raw files label board sides, which swap in
+# game 2 of each best-of-3 match.
+VIEWS = f"""
+CREATE INDEX ix_att ON attacks(matchup_id, iteration, game, round, attacker, attack_seq);
+CREATE INDEX ix_rolls ON rolls(matchup_id, iteration, game, round, attacker, attack_seq);
+CREATE INDEX ix_trig ON rule_triggers(matchup_id, iteration, game, round, attacker, attack_seq);
+CREATE INDEX ix_games ON games({KEY});
+
+CREATE TABLE att AS
+SELECT m.matchup_name AS scenario, a.*,
+       CASE WHEN g.positions_swapped = 1 THEN (CASE a.attacker WHEN 'A' THEN 'B' ELSE 'A' END)
+            ELSE a.attacker END AS active,
+       CASE WHEN a.weapon LIKE '%A' THEN 'A' WHEN a.weapon LIKE '%B' THEN 'B' ELSE NULL END AS owner0
+FROM attacks a JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+ALTER TABLE att ADD COLUMN owner;
+UPDATE att SET owner = COALESCE(owner0, active);   -- Impact hits belong to the charger
+ALTER TABLE att ADD COLUMN role;
+UPDATE att SET role = CASE WHEN is_melee = 0 THEN 'shoot'
+                           WHEN is_charge = 1 AND owner = active THEN 'charge'
+                           ELSE 'strike_back' END;
+CREATE INDEX ix_att2 ON att(matchup_id, iteration, game, round, owner);
+-- fresh = the unit has not fought in an earlier activation this round, so it
+-- cannot be Fatigued yet.
+ALTER TABLE att ADD COLUMN fresh;
+UPDATE att SET fresh = CASE WHEN is_melee = 0 THEN 1 WHEN EXISTS (
+    SELECT 1 FROM att p WHERE p.matchup_id = att.matchup_id AND p.iteration = att.iteration
+      AND p.game = att.game AND p.round = att.round AND p.owner = att.owner
+      AND p.is_melee = 1 AND p.attacker <> att.attacker AND p.attack_order < att.attack_order)
+    THEN 0 ELSE 1 END;
+ALTER TABLE att ADD COLUMN fought_earlier;
+UPDATE att SET fought_earlier = 1 - fresh;
+-- A Shaken unit counts as Fatigued, so it is not fresh either. Morale rows do
+-- not say when a unit rallied, so any earlier failed test in the game counts.
+CREATE INDEX ix_mor ON morale(matchup_id, iteration, game, unit);
+UPDATE att SET fresh = 0 WHERE fresh = 1 AND is_melee = 1 AND EXISTS (
+    SELECT 1 FROM morale o WHERE o.matchup_id = att.matchup_id AND o.iteration = att.iteration
+      AND o.game = att.game AND o.round <= att.round AND o.final_passed = 0
+      AND o.unit = (CASE WHEN att.owner = att.active THEN att.attacker
+                         ELSE (CASE att.attacker WHEN 'A' THEN 'B' ELSE 'A' END) END));
+
+CREATE TABLE roll AS
+SELECT a.scenario, a.owner, a.role, a.fresh, a.weapon, a.distance, r.*
+FROM rolls r JOIN att a USING ({KEY}, round, attacker, attack_seq)
+WHERE r.phase <> 'morale';
+CREATE INDEX ix_roll ON roll(matchup_id, iteration, game, round, attacker, attack_seq, phase);
+CREATE INDEX ix_roll_s ON roll(scenario, owner, phase);
+CREATE INDEX ix_att_s ON att(scenario, weapon);
+
+CREATE TABLE trig AS
+SELECT m.matchup_name AS scenario, t.*,
+       CASE WHEN g.positions_swapped = 1 THEN (CASE t.attacker WHEN 'A' THEN 'B' ELSE 'A' END)
+            ELSE t.attacker END AS active
+FROM rule_triggers t JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+
+CREATE TABLE mv AS
+SELECT m.matchup_name AS scenario, v.*,
+       CASE WHEN g.positions_swapped = 1 THEN (CASE v.unit WHEN 'A' THEN 'B' ELSE 'A' END)
+            ELSE v.unit END AS who
+FROM movements v JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+
+CREATE TABLE mor AS
+SELECT m.matchup_name AS scenario, o.*,
+       CASE WHEN g.positions_swapped = 1 THEN (CASE o.unit WHEN 'A' THEN 'B' ELSE 'A' END)
+            ELSE o.unit END AS who
+FROM morale o JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+"""
+
+
+def write_matchups(scens, path, iterations):
+    with open(path, "w", encoding="utf-8") as f:
+        for i, s in enumerate(scens):
+            f.write(f"Matchup_name: {s.name}\niterations: {iterations or s.iterations}\n"
+                    f"seed: {1000 + i}\n\n{s.a}\n\n{s.b}\n\n\n")
+
+
+def num(v):
+    """CSV text to a number where it is one; empty stays NULL."""
+    if v == "":
+        return None
+    try:
+        return int(v)
+    except ValueError:
+        return v
+
+
+def load(db, out):
+    for t in TABLES:
+        with open(out / f"{t}.csv", newline="", encoding="utf-8") as f:
+            rows = csv.reader(f)
+            head = next(rows)
+            db.execute(f"CREATE TABLE {t} ({', '.join(head)})")
+            db.executemany(f"INSERT INTO {t} VALUES ({', '.join('?' * len(head))})",
+                           ([num(v) for v in r] for r in rows if len(r) == len(head)))
+    db.executescript(VIEWS)
+
+
+def run_check(db, scen, chk):
+    src = chk.rows.replace("{s}", f"scenario = '{scen.name}'")
+    n = db.execute(f"SELECT COUNT(*) FROM {src}").fetchone()[0]
+    cur = db.execute(f"SELECT * FROM {src} AND ({chk.bad}) LIMIT 3")
+    cols = [c[0] for c in cur.description]
+    examples = [dict(zip(cols, r)) for r in cur.fetchall()]
+    bad = db.execute(f"SELECT COUNT(*) FROM {src} AND ({chk.bad})").fetchone()[0]
+    status = "NOT EXERCISED" if n < chk.min_rows else ("FAIL" if bad else "PASS")
+    return n, bad, status, examples
+
+
+def find_batch_test():
+    root = Path(__file__).resolve().parents[2]
+    for sub in ("", "Release", "RelWithDebInfo", "Debug", "MinSizeRel"):
+        for name in ("batch_test.exe", "batch_test"):
+            p = root / "build" / sub / name
+            if p.is_file():
+                return str(p)
+    sys.exit("batch_test not found in build/. Build the project first or pass --batch-test.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--batch-test", help="path to the batch_test program")
+    ap.add_argument("--out", help="keep CSV logs, the SQLite file and the report here")
+    ap.add_argument("--only", help="run scenarios whose rule or name contains this text")
+    ap.add_argument("--iterations", type=int, help="override matches per scenario")
+    args = ap.parse_args()
+
+    scens = [s for s in S.SCENARIOS
+             if not args.only or args.only.lower() in (s.rule + " " + s.name).lower()]
+    if not scens:
+        sys.exit("no scenario matches")
+    names = [s.name for s in scens]
+    assert len(names) == len(set(names)), "duplicate scenario names"
+
+    exe = args.batch_test or find_batch_test()
+    tmp = None if args.out else tempfile.TemporaryDirectory()
+    out = Path(args.out or tmp.name)
+    out.mkdir(parents=True, exist_ok=True)
+    write_matchups(scens, out / "scenarios.txt", args.iterations)
+    r = subprocess.run([exe, str(out / "scenarios.txt"), "--output", str(out)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"batch_test failed:\n{r.stdout}\n{r.stderr}")
+
+    dbfile = out / "rule_scenarios.sqlite"
+    dbfile.unlink(missing_ok=True)
+    db = sqlite3.connect(dbfile)
+    load(db, out)
+    db.commit()
+
+    parsed = {row[0]: row[1:] for row in db.execute(
+        "SELECT matchup_name, unit_a_rules || ' / ' || unit_a_weapons, "
+        "unit_b_rules || ' / ' || unit_b_weapons FROM matchups")}
+
+    results = []
+    for s in scens:
+        if s.name not in parsed:
+            results.append((s, None, 0, 0, "NOT PARSED", []))
+            continue
+        for c in s.checks:
+            try:
+                n, bad, status, ex = run_check(db, s, c)
+            except sqlite3.Error as e:
+                n, bad, status, ex = 0, 0, "CHECK ERROR", [{"error": str(e)}]
+            results.append((s, c, n, bad, status, ex))
+
+    counts = {}
+    with open(out / "report.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["rule", "scenario", "check", "status", "rows_checked", "rows_wrong",
+                    "official_text", "example_wrong_row"])
+        for s, c, n, bad, status, ex in results:
+            counts[status] = counts.get(status, 0) + 1
+            w.writerow([s.rule, s.name, c.what if c else "", status, n, bad, s.text,
+                        "; ".join(f"{k}={v}" for k, v in ex[0].items()) if ex else ""])
+            line = f"{status:<14}{s.rule:<22}{(c.what if c else ''):<62}{bad}/{n}"
+            print(line)
+            if status in ("FAIL", "CHECK ERROR") and ex:
+                keep = ("iteration", "game", "round", "weapon", "role", "fresh", "distance",
+                        "total_attacks", "hit_target", "hits", "hit_sixes", "total_hits",
+                        "ap_applied", "defense_target", "saves", "wounds", "wounds_allocated",
+                        "phase", "roll_value", "reroll_value", "target", "move_type",
+                        "distance_moved", "rule_name", "effect", "value", "error")
+                print("              e.g. " + ", ".join(f"{k}={v}" for k, v in ex[0].items() if k in keep))
+    rules = {}
+    for s, c, n, bad, status, ex in results:
+        rules.setdefault(s.rule, []).append(status)
+    ok = sum(all(x == "PASS" for x in v) for v in rules.values())
+    print(f"\n{len(rules)} rules, {len(results)} checks: " +
+          ", ".join(f"{v} {k}" for k, v in sorted(counts.items())) +
+          f". Rules fully passing: {ok}/{len(rules)}")
+    if args.out:
+        print(f"Logs, SQLite file and report.csv are in {out}")
+    db.close()
+    if tmp:
+        tmp.cleanup()
+    return 0 if set(counts) <= {"PASS"} else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

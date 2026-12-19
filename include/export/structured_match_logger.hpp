@@ -32,6 +32,7 @@ struct AttackSequenceData {
     u32 attack_order = 0;  // Global order of this attack within the round (1-based)
     std::string weapon_name;
     bool is_melee = false;
+    bool is_charge = false;  // Melee started by a charge (true for the strike-back too)
     u8 range = 0;
     u8 distance = 0;  // Distance to enemy when attack occurred
     u8 base_attacks = 0;
@@ -492,9 +493,9 @@ public:
     // =========================================================================
 
     void on_melee_start(bool /*attacker_is_a*/, const char* /*attacker_name*/,
-                        const char* /*defender_name*/, bool /*is_charging*/,
+                        const char* /*defender_name*/, bool is_charging,
                         bool /*attacker_fatigued*/) override {
-        // Melee start tracked through weapon attacks
+        melee_is_charge_ = is_charging;
     }
 
     void on_melee_strike_order(bool /*defender_strikes_first*/, const char* /*reason*/) override {
@@ -504,7 +505,7 @@ public:
     void on_melee_end(bool /*attacker_is_a*/, u16 /*attacker_wounds_dealt*/,
                       u16 /*defender_wounds_dealt*/, bool /*attacker_destroyed*/,
                       bool /*defender_destroyed*/) override {
-        // Melee end tracked through weapon attacks
+        melee_is_charge_ = false;
     }
 
     // =========================================================================
@@ -518,6 +519,7 @@ public:
             current_attack_ = &current_activation_->attack_sequences.back();
             current_attack_->weapon_name = "Impact";
             current_attack_->is_melee = true;
+            current_attack_->is_charge = true;
             current_attack_->base_attacks = base_impact_value;
             current_attack_->total_attacks = effective_impact;
         }
@@ -568,6 +570,7 @@ public:
 
             current_attack_->weapon_name = weapon_name ? weapon_name : "";
             current_attack_->is_melee = is_melee;
+            current_attack_->is_charge = is_melee && melee_is_charge_;
             current_attack_->range = range;
             current_attack_->distance = distance;
             current_attack_->base_attacks = base_attacks;
@@ -1002,6 +1005,7 @@ private:
     RoundData* current_round_ = nullptr;
     ActivationData* current_activation_ = nullptr;
     AttackSequenceData* current_attack_ = nullptr;
+    bool melee_is_charge_ = false;
     MoraleCheckData* current_morale_ = nullptr;
     SpellCastData* current_spell_ = nullptr;
 

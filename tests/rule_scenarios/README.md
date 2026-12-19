@@ -1,0 +1,20 @@
+# Rule scenario checks
+
+`run_rule_scenarios.py` plays a small 1v1 scenario for each special rule with
+the detailed logger on, loads the logs into SQLite and checks every logged die
+and result against the official rule text. It runs as the `rule_scenarios`
+ctest and from the GUI (Rules, "Check special rules").
+
+    python tests/rule_scenarios/run_rule_scenarios.py --out rule_check
+
+- `scenarios.py` holds the scenarios and checks. A check names a set of logged
+  rows and a condition that must never be true for them.
+- `PASS`: rows were found and none broke the rule.
+  `FAIL`: some did; one example row is printed.
+  `NOT EXERCISED`: the situation never came up, so nothing was proven.
+- With `--out`, `report.csv` lists every check with the rule text, and
+  `rule_scenarios.sqlite` holds all the logs for a closer look.
+
+Unit A's weapons must end in `A` and unit B's in `B`; that is how an attack is
+tied to its owner. The raw CSV files label board sides, which swap in game 2 of
+a match, so use the `att`, `roll`, `trig`, `mv` and `mor` tables instead.

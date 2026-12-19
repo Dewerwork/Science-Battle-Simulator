@@ -2596,16 +2596,37 @@ public:
             const bool better_plague = plague && (unit.has_rule(RuleId::EnhancedPlaguebound) ||
                 unit.modifiers().use(RuleId::EnhancedPlaguebound));
             u32 through = 0;
+            // Dice are recorded for the logger only; the roll order is unchanged.
+            std::vector<u8> plague_rolls, regen_rolls;
+            const u8 plague_target = better_plague ? 5 : 6;
             for (u32 i = 0; i < wounds; ++i) {
                 auto prevent = [&](RuleId id, u8 target) {
                     const bool granted = unit.modifiers().use(id);
-                    return (granted || unit.has_rule(id)) && dice_.roll_d6() >= target;
+                    if (!granted && !unit.has_rule(id)) return false;
+                    const u8 roll = dice_.roll_d6();
+                    if (logger_ && id == RuleId::Regeneration) regen_rolls.push_back(roll);
+                    return roll >= target;
                 };
-                if (plague && dice_.roll_d6() >= (better_plague ? 5 : 6)) continue;
+                if (plague) {
+                    const u8 roll = dice_.roll_d6();
+                    if (logger_) plague_rolls.push_back(roll);
+                    if (roll >= plague_target) continue;
+                }
                 if (protect && prevent(RuleId::Protected,6)) continue;
                 if (regen && prevent(RuleId::Regeneration,5)) continue;
                 if (resist && prevent(RuleId::Resistance,6)) continue;
                 ++through;
+            }
+            if (logger_) {
+                auto report = [&](const std::vector<u8>& rolls, u8 target) {
+                    if (rolls.empty()) return;
+                    u32 saved = 0;
+                    for (u8 r : rolls) saved += r >= target;
+                    logger_->on_regeneration(static_cast<u32>(rolls.size()), target, rolls, saved,
+                                             static_cast<u32>(rolls.size()) - saved, false, "");
+                };
+                report(plague_rolls, plague_target);
+                report(regen_rolls, 5);
             }
             if (unit.has_rule(RuleId::RegenerativeStrength))
                 unit.state->ignored = std::min<u32>(255,unit.state->ignored+wounds-through);
