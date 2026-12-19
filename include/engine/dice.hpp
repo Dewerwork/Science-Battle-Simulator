@@ -1,4 +1,5 @@
 #pragma once
+#include <stdexcept>
 
 #include "core/types.hpp"
 #include <array>
@@ -61,7 +62,27 @@ public:
     }
 
     // Roll a single D6 (1-6) using fast Lemire reduction
+#ifdef BATTLE_TEST_DICE
+    void prescribe(std::vector<u8> values) {
+        for (auto v : values)
+            if (!v || v > 6) throw std::invalid_argument("invalid D6");
+        script_ = std::move(values);
+        cursor_ = 0;
+        enable_roll_recording(true);
+    }
+private:
+    std::vector<u8> script_;
+    size_t cursor_ = 0;
+public:
+#endif
     u8 roll_d6() {
+#ifdef BATTLE_TEST_DICE
+        if (!script_.empty()) {
+            auto face = script_.at(cursor_++);
+            recorded_rolls_.push_back(face);
+            return face;
+        }
+#endif
         // (byte * 6) >> 8 gives uniform 0-5, +1 for 1-6
         u8 result = static_cast<u8>(((next() & 0xFF) * 6) >> 8) + 1;
         if (record_rolls_) [[unlikely]] {
