@@ -1082,6 +1082,18 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
     return map;
 }
 
+// Rules about cover, terrain and transports. The simulation has none of these, so
+// they are accepted with no effect instead of making the loadout unrankable.
+inline bool excluded_noop_rule(std::string_view rule) {
+    std::string token;
+    for (unsigned char c : rule) {
+        if (c == '(') break;
+        if (!std::isspace(c)) token += static_cast<char>(std::tolower(c));
+    }
+    return token == "ignorescover" || token == "ignorescoverwhenshooting" || token == "transport" ||
+           token == "groundeddefense" || token == "groundeddefenseaura" || token == "groundedevasion";
+}
+
 inline std::optional<CompactRule> UnitParser::parse_rule(std::string_view rule_str) {
     auto trimmed = trim(rule_str);
     if (trimmed.empty()) return std::nullopt;
@@ -1145,6 +1157,7 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             if (!std::isspace(c)) token += static_cast<char>(std::tolower(c));
         if (token == "ignorescoveraura" || token == "ignorescoverwhenshootingaura")
             continue; // Cover is excluded. Ignoring cover must not impose Indirect.
+        if (excluded_noop_rule(rule_sv)) continue;
         if (token == "aircraft") {
             // Aircraft can't seize or contest objectives, so they can't win this format.
             unit.reject_input("Aircraft (excluded: can't hold objectives)");
@@ -1311,6 +1324,7 @@ inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_st
         }
 
         // Otherwise, treat as a special rule
+        if (excluded_noop_rule(stat_trimmed)) continue;
         auto rule = parse_rule(stat_trimmed);
         if (!rule || weapon.rule_count >= weapon.rules.size()) {
             owner.reject_input(stat_trimmed);
@@ -1784,6 +1798,7 @@ inline std::optional<Weapon> UnitParser::parse_weapon_from_json(const std::strin
     // Parse special rules
     auto specials = json_get_string_array(json_obj, "special");
     for (const auto& special : specials) {
+        if (excluded_noop_rule(special)) continue;
         auto rule = parse_rule(special);
         if (!rule || weapon.rule_count >= weapon.rules.size()) {
             owner.reject_input(special);

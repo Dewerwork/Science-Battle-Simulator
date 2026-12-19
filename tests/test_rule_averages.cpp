@@ -246,6 +246,12 @@ struct P2Scenarios {
             rejected = parsed.units.size() == 1 && !parsed.units.front().input_issue.view().empty();
             expect("Aircraft loadouts are excluded", rejected, 1);
         }
+        // Cover, terrain and transport rules have no effect here but must not block a loadout.
+        for (const char* w : {"24\" Gun (A1, Ignores Cover)", "24\" Gun (A1, Ignores Cover when Shooting)"})
+            unit("Att [1] Q4+ D4+ | 100pts | Hero", w);
+        for (const char* r : {"Transport(11)", "Grounded Defense Aura", "Grounded Evasion", "Ignores Cover Aura"})
+            unit(std::string("Att [1] Q4+ D4+ | 100pts | ") + r, "Fist (A1)");
+        std::cout << "ok   cover, terrain and transport rules are accepted as no-ops\n";
         expect("Assault: the gun also fights in melee",
                mean("Hero", "24\" Gun (A12, Assault)", T, true, false, 1, false, nullptr), base);
         expect("Assault: alongside the melee weapons",
