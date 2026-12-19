@@ -190,7 +190,10 @@ struct GameState {
             int foe = a ? pos_b : pos_a;
             dest = pos < foe ? std::min(dest, foe - 1) : std::max(dest, foe + 1);
         }
-        if (pos != dest) (a ? moved_a : moved_b) = true;
+        if (pos != dest) {
+            (a ? moved_a : moved_b) = true;
+            (a ? state_a : state_b).moved = true;
+        }
         pos = static_cast<i8>(dest);
     }
 

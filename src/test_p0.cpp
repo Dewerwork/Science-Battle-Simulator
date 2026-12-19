@@ -212,6 +212,233 @@ void catalog() {
     catch (const std::invalid_argument&) { rejected = true; }
     CHECK(rejected);
 }
+Unit armed(std::string rules, std::string weapon) {
+    auto result = UnitParser::parse_unit("Guard [1] Q4+ D4+ | 100pts | " + rules, weapon);
+    CHECK(result);
+    if (!result->ranking_issue().empty()) throw std::runtime_error(std::string(result->ranking_issue()));
+    return *result;
+}
+
+void combat_checks() {
+    DiceRoller dice(108);
+    RegistryCombatResolver resolver(get_default_registry(),dice);
+    GameState s;
+    auto target = fixture("Tough(9)");
+    auto roll = [&](std::string weapon, std::vector<u8> sequence, int loss,
+                    std::string rules = "Tough(9)", int distance = 13, bool moved = false) {
+        auto shooter = armed("Tough(3)", "Gun (24\", A1, " + weapon + ")");
+        auto victim = fixture(rules);
+        s.init(shooter,victim);
+        dice.prescribe(sequence);
+        auto hit = resolver.resolve_shooting_phased(s.view(true),s.view(false),distance,moved);
+        if (hit.wounds_dealt != loss || sequence != dice.peek_recorded_rolls())
+            throw std::runtime_error("unexpected volley for " + weapon + " damage " +
+                std::to_string(hit.wounds_dealt));
+    };
+    roll("Smash",{4,6},0,"Tough(9)",12);
+    roll("Smash",{4,6,1},1);
+    roll("Bane, Smash, Shred, Deadly(3)",{4,6,1},6);
+    roll("Poison",{4,6,1},1,"Regeneration, Tough(9)");
+    roll("Rupture",{6,1,5},0,"Protected, Regeneration, Tough(9)");
+    roll("Rending, AP(1)",{4,5},0,"Regeneration, Tough(9)");
+    roll("Rending, AP(1)",{6,5},1,"Regeneration, Tough(9)");
+    roll("Precise, Lock-On",{3,1},1,"Tough(9), Stealth");
+    roll("Indirect, Unstoppable",{4},0,"Tough(9), Stealth",13,true);
+    roll("Indirect, Unstoppable",{5,1},1,"Tough(9), Stealth, Regeneration",13,true);
+    roll("Deadly(3)",{4,1,1,4,6},0,"Tough(9), Protected, Regeneration, Resistance");
+    roll("Deadly(3)",{4,1,6},0,"Tough(9), Protected, Regeneration, Resistance");
+    roll("Deadly(3)",{4,1,1,5},0,"Tough(9), Protected, Regeneration, Resistance");
+    auto attacker = armed("Furious","Blade (A1, Reliable, Surge)");
+    s.init(attacker,target);
+    s.state_a.is_fatigued = true;
+    dice.prescribe({5});
+    CHECK(!resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt);
+    s.state_a.modifiers.add_modifier(ActiveModifier(RuleId::Furious,1));
+    dice.prescribe({6,1,1,1});
+    CHECK(resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt == 3);
+    s.next_round();
+    CHECK(!s.state_a.is_fatigued);
+    for (auto name : {"Lance","Thrust"}) {
+        auto a = armed("Tough(3)",std::string("Blade (A1, ")+name+")");
+        s.init(a,target);
+        target.defense = 2;
+        dice.prescribe({4,static_cast<u8>(std::string(name) == "Lance" ? 4 : 3)});
+        CHECK(!resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt);
+        dice.prescribe({3});
+        CHECK(!resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt);
+    }
+    target.defense = 4;
+    for (bool reverse : {false,true}) {
+        auto a = armed("Tough(3)", "Gun (24\", A1), Cannon (24\", A1, Blast(3))");
+        auto b = UnitParser::parse_unit("Guard [4] Q4+ D4+ | 100pts | Fearless","Blade (A1)").value();
+        if (reverse) std::swap(a.weapons[0],a.weapons[1]);
+        s.init(a,b);
+        CHECK(resolver.apply_wounds(s.view(false),2).wounds_dealt == 2);
+        dice.prescribe(reverse ? std::vector<u8>{4,1,1,4,1} : std::vector<u8>{4,1,4,1,1});
+        auto hit = resolver.resolve_shooting_phased(s.view(true),s.view(false),8,false);
+        CHECK(hit.wounds_dealt == 2 && hit.models_killed == 2);
+        CHECK(dice.peek_recorded_rolls().size() == 5);
+        s.init(a,b);
+        CHECK(resolver.apply_wounds(s.view(false),2).models_killed == 2);
+        CHECK(resolver.apply_wounds(s.view(false),8).wounds_dealt == 2);
+    }
+    auto a = armed("Tough(3)","Gun (24\", A1, Purge)");
+    for (int flags=0;flags<4;++flags) {
+        s.init(a,target);
+        if (flags&1) s.state_b.become_shaken();
+        s.state_b.is_fatigued = flags&2;
+        dice.prescribe({4,5});
+        CHECK(resolver.resolve_shooting_phased(s.view(true),s.view(false),10,false).wounds_dealt == (flags!=0));
+    }
+    ActiveModifier boost(RuleId::Precise,1);
+    boost.duration = ModifierDuration::ONE_USE;
+    boost.condition = ModifierCondition::SHOOTING_ONLY;
+    s.init(a,target);
+    s.state_a.modifiers.add_modifier(boost);
+    resolver.resolve_melee_phased(s.view(true),s.view(false),false);
+    CHECK(s.state_a.modifiers.has_rule(RuleId::Precise));
+    dice.prescribe({3,1});
+    CHECK(resolver.resolve_shooting_phased(s.view(true),s.view(false),8,false).wounds_dealt == 1);
+    CHECK(!s.state_a.modifiers.has_rule(RuleId::Precise));
+    s.state_a.modifiers.add_modifier(ActiveModifier(RuleId::Fear,1));
+    ActiveModifier strong(RuleId::Fear,3);
+    strong.duration = ModifierDuration::UNTIL_END_OF_ROUND;
+    s.state_a.modifiers.add_modifier(strong);
+    CHECK(s.view(true).get_rule_value_with_modifiers(RuleId::Fear)==3);
+    s.next_round();
+    CHECK(s.view(true).get_rule_value_with_modifiers(RuleId::Fear)==1);
+    s.init(a,target);
+    CHECK(!s.state_a.modifiers.has_rule(RuleId::Fear));
+}
+
+void morale_checks() {
+    DiceRoller dice(9);
+    RegistryCombatResolver resolver(get_default_registry(),dice);
+    GameState s;
+    auto u = UnitParser::parse_unit("Guard [3] Q4+ D4+ | 20pts | Tough(3)","Blade (A1)").value();
+    s.init(u,u);
+    resolver.apply_wounds(s.view(true),4);
+    CHECK(!s.view(true).is_at_half_strength());
+    resolver.apply_wounds(s.view(true),1);
+    CHECK(s.view(true).is_at_half_strength());
+    dice.prescribe({2});
+    resolver.check_morale(s.view(true),true);
+    CHECK(s.state_a.is_routed());
+    for (auto rule : {"Hive Bond","Hold the Line"}) {
+        auto side = fixture(rule);
+        for (int stage=0;stage<3;++stage) {
+            s.init(side,u);
+            s.state_a.activated = stage>0;
+            s.state_a.moved = stage==2;
+            dice.prescribe({3});
+            resolver.check_morale(s.view(true),true);
+            CHECK(s.state_a.is_shaken() == (stage==2));
+        }
+    }
+    auto fearless = fixture("Fearless");
+    s.init(fearless,u);
+    dice.prescribe({1,4});
+    CHECK(resolver.check_morale(s.view(true),true));
+    auto stubborn = fixture("No Retreat, Tough(6)");
+    s.init(stubborn,u);
+    resolver.apply_wounds(s.view(true),2);
+    dice.prescribe({1,1,3,4,6});
+    resolver.check_morale(s.view(true),true);
+    CHECK(s.view(true).total_wounds_remaining() == 2);
+    CHECK(!s.state_a.is_shaken() && !s.state_a.is_routed());
+}
+namespace battle {
+struct BattleScenarios {
+    static void run() {
+        DiceRoller dice(8);
+        GameRunner g(dice);
+        auto& s = g.state_;
+        auto swords = armed("Tough(3)", "Sword (A1)");
+        auto counter = armed("Tough(3)", "Spear (A1, Counter, Reliable)");
+        auto charger = armed("Impact(1)", "Knife (A1)");
+        // Counter still precedes attacks while shaken. A five misses,
+        // Counter cancels Impact, then the attacker's only weapon misses.
+        s.init(charger,counter);
+        s.state_b.become_shaken();
+        dice.prescribe({5,1});
+        g.execute_melee_round(true,true,6);
+        CHECK(dice.peek_recorded_rolls().size()==2 && s.present(true));
+        s.init(charger,counter);
+        s.state_b.become_shaken();
+        dice.prescribe({6,1});
+        g.execute_melee_round(true,true,6);
+        CHECK(!s.present(true) && s.stats.models_killed_b==1);
+        // Counter Attack with a non-Counter weapon has the same priority.
+        auto first = armed("Counter-Attack", "Knife (A1)");
+        s.init(charger,first);
+        dice.prescribe({4,1});
+        g.execute_melee_round(true,true,6);
+        CHECK(!s.present(true) && s.present(false));
+        auto ordinary = armed("Fearless","Blade (A1)");
+        s.init(charger,ordinary);
+        dice.prescribe({2,1});
+        g.execute_melee_round(true,true,6);
+        CHECK(s.present(true) && !s.present(false));
+        // Self-Destruct after a miss, or on death. Only defense rolls
+        // follow the trigger, and voluntary death scores no opposing kill.
+        auto bomb = armed("Self-Destruct(2)", "Blade (A1)");
+        for (bool dead : {false,true}) {
+            s.init(swords,bomb);
+            dice.prescribe(dead ? std::vector<u8>{4,1,1,1,6} : std::vector<u8>{1,1,1,1,6});
+            g.execute_melee_round(true,true,6);
+            CHECK(s.stats.wounds_dealt_b==2 && s.stats.models_killed_a==int(dead));
+            CHECK(!s.present(false) && s.present(true));
+        }
+        auto rifle = fixture("Tough(3)");
+        s.init(rifle,bomb);
+        dice.prescribe({4,1});
+        g.execute_hold(true);
+        CHECK(!s.present(false) && s.stats.wounds_dealt_b==0);
+        auto retaliator = armed("Retaliate(1), Tough(3)", "Knife (A1)");
+        auto heavy = armed("Tough(3)", "Knife (A1, Deadly(2))");
+        s.init(heavy,retaliator);
+        dice.prescribe({4,1,1,1,1});
+        g.execute_melee_round(true,true,6);
+        CHECK(s.stats.wounds_dealt_b==2 && s.stats.wounds_dealt_a==2);
+        // Routing credits remaining wounds and models once.
+        s.init(swords,swords);
+        g.combat_.apply_wounds(s.view(false),2);
+        dice.prescribe({1});
+        g.melee_morale(s.view(false),false,2,0);
+        CHECK(s.state_b.is_routed() && s.stats.wounds_dealt_a==1 && s.stats.models_killed_a==1);
+        // Two lives are scored separately.
+        auto replacement = fixture("Reinforcement");
+        s.init(rifle,replacement);
+        for (int life=0;life<2;++life) {
+            dice.prescribe({4,1});
+            g.execute_hold(true);
+            CHECK(s.stats.models_killed_a == life+1);
+            s.next_round();
+            s.reinforce(false);
+        }
+        CHECK(!s.present(false));
+        // Cast Hive Shriek against a target with regeneration.
+        auto caster = fixture("Casting(1)");
+        auto regen = fixture("Regeneration");
+        for (bool a : {false,true}) {
+            s.init(a ? caster : regen,a ? regen : caster);
+            s.view(a).grant_spell_tokens();
+            dice.prescribe({6,1,1,5,2});
+            g.cast(s.view(a),s.view(!a),12,a);
+            CHECK(!s.present(!a));
+            CHECK((a ? s.stats.wounds_dealt_a : s.stats.wounds_dealt_b)==1);
+            CHECK((a ? s.stats.models_killed_a : s.stats.models_killed_b)==1);
+        }
+        auto source = fixture("Hold the Line");
+        s.init(source,rifle);
+        s.pos_a = -1;
+        s.pos_b = 1;
+        dice.prescribe({});
+        g.run_round();
+        CHECK(!s.state_b.modifiers.has_rule(RuleId::HoldTheLine));
+    }
+};
+}
 int main(int argc, char**) try {
     initialize_faction_rules();
     DiceRoller dice(12);
@@ -230,6 +457,9 @@ int main(int argc, char**) try {
     paths();
     rounds();
     catalog();
+    combat_checks();
+    morale_checks();
+    BattleScenarios::run();
     std::cout << "P0 checks passed\n";
     return 0;
 } catch (const std::exception& e) {

@@ -1,4 +1,5 @@
 #pragma once
+#include <tuple>
 
 // ==============================================================================
 // Registry-Based Combat Resolver (Phase 3)
@@ -106,6 +107,9 @@ struct DetailedCombatResult {
 // ==============================================================================
 
 struct UnifiedCombatContext {
+    UnitSimState* attacking = nullptr;
+    UnitSimState* defending = nullptr;
+    u8 target_count = 0;
     // Participants
     Unit* attacker = nullptr;
     Unit* defender = nullptr;
@@ -711,7 +715,50 @@ private:
         );
 
         // Apply each rule's effect
-        for (const auto& rule : rules) {
+        // Merge live grants without mutating a shared unit or its rule mask.
+        auto collect = [&](UnitSimState* side, bool defending) {
+            if (!side || !side->modifiers.modifier_count()) return;
+            side->modifiers.for_active([&](ActiveModifier& m) {
+                const auto& hot = registry_.get_hot_data(m.rule_id);
+                if (hot.game_phase != GamePhase::COMBAT || hot.combat_sub_phase() != phase ||
+                    (hot.combat_type != CombatType::BOTH && hot.combat_type != ctx.combat_type) ||
+                    (hot.target == Target::DEFENDER) != defending) return;
+                if (!m.condition_met(ctx.combat_type == CombatType::MELEE,
+                        !defending && ctx.is_charge, defending && ctx.is_charge,
+                        side->is_shaken(), false, ctx.distance)) return;
+                rules.push_back({m.rule_id,m.value,&hot,defending ? Target::DEFENDER : Target::ATTACKER});
+            });
+        };
+        const auto native_count = rules.size();
+        collect(uctx.attacking, false);
+        collect(uctx.defending, true);
+        if (native_count != rules.size())
+            std::stable_sort(rules.begin(),rules.end(),[](auto& a, auto& b) {
+                return a.hot_data->priority < b.hot_data->priority;
+            });
+
+        // Deduplicate within this weapon and side, keeping distinct sources alive
+        // for expiry. Different rules (e.g. Furious and Surge) still combine.
+        for (size_t i = 0; i < rules.size(); ++i) {
+            auto& rule = rules[i];
+            if (rule.id == RuleId::None) continue;
+            for (size_t j = i+1; j < rules.size(); ++j) {
+                auto& other = rules[j];
+                if (rule.id == other.id &&
+                    (rule.source == Target::DEFENDER) == (other.source == Target::DEFENDER)) {
+                    rule.value = std::max(rule.value, other.value);
+                    other.id = RuleId::None;
+                }
+            }
+            if (uctx.attacking) {
+                // These use live state, distance or wound-level timing below.
+                switch (rule.id) {
+                    case RuleId::Indirect: case RuleId::Lock_On: case RuleId::Unstoppable:
+                    case RuleId::Purge: case RuleId::Thrust: case RuleId::Smash:
+                    case RuleId::Rupture: case RuleId::Protected: continue;
+                    default: break;
+                }
+            }
             const auto& effects = registry_.get_effects(rule.id);
 
             // Check condition if one exists
@@ -720,7 +767,30 @@ private:
             }
 
             // Apply effect
-            apply_combat_effect(effects, phase, ctx, &ext, rule.value);
+            const auto before = ctx.hit_modifier;
+            if (uctx.attacking && rule.id == RuleId::Blast) {
+                auto multiplier = ctx.has_takedown() ? 1 : std::min(rule.value, uctx.target_count);
+                ctx.hits *= multiplier;
+                ext.rending_hits *= multiplier;
+            } else {
+                apply_combat_effect(effects, phase, ctx, &ext, rule.value);
+            }
+            if (phase == CombatSubPhase::HIT_MODIFIERS && ctx.hit_modifier < before &&
+                (uctx.weapon->has_rule(RuleId::Lock_On) ||
+                 (rule.source == Target::DEFENDER && uctx.weapon->has_rule(RuleId::Unstoppable))))
+                ctx.hit_modifier = before;
+            auto* owner = rule.source == Target::DEFENDER ? uctx.defending : uctx.attacking;
+            if (owner && owner->modifiers.modifier_count() &&
+                (rule.id != RuleId::Furious || ctx.natural_sixes)) {
+                owner->modifiers.for_active([&](ActiveModifier& m) {
+                    if (m.duration == ModifierDuration::ONE_USE && m.rule_id == rule.id &&
+                        m.condition_met(ctx.combat_type == CombatType::MELEE,
+                            owner == uctx.attacking && ctx.is_charge,
+                            owner == uctx.defending && ctx.is_charge,
+                            owner->is_shaken(), false, ctx.distance)) m.used = true;
+                });
+            }
+
 
             // Log the rule application
             if (logger_) {
@@ -850,16 +920,6 @@ private:
         // Apply Guardian/GuardianBoost AP reduction via phase effects
         // This handles defender abilities that reduce incoming AP
         apply_all_phase_effects(CombatSubPhase::DEFENSE_RESOLUTION, ctx);
-
-        // Lance: +2 AP when charging
-        if (ctx.is_charge && ctx.weapon->has_rule(RuleId::Lance)) {
-            ctx.effective_ap += 2;
-        }
-
-        // Thrust: +1 AP when charging (in addition to hit bonus)
-        if (ctx.is_charge && ctx.weapon->has_rule(RuleId::Thrust)) {
-            ctx.effective_ap += 1;
-        }
 
         // Fragment: +1 AP against Defense 2+ to 4+ (defense values 2, 3, or 4)
         if (ctx.weapon->has_rule(RuleId::Fragment)) {
@@ -1029,6 +1089,12 @@ private:
     // This method resolves a single weapon's attack using the phase system.
     // Rules are applied via registered effects, not manual if-checks.
 
+    struct DamagePacket {
+        u32 wounds;
+        u8 deadly;
+        bool bypass_regen;
+        bool bypass_protected;
+    };
     struct WeaponAttackResult {
         u32 wounds_dealt = 0;
         u8 models_killed = 0;
@@ -1044,7 +1110,8 @@ private:
         u8 distance,
         bool is_charge,
         u8 models_attacking,
-        bool moved = false  // Did unit move before attacking (for Indirect penalty)
+        bool moved = false,
+        DamagePacket* pending = nullptr
     ) {
         (void)weapon_index;  // Currently unused, may be used for logging
         WeaponAttackResult result;
@@ -1052,6 +1119,9 @@ private:
         // Build unified context - use const_cast because effects need non-const
         // but we won't actually modify the original units through these pointers
         UnifiedCombatContext ctx;
+        ctx.attacking = attacker.state;
+        ctx.defending = defender.state;
+        ctx.target_count = defender.alive_count();
         ctx.attacker = const_cast<Unit*>(attacker.unit);
         ctx.defender = const_cast<Unit*>(defender.unit);
         ctx.weapon = const_cast<Weapon*>(&weapon);
@@ -1084,28 +1154,18 @@ private:
         apply_all_phase_effects(CombatSubPhase::HIT_MODIFIERS, ctx);
 
         // Indirect: -1 to hit when shooting after moving (check attacker, not weapon)
-        if (combat_type == CombatType::SHOOTING && ctx.moved_this_activation &&
-            attacker.has_rule(RuleId::Indirect)) {
-            ctx.hit_modifier -= 1;
-            if (logger_) logger_->on_hit_modifier("Indirect", -1, "moved_before_shooting");
-        }
+        if (combat_type == CombatType::SHOOTING && moved &&
+            (weapon.has_rule(RuleId::Indirect) || attacker.has_rule(RuleId::Indirect)) &&
+            !weapon.has_rule(RuleId::Lock_On)) --ctx.hit_modifier;
 
-        // Unstoppable: Ignore all negative modifiers to this weapon
-        if (weapon.has_rule(RuleId::Unstoppable)) {
-            ctx.ignores_negative_hit_mods = true;
-            if (ctx.hit_modifier < 0) {
-                if (logger_) logger_->on_rule_triggered("Unstoppable", "ignoring_negative_hit_modifiers", static_cast<u32>(-ctx.hit_modifier));
-                ctx.hit_modifier = 0;
-            }
-        }
-
-        // ============================================
-        // Phase 3: ROLL_HITS
-        // ============================================
         apply_all_phase_effects(CombatSubPhase::ROLL_HITS, ctx);
 
         // Roll dice
         if (logger_) dice_.enable_roll_recording(true);
+        if (combat_type == CombatType::MELEE && (attacker.is_fatigued() || attacker.is_shaken())) {
+            ctx.quality_used = 6;
+            ctx.hit_modifier = 0;
+        }
         auto hit_result = dice_.roll_quality_test(ctx.attacks, ctx.quality_used, ctx.hit_modifier);
         ctx.hits = hit_result.hits;
         ctx.natural_sixes = hit_result.sixes;
@@ -1161,12 +1221,8 @@ private:
         }
 
         // Lance: +2 AP when charging
-        if (ctx.is_charge && ctx.weapon->has_rule(RuleId::Lance)) {
+        if (weapon.has_rule(RuleId::Purge) && (defender.is_shaken() || defender.is_fatigued()))
             ctx.effective_ap += 2;
-            if (logger_) logger_->on_rule_triggered("Lance", "ap_bonus_on_charge", 2);
-        }
-
-        // Thrust: +1 AP when charging
         if (ctx.is_charge && ctx.weapon->has_rule(RuleId::Thrust)) {
             ctx.effective_ap += 1;
             if (logger_) logger_->on_rule_triggered("Thrust", "ap_bonus_on_charge", 1);
@@ -1200,7 +1256,10 @@ private:
         }
 
         // Check if attacker has Warbound/Infected (extra wound on defense 1s)
-        bool warbound_active = attacker.has_rule(RuleId::Warbound);
+        const bool bane = weapon.has_rule(RuleId::Bane) || weapon.has_rule(RuleId::Poison);
+        ctx.forces_defense_reroll |= bane || (weapon.has_rule(RuleId::Smash)
+            && weapon.is_ranged() && 2 * distance > weapon.range);
+        bool warbound_active = attacker.has_rule(RuleId::Warbound) || weapon.has_rule(RuleId::Shred);
         u32 extra_wounds_from_ones = 0;
 
         // Roll defense for normal hits
@@ -1298,7 +1357,14 @@ private:
         if (total_wounds > 0) {
             u8 deadly_value = weapon.get_rule_value(RuleId::Deadly);
             if (deadly_value == 0) deadly_value = 1;  // No Deadly = 1 damage per wound
-            auto wound_result = apply_wounds(defender, total_wounds, ctx.bypasses_regeneration, -1, deadly_value);
+            const bool bypass = ctx.bypasses_regeneration || bane ||
+                weapon.has_rule(RuleId::Rending) || weapon.has_rule(RuleId::Unstoppable);
+            const bool rupture = weapon.has_rule(RuleId::Rupture);
+            if (pending) {
+                *pending = {total_wounds, deadly_value, bypass, rupture};
+                return result;
+            }
+            auto wound_result = apply_wounds(defender, total_wounds, bypass, -1, deadly_value, false, rupture);
             result.wounds_dealt = wound_result.wounds_dealt;
             result.models_killed = wound_result.models_killed;
             result.self_destruct_hits = wound_result.self_destruct_hits;
@@ -1436,11 +1502,6 @@ public:
                 hit_modifier -= 1;
                 if (logger_) logger_->on_hit_modifier("BadShot", -1, "poor_shooter");
             }
-            u8 defender_tough = defender.get_rule_value(RuleId::Tough);
-            if (w.has_rule(RuleId::Purge) && defender_tough >= 3) {
-                hit_modifier += 1;
-                if (logger_) logger_->on_hit_modifier("Purge", +1, "targeting_tough_3+");
-            }
 
             // Enable roll recording for logging
             if (logger_) dice_.enable_roll_recording(true);
@@ -1506,6 +1567,8 @@ public:
 
             // Calculate effective AP with VersatileAttack bonus
             u8 effective_ap = w.ap;
+            if (w.has_rule(RuleId::Purge) && (defender.is_shaken() || defender.is_fatigued()))
+                effective_ap += 2;
             if (versatile_ap_bonus) {
                 effective_ap += 1;
                 if (logger_) logger_->on_rule_triggered("VersatileAttack", "ap+1_bonus_applied", 1);
@@ -1736,10 +1799,7 @@ public:
                 hit_modifier += 1;
                 if (logger_) logger_->on_hit_modifier("Precise", +1, "weapon_accuracy");
             }
-            if (is_charging && w.has_rule(RuleId::Thrust)) {
-                hit_modifier += 1;
-                if (logger_) logger_->on_hit_modifier("Thrust", +1, "charging_accuracy");
-            }
+
             if (defender.has_rule(RuleId::MeleeEvasion)) {
                 hit_modifier -= 1;
                 if (logger_) logger_->on_hit_modifier("Melee Evasion", -1, "target_evasive");
@@ -1747,11 +1807,6 @@ public:
             if (defender.has_rule(RuleId::MeleeShrouding)) {
                 hit_modifier -= 1;
                 if (logger_) logger_->on_hit_modifier("Melee Shrouding", -1, "target_shrouded");
-            }
-            u8 defender_tough = defender.get_rule_value(RuleId::Tough);
-            if (w.has_rule(RuleId::Purge) && defender_tough >= 3) {
-                hit_modifier += 1;
-                if (logger_) logger_->on_hit_modifier("Purge", +1, "targeting_tough_3+");
             }
 
             // Enable roll recording for logging
@@ -1813,6 +1868,8 @@ public:
 
             // Calculate AP with charge bonuses
             u8 effective_ap = w.ap;
+            if (w.has_rule(RuleId::Purge) && (defender.is_shaken() || defender.is_fatigued()))
+                effective_ap += 2;
             if (is_charging && w.has_rule(RuleId::Lance)) {
                 effective_ap += 2;
                 if (logger_) logger_->on_rule_triggered("Lance", "ap+2_on_charge", 2);
@@ -1988,6 +2045,10 @@ public:
                                        defender.unit->name.c_str(), distance, models_shooting);
         }
 
+        // Roll against a single defender snapshot. Commit casualties only
+        // after every profile has resolved, in a stable damage order.
+        std::array<DamagePacket, MAX_WEAPONS_PER_MODEL * 2> packets{};
+        size_t packet_count = 0;
         // Process each weapon using phased resolution
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
@@ -2007,17 +2068,24 @@ public:
             if (models_with_weapon == 0) continue;
 
             // Use phased weapon attack resolution
-            auto weapon_result = resolve_weapon_attack_phased(
+            resolve_weapon_attack_phased(
                 attacker, defender, w, i,
                 CombatType::SHOOTING, static_cast<u8>(distance),
                 false,  // not charging
                 models_with_weapon,
-                moved   // did unit move before shooting
-            );
-
-            result.wounds_dealt = static_cast<u16>(result.wounds_dealt + weapon_result.wounds_dealt);
-            result.models_killed = static_cast<u8>(result.models_killed + weapon_result.models_killed);
-            result.self_destruct_hits += weapon_result.self_destruct_hits;
+                moved, &packets[packet_count++]);
+        }
+        std::sort(packets.begin(), packets.begin()+packet_count, [](const auto& a, const auto& b) {
+            return std::tie(a.deadly,a.bypass_regen,a.bypass_protected) >
+                   std::tie(b.deadly,b.bypass_regen,b.bypass_protected);
+        });
+        for (size_t i=0; i<packet_count; ++i) {
+            const auto& packet = packets[i];
+            if (!packet.wounds) continue;
+            auto w = apply_wounds(defender, packet.wounds, packet.bypass_regen, -1,
+                                  packet.deadly, false, packet.bypass_protected);
+            result.wounds_dealt += w.wounds_dealt;
+            result.models_killed += w.models_killed;
         }
 
         result.target_destroyed = defender.is_destroyed();
@@ -2119,6 +2187,7 @@ public:
 
         // Process each melee weapon using phased resolution
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
+            if (defender.is_out_of_action()) break;
             const Weapon& w = attacker.get_weapon(i);
             if (!w.is_melee()) continue;
 
@@ -2164,33 +2233,26 @@ public:
     // Apply wounds to a unit with proper wound allocation
     // deadly_value: each unsaved wound deals this much damage (no carry-over between models)
     // from_spell: if true, Knightborn blocks on 4+ instead of 6+
-    WoundResult apply_wounds(UnitView unit, u32 wounds, bool bypass_regeneration = false, i8 takedown_target = -1, u8 deadly_value = 1, bool from_spell = false) {
+    WoundResult apply_wounds(UnitView unit, u32 wounds, bool bypass_regeneration = false, i8 takedown_target = -1, u8 deadly_value = 1, bool from_spell = false, bool bypass_protected = false) {
         WoundResult result;
 
-        // Regeneration check (before Deadly multiplication)
-        if (!bypass_regeneration && unit.has_rule(RuleId::Regeneration)) {
-            u32 original_wounds = wounds;
-            wounds = dice_.roll_regeneration(wounds, 5);
-            if (logger_) {
-                u32 blocked = original_wounds - wounds;
-                logger_->on_rule_triggered("Regeneration", "blocked_wounds", blocked);
+        if (unit.is_out_of_action()) return result;
+        const bool protect = !bypass_protected && unit.has_rule_with_modifiers(RuleId::Protected);
+        const bool regen = !bypass_regeneration && unit.has_rule_with_modifiers(RuleId::Regeneration);
+        const bool resist = unit.has_rule_with_modifiers(RuleId::Resistance);
+        if (protect || regen || resist) {
+            u32 through = 0;
+            for (u32 i = 0; i < wounds; ++i) {
+                if (protect && dice_.roll_d6() == 6) continue;
+                if (regen && dice_.roll_d6() >= 5) continue;
+                if (resist && dice_.roll_d6() == 6) continue;
+                ++through;
             }
+            wounds = through;
         }
-
-        // Resistance: 6+ to ignore each wound (after regeneration)
-        if (unit.has_rule(RuleId::Resistance) && wounds > 0) {
-            u32 original_wounds = wounds;
-            wounds = dice_.roll_regeneration(wounds, 6);
-            if (logger_) {
-                u32 blocked = original_wounds - wounds;
-                logger_->on_rule_triggered("Resistance", "resisted_wounds", blocked);
-            }
-        }
-
-        // Knightborn: 6+ to ignore wounds (4+ vs spells)
         if (unit.has_rule(RuleId::Knightborn) && wounds > 0) {
             u32 original_wounds = wounds;
-            u8 target = from_spell ? 4 : 6;
+            u8 target = from_spell ? 2 : 6;
             wounds = dice_.roll_regeneration(wounds, target);
             if (logger_) {
                 u32 blocked = original_wounds - wounds;
@@ -2274,7 +2336,6 @@ public:
         }
 
         // Normal wound allocation (no Deadly)
-        result.wounds_dealt = static_cast<u16>(wounds);
         u32 remaining_wounds = wounds;
 
         for (u8 i = 0; i < order_count && remaining_wounds > 0; ++i) {
@@ -2295,6 +2356,7 @@ public:
                     break;
                 }
             }
+            result.wounds_dealt += wounds_applied;
             remaining_wounds -= wounds_applied;
         }
 
@@ -2303,6 +2365,7 @@ public:
 
     // Morale check
     bool check_morale(UnitView unit, bool is_from_melee = false, u32 melee_wounds_taken = 0, u32 melee_wounds_dealt = 0, bool is_unit_a = true) {
+        if (unit.is_out_of_action()) return true;
         // Check if morale test is needed
         bool needs_test = false;
         const char* trigger_reason = "";
@@ -2340,7 +2403,9 @@ public:
         }
 
         // Hive Bond: +1 to morale tests (faction rule)
-        if (unit.has_rule(RuleId::HiveBond)) {
+        const bool stationary = !unit.state->activated || !unit.state->moved;
+        if (stationary && unit.has_rule_with_modifiers(RuleId::HoldTheLine)) ++roll;
+        if (stationary && unit.has_rule_with_modifiers(RuleId::HiveBond)) {
             roll += 1;
             if (logger_) logger_->on_rule_triggered("HiveBond", "morale_bonus", 1);
         }
@@ -2359,14 +2424,6 @@ public:
             if (logger_) logger_->on_fearless_roll(fearless_roll, 4, fearless_passed);
         }
 
-        // Hold the Line: reroll failed morale test using quality
-        if (!passed && unit.has_rule(RuleId::HoldTheLine)) {
-            u8 hold_line_roll = dice_.roll_d6();
-            bool hold_line_passed = hold_line_roll >= unit.quality();
-            passed = hold_line_passed;
-            if (logger_) logger_->on_fearless_roll(hold_line_roll, unit.quality(), hold_line_passed);
-        }
-
         if (passed) {
             if (logger_) logger_->on_morale_check_end(true, old_status, old_status, "passed");
             return true;
@@ -2378,10 +2435,11 @@ public:
 
         // NoRetreat: Take wounds instead of becoming Shaken
         if (unit.has_rule(RuleId::NoRetreat)) {
-            u8 wounds_taken = (dice_.roll_d6() + 1) / 2;  // d3
-            if (logger_) logger_->on_rule_triggered("NoRetreat", "wounds_instead_of_shaken", wounds_taken);
-
-            for (u8 w = 0; w < wounds_taken && !unit.is_destroyed(); ++w) {
+            const u16 remaining = unit.total_wounds_remaining();
+            u16 wounds_taken = 0;
+            for (u16 w = 0; w < remaining; ++w) {
+                if (dice_.roll_d6() > 3) continue;
+                ++wounds_taken;
                 for (u8 m = 0; m < unit.unit->model_count; ++m) {
                     if (unit.model_is_alive(m)) {
                         unit.apply_wound_to_model(m);
@@ -2506,17 +2564,8 @@ inline i8 compute_hit_modifier_old_style(
             hit_modifier -= 1;
         }
 
-        // Purge: +1 to hit vs Tough(3+)
-        u8 defender_tough = defender.get_rule_value(RuleId::Tough);
-        if (weapon.has_rule(RuleId::Purge) && defender_tough >= 3) {
-            hit_modifier += 1;
-        }
     } else {
         // Melee
-        // Thrust: +1 to hit when charging
-        if (is_charge && weapon.has_rule(RuleId::Thrust)) {
-            hit_modifier += 1;
-        }
 
         // Precise: +1 to hit (weapon rule)
         if (weapon.has_rule(RuleId::Precise)) {
@@ -2533,11 +2582,6 @@ inline i8 compute_hit_modifier_old_style(
             hit_modifier -= 1;
         }
 
-        // Purge: +1 to hit vs Tough(3+)
-        u8 defender_tough = defender.get_rule_value(RuleId::Tough);
-        if (weapon.has_rule(RuleId::Purge) && defender_tough >= 3) {
-            hit_modifier += 1;
-        }
     }
 
     return hit_modifier;

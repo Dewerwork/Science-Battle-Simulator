@@ -24,6 +24,9 @@ namespace battle {
 // Integrates aura processing for faction rules and modifier effects.
 
 class GameRunner {
+#ifdef BATTLE_TEST_DICE
+    friend struct BattleScenarios;
+#endif
 public:
     explicit GameRunner(DiceRoller& dice, MatchLogger* logger = nullptr)
         : dice_(dice)
@@ -134,6 +137,23 @@ private:
     MatchLogger* logger_;
     GameState state_;  // Reusable game state
     AuraProcessor aura_processor_;  // Handles aura effects
+
+    bool ranged_morale_ = false;
+
+    void cast(UnitView caster, UnitView enemy, i8 distance, bool a) {
+        const auto wounds = enemy.total_wounds_remaining();
+        const auto count = enemy.alive_count();
+        spell_caster_.process_spell_phase(caster,enemy,distance,a);
+        state_.stats.record_wounds(a, wounds-enemy.total_wounds_remaining(), count-enemy.alive_count());
+    }
+
+    void melee_morale(UnitView loser, bool a, u16 suffered, u16 inflicted) {
+        const auto before = loser.total_wounds_remaining();
+        const auto models = loser.alive_count();
+        combat_.check_morale(loser,true,suffered,inflicted,a);
+        if (loser.is_routed()) state_.stats.record_wounds(!a,before,models);
+        ranged_morale_ = false;
+    }
 
     void run_round() {
         if (logger_) {
@@ -256,6 +276,8 @@ private:
 
         // Reset activation-specific state (Breath Attack can be used again)
         unit.reset_activation_state();
+        unit.state->activated = true;
+        ranged_morale_ = false;
 
         // Get AI decision using rule-aware AI
         ActionType action = RuleAwareAI::decide_action(state_, is_unit_a);
@@ -332,6 +354,8 @@ private:
                 break;
         }
 
+        if (ranged_morale_ && !enemy.is_out_of_action())
+            combat_.check_morale(enemy,false,0,0,!is_unit_a);
         if (logger_) {
             logger_->on_activation_end(is_unit_a, state_);
         }
@@ -379,7 +403,7 @@ private:
             return;
         }
         i8 dist = state_.distance_between();
-        spell_caster_.process_spell_phase(unit, enemy, dist, is_unit_a);
+        cast(unit, enemy, dist, is_unit_a);
 
         // Breath Attack: Once per activation, before attacking
         process_breath_attack(is_unit_a);
@@ -396,7 +420,7 @@ private:
                 // Check morale for defender if took wounds (not just kills)
                 // Morale test when unit is at half strength after taking wounds
                 if (result.wounds_dealt > 0) {
-                    combat_.check_morale(enemy, false, 0, 0, !is_unit_a);  // false = not from melee
+                    ranged_morale_ = true;  // false = not from melee
                 }
             }
         }
@@ -410,7 +434,7 @@ private:
         if (state_.in_melee) {
             // Spell phase: Cast spells before melee
             i8 dist = state_.distance_between();
-            spell_caster_.process_spell_phase(unit, enemy, dist, is_unit_a);
+            cast(unit, enemy, dist, is_unit_a);
             // Breath Attack: Once per activation, before attacking
             process_breath_attack(is_unit_a);
             execute_melee_round(is_unit_a, false);
@@ -438,7 +462,7 @@ private:
             return;
         }
         i8 dist = state_.distance_between();
-        spell_caster_.process_spell_phase(unit, enemy, dist, is_unit_a);
+        cast(unit, enemy, dist, is_unit_a);
 
         // Breath Attack: Once per activation, before attacking
         process_breath_attack(is_unit_a);
@@ -450,7 +474,7 @@ private:
 
             // Check morale for defender if took wounds
             if (result.wounds_dealt > 0) {
-                combat_.check_morale(enemy, false, 0, 0, !is_unit_a);  // false = not from melee
+                ranged_morale_ = true;  // false = not from melee
             }
         }
     }
@@ -480,6 +504,7 @@ private:
     void execute_charge(bool is_unit_a) {
         if (!state_.can_charge(is_unit_a)) return;
         (is_unit_a ? state_.moved_a : state_.moved_b) = true;
+        state_.view(is_unit_a).state->moved = true;
         UnitView unit = state_.view(is_unit_a);
         UnitView enemy = state_.view(!is_unit_a);
         i8& my_pos = is_unit_a ? state_.pos_a : state_.pos_b;
@@ -509,7 +534,7 @@ private:
 
         // Spell phase: Cast spells after movement, before melee
         i8 dist = state_.distance_between();
-        spell_caster_.process_spell_phase(unit, enemy, dist, is_unit_a);
+        cast(unit, enemy, dist, is_unit_a);
 
         // Breath Attack: Once per activation, before attacking
         process_breath_attack(is_unit_a);
@@ -549,8 +574,8 @@ private:
         // Determine strike order:
         // - Counter-Attack (unit rule): ALL defender weapons strike first when charged
         // - Counter (weapon rule): Only Counter weapons strike first when charged
-        bool use_counter_attack_order = is_charging && defender_has_counter_attack && !defender.is_shaken();
-        bool use_counter_weapon_order = is_charging && defender_has_counter_weapon && !defender.is_shaken() && !use_counter_attack_order;
+        bool use_counter_attack_order = is_charging && defender_has_counter_attack;
+        bool use_counter_weapon_order = is_charging && defender_has_counter_weapon && !use_counter_attack_order;
 
         if (logger_) {
             const char* strike_reason = use_counter_attack_order ? "counter_attack_all_weapons_first" :
@@ -562,8 +587,8 @@ private:
         u16 attacker_wounds = 0;
         u16 defender_wounds = 0;
 
-        u32 self_destruct_hits_to_attacker = 0;
-        u32 self_destruct_hits_to_defender = 0;
+        const auto attacking_bearers = attacker.alive_count();
+        const auto defending_bearers = defender.alive_count();
 
         if (use_counter_attack_order) {
             // Counter-Attack ordering (unit rule):
@@ -575,7 +600,6 @@ private:
                 defender, attacker, false, 0, WeaponFilter::ALL);
             state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
             attacker_wounds += def_result.wounds_dealt;
-            self_destruct_hits_to_defender += def_result.self_destruct_hits;
 
             if (logger_ && def_result.wounds_dealt > 0) {
                 logger_->on_rule_triggered("Counter-Attack", "all_weapons_struck_first", def_result.wounds_dealt);
@@ -594,7 +618,6 @@ private:
                     attacker, defender, is_charging, 0, WeaponFilter::ALL, charge_distance);  // 0 counter_models = no Impact reduction
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
-                self_destruct_hits_to_attacker += atk_result.self_destruct_hits;
 
                 // Mark attacker as fatigued after striking
                 attacker.set_fatigued(true);
@@ -613,7 +636,6 @@ private:
                 defender, attacker, false, 0, WeaponFilter::COUNTER_ONLY);
             state_.stats.record_wounds(!is_unit_a, counter_result.wounds_dealt, counter_result.models_killed);
             attacker_wounds += counter_result.wounds_dealt;
-            self_destruct_hits_to_defender += counter_result.self_destruct_hits;
 
             if (logger_ && counter_result.wounds_dealt > 0) {
                 logger_->on_rule_triggered("Counter", "struck_before_charge", counter_result.wounds_dealt);
@@ -625,7 +647,6 @@ private:
                     attacker, defender, is_charging, counter_models, WeaponFilter::ALL, charge_distance);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
-                self_destruct_hits_to_attacker += atk_result.self_destruct_hits;
 
                 // Mark attacker as fatigued after striking
                 attacker.set_fatigued(true);
@@ -635,12 +656,11 @@ private:
             }
 
             // Phase 3: Defender's non-Counter weapons (if not destroyed)
-            if (!defender.is_out_of_action()) {
+            if (!defender.is_out_of_action() && !attacker.is_out_of_action()) {
                 CombatResult def_result = combat_.resolve_melee_phased(
                     defender, attacker, false, 0, WeaponFilter::SKIP_COUNTER);
                 state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
                 attacker_wounds += def_result.wounds_dealt;
-                self_destruct_hits_to_defender += def_result.self_destruct_hits;
 
                 // Mark defender as fatigued after striking
                 defender.set_fatigued(true);
@@ -654,7 +674,6 @@ private:
                 attacker, defender, is_charging, counter_models, WeaponFilter::ALL, charge_distance);
             state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
             defender_wounds = atk_result.wounds_dealt;
-            self_destruct_hits_to_attacker += atk_result.self_destruct_hits;
 
             // Mark attacker as fatigued after striking
             attacker.set_fatigued(true);
@@ -664,7 +683,7 @@ private:
 
             // Defender may strike back if not destroyed
             // Shaken units CAN strike back, but count as fatigued (only hit on 6s)
-            if (!defender.is_out_of_action()) {
+            if (!defender.is_out_of_action() && !attacker.is_out_of_action()) {
                 // Shaken units strike back counting as fatigued
                 if (defender.is_shaken()) {
                     defender.set_fatigued(true);
@@ -676,7 +695,6 @@ private:
                     defender, attacker, false, 0, WeaponFilter::ALL);
                 state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
                 attacker_wounds = def_result.wounds_dealt;
-                self_destruct_hits_to_defender += def_result.self_destruct_hits;
 
                 // Mark defender as fatigued after striking
                 defender.set_fatigued(true);
@@ -686,31 +704,28 @@ private:
             }
         }
 
-        // Apply SelfDestruct hits (defender models that died deal hits to attacker, and vice versa)
-        if (self_destruct_hits_to_attacker > 0 && !attacker.is_out_of_action()) {
-            if (logger_) logger_->on_rule_triggered("SelfDestruct", "applying_hits_to_attacker", self_destruct_hits_to_attacker);
-            // SelfDestruct hits roll against quality (hit on 2+)
-            u32 destruct_wounds = dice_.roll_d6_target(self_destruct_hits_to_attacker, 2);
-            // Roll defense for the wounds
-            destruct_wounds = dice_.roll_defense_test(destruct_wounds, attacker.defense(), 0, 0, false);
-            if (destruct_wounds > 0) {
-                auto wound_result = combat_.apply_wounds(attacker, destruct_wounds, true);  // bypass regen
-                attacker_wounds += wound_result.wounds_dealt;
-                state_.stats.record_wounds(is_unit_a, wound_result.wounds_dealt, wound_result.models_killed);
+        // Both sides finish their strikes first. Each starting bearer triggers
+        // once, whether killed during a strike or removed voluntarily below.
+        auto deaths = [](UnitView side, u8 bearers, u16 wounds) -> u32 {
+            u32 hits = wounds * side.get_rule_value(RuleId::Retaliate);
+            if (side.has_rule(RuleId::SelfDestruct)) {
+                hits += bearers * side.get_rule_value(RuleId::SelfDestruct);
+                for (u8 i=0; i<side.unit->model_count; ++i)
+                    while (side.model_is_alive(i)) side.apply_wound_to_model(i);
             }
-        }
-        if (self_destruct_hits_to_defender > 0 && !defender.is_out_of_action()) {
-            if (logger_) logger_->on_rule_triggered("SelfDestruct", "applying_hits_to_defender", self_destruct_hits_to_defender);
-            // SelfDestruct hits roll against quality (hit on 2+)
-            u32 destruct_wounds = dice_.roll_d6_target(self_destruct_hits_to_defender, 2);
-            // Roll defense for the wounds
-            destruct_wounds = dice_.roll_defense_test(destruct_wounds, defender.defense(), 0, 0, false);
-            if (destruct_wounds > 0) {
-                auto wound_result = combat_.apply_wounds(defender, destruct_wounds, true);  // bypass regen
-                defender_wounds += wound_result.wounds_dealt;
-                state_.stats.record_wounds(!is_unit_a, wound_result.wounds_dealt, wound_result.models_killed);
-            }
-        }
+            return hits;
+        };
+        const auto to_attacker = deaths(defender,defending_bearers,defender_wounds);
+        const auto to_defender = deaths(attacker,attacking_bearers,attacker_wounds);
+        auto automatic_hits = [&](UnitView victim, bool credit_a, u32 hits) -> u16 {
+            if (!hits || victim.is_out_of_action()) return 0;
+            auto failed = dice_.roll_defense_test(hits,victim.defense(),0);
+            auto loss = combat_.apply_wounds(victim,failed);
+            state_.stats.record_wounds(credit_a,loss.wounds_dealt,loss.models_killed);
+            return loss.wounds_dealt;
+        };
+        attacker_wounds += automatic_hits(attacker,!is_unit_a,to_attacker);
+        defender_wounds += automatic_hits(defender,is_unit_a,to_defender);
 
         if (logger_) {
             logger_->on_melee_end(is_unit_a, defender_wounds, attacker_wounds,
@@ -728,10 +743,10 @@ private:
         // The unit that took more effective damage is the LOSER and must take morale
         if (defender_effective_wounds > attacker_effective_wounds && !defender.is_out_of_action()) {
             // Defender took more damage = defender lost = defender takes morale
-            combat_.check_morale(defender, true, defender_wounds, attacker_wounds, !is_unit_a);
+            melee_morale(defender,!is_unit_a,defender_wounds,attacker_wounds);
         } else if (attacker_effective_wounds > defender_effective_wounds && !attacker.is_out_of_action()) {
             // Attacker took more damage = attacker lost = attacker takes morale
-            combat_.check_morale(attacker, true, attacker_wounds, defender_wounds, is_unit_a);
+            melee_morale(attacker,is_unit_a,attacker_wounds,defender_wounds);
         }
 
         // Consolidation moves (after morale resolution)
@@ -919,7 +934,7 @@ private:
 
             // Check morale if took wounds
             if (wound_result.wounds_dealt > 0) {
-                combat_.check_morale(enemy, false, 0, 0, !is_unit_a);
+                ranged_morale_ = true;
             }
         }
     }

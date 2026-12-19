@@ -148,8 +148,8 @@ TEST(unified_melee_charging) {
         attacker, defender, weapon, CombatType::MELEE, 0, true);
 
     assert(result.attacks == 10);
-    // Thrust gives +1 to hit when charging
-    assert(result.hit_modifier == 1);
+    // Thrust modifies AP only
+    assert(result.hit_modifier == 0);
     // Lance gives +2 AP, Thrust gives +1 AP when charging
     assert(result.ap_used == 4);  // 1 base + 2 Lance + 1 Thrust
 }

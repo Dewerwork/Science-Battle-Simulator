@@ -184,6 +184,12 @@ public:
 
     UnitModifiers() = default;
 
+    template<class F>
+    void for_active(F fn) {
+        for (size_t i = 0; i < modifier_count_; ++i)
+            if (!modifiers_[i].used) fn(modifiers_[i]);
+    }
+
     // Add a new modifier
     bool add_modifier(const ActiveModifier& mod) {
         if (modifier_count_ >= MAX_ACTIVE_MODIFIERS) return false;
@@ -237,7 +243,7 @@ public:
     // Check if unit has a specific rule (including from modifiers)
     bool has_rule(RuleId id) const {
         for (size_t i = 0; i < modifier_count_; ++i) {
-            if (modifiers_[i].rule_id == id) return true;
+            if (!modifiers_[i].used && modifiers_[i].rule_id == id) return true;
         }
         return false;
     }
@@ -246,7 +252,7 @@ public:
     u8 get_rule_value(RuleId id) const {
         u8 max_value = 0;
         for (size_t i = 0; i < modifier_count_; ++i) {
-            if (modifiers_[i].rule_id == id && modifiers_[i].value > max_value) {
+            if (!modifiers_[i].used && modifiers_[i].rule_id == id && modifiers_[i].value > max_value) {
                 max_value = modifiers_[i].value;
             }
         }

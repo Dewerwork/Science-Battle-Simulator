@@ -53,18 +53,12 @@ void bad_shot_effect(CombatContextCore& ctx, CombatContextExtended* /*ext*/, u8 
     ctx.hit_modifier -= 1;
 }
 
-void purge_effect(CombatContextCore& ctx, CombatContextExtended* /*ext*/, u8 /*value*/) {
-    ctx.hit_modifier += 1;
+void purge_effect(CombatContextCore& ctx, CombatContextExtended*, u8) {
+    ctx.ap_modifier += 2;
 }
 
 bool purge_condition(const CombatContextCore& ctx) {
-    // Purge applies vs Tough(3+) targets
-    if (!ctx.defender) return false;
-    return ctx.defender->get_rule_value(RuleId::Tough) >= 3;
-}
-
-void thrust_hit_effect(CombatContextCore& ctx, CombatContextExtended* /*ext*/, u8 /*value*/) {
-    ctx.hit_modifier += 1;
+    return ctx.defender && (ctx.defender->is_shaken() || ctx.defender->is_fatigued);
 }
 
 bool thrust_condition(const CombatContextCore& ctx) {
@@ -239,7 +233,7 @@ bool lance_condition(const CombatContextCore& ctx) {
 }
 
 void thrust_ap_effect(CombatContextCore& ctx, CombatContextExtended* /*ext*/, u8 /*value*/) {
-    // Thrust gives +1 AP when charging (in addition to +1 hit from HIT_MODIFIERS)
+    // Thrust gives +1 AP when charging
     ctx.ap_modifier += 1;
 }
 
@@ -1678,23 +1672,22 @@ const RuleHotData MeleeShrouding_HotData{
 const RuleHotData Purge_HotData{
     RuleId::Purge,
     GamePhase::COMBAT,
-    static_cast<u8>(CombatSubPhase::HIT_MODIFIERS),
+    static_cast<u8>(CombatSubPhase::DEFENSE_RESOLUTION),
     CombatType::BOTH,
     Target::WEAPON,
     Trigger::ALWAYS,
     RulePriority::LATE,
-    static_cast<TraitMask>(RuleTrait::MODIFIES_HIT_ROLL)
+    static_cast<TraitMask>(RuleTrait::MODIFIES_AP)
 };
 
 const RuleHotData Thrust_HotData{
     RuleId::Thrust,
     GamePhase::COMBAT,
-    static_cast<u8>(CombatSubPhase::HIT_MODIFIERS),
+    static_cast<u8>(CombatSubPhase::DEFENSE_RESOLUTION),
     CombatType::MELEE,
     Target::WEAPON,
     Trigger::ON_CHARGE,
     RulePriority::NORMAL,
-    static_cast<TraitMask>(RuleTrait::MODIFIES_HIT_ROLL) |
     static_cast<TraitMask>(RuleTrait::MODIFIES_AP) |
     static_cast<TraitMask>(RuleTrait::CHARGE_ONLY) |
     static_cast<TraitMask>(RuleTrait::MELEE_ONLY)
@@ -4022,13 +4015,13 @@ const RuleEffectEntry MeleeShrouding_Effects = EffectBuilder()
     .build();
 
 const RuleEffectEntry Purge_Effects = EffectBuilder()
-    .combat(CombatSubPhase::HIT_MODIFIERS, purge_effect)
-    .condition(CombatSubPhase::HIT_MODIFIERS, purge_condition)
+    .combat(CombatSubPhase::DEFENSE_RESOLUTION, purge_effect)
+    .condition(CombatSubPhase::DEFENSE_RESOLUTION, purge_condition)
     .build();
 
 const RuleEffectEntry Thrust_Effects = EffectBuilder()
-    .combat(CombatSubPhase::HIT_MODIFIERS, thrust_hit_effect)
-    .condition(CombatSubPhase::HIT_MODIFIERS, thrust_condition)
+    .combat(CombatSubPhase::DEFENSE_RESOLUTION, thrust_ap_effect)
+    .condition(CombatSubPhase::DEFENSE_RESOLUTION, thrust_condition)
     .build();
 
 const RuleEffectEntry PointBlankSurge_Effects = EffectBuilder()
