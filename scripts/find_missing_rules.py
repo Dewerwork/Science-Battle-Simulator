@@ -17,10 +17,11 @@ from collections import defaultdict
 # =============================================================================
 # CONFIGURATION - Hardcoded file paths
 # =============================================================================
-UNITS_FILE = '/home/user/Science-Battle-Simulator/docs/MERGED_ALL_TXT.txt'
-MATRIX_FILE = '/home/user/Science-Battle-Simulator/docs/special_rules_review_matrix.xlsx'
-OUTPUT_FILE = '/home/user/Science-Battle-Simulator/docs/missing_rules_report.txt'
-UNUSED_OUTPUT_FILE = '/home/user/Science-Battle-Simulator/docs/unused_rules_report.txt'
+_DOCS = Path(__file__).resolve().parent.parent / 'docs'
+UNITS_FILE = str(_DOCS / 'MERGED_ALL_TXT.txt')
+MATRIX_FILE = str(_DOCS / 'special_rules_review_matrix.xlsx')
+OUTPUT_FILE = str(_DOCS / 'missing_rules_report.txt')
+UNUSED_OUTPUT_FILE = str(_DOCS / 'unused_rules_report.txt')
 
 # Script version for debugging
 SCRIPT_VERSION = "1.7"
@@ -520,5 +521,20 @@ def main():
         print(f"  {rule:<30} -> {matrix_id}")
 
 
+def _parse_cli(argv=None):
+    """Let the default paths above be overridden from the command line."""
+    import argparse
+    global UNITS_FILE, MATRIX_FILE, OUTPUT_FILE, UNUSED_OUTPUT_FILE
+    ap = argparse.ArgumentParser(description="Report special rules missing from the review matrix.")
+    ap.add_argument("--units", default=UNITS_FILE, help="Merged units text file")
+    ap.add_argument("--matrix", default=MATRIX_FILE, help="special_rules_review_matrix.xlsx")
+    ap.add_argument("-o", "--output", default=OUTPUT_FILE, help="Missing rules report to write")
+    ap.add_argument("--unused-output", default=UNUSED_OUTPUT_FILE, help="Unused rules report to write")
+    args = ap.parse_args(argv)
+    UNITS_FILE, MATRIX_FILE = args.units, args.matrix
+    OUTPUT_FILE, UNUSED_OUTPUT_FILE = args.output, args.unused_output
+
+
 if __name__ == '__main__':
+    _parse_cli()
     main()

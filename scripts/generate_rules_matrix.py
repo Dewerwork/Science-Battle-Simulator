@@ -12,9 +12,16 @@ import openpyxl
 from collections import defaultdict
 import re
 
+from pathlib import Path
+
+_REPO = Path(__file__).resolve().parent.parent
+INPUT_FILE = str(_REPO / 'Faction Specific Army Rules.xlsx')
+OUTPUT_FILE = str(_REPO / 'docs' / 'special_rules_review_matrix.xlsx')
+
+
 def extract_rules_from_faction_file():
     """Extract all unique rules from the faction rules Excel file."""
-    wb = openpyxl.load_workbook('/home/user/Science-Battle-Simulator/Faction Specific Army Rules.xlsx')
+    wb = openpyxl.load_workbook(INPUT_FILE)
     ws = wb['Sheet1']
 
     rules = {}
@@ -742,11 +749,17 @@ def create_rules_matrix():
     ws_legend.column_dimensions['C'].width = 50
 
     # Save
-    output_path = "/home/user/Science-Battle-Simulator/docs/special_rules_review_matrix.xlsx"
+    output_path = OUTPUT_FILE
     wb.save(output_path)
     print(f"Created: {output_path}")
     print(f"Total rules: {len(processed_rules)}")
     return output_path
 
 if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="Generate the special rules review matrix spreadsheet.")
+    ap.add_argument("--input", default=INPUT_FILE, help="Faction Specific Army Rules.xlsx")
+    ap.add_argument("-o", "--output", default=OUTPUT_FILE, help="Review matrix .xlsx to write")
+    _args = ap.parse_args()
+    INPUT_FILE, OUTPUT_FILE = _args.input, _args.output
     create_rules_matrix()
