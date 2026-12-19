@@ -317,7 +317,7 @@ private:
                     GameRunner runner(dice);
 
                     // Thread-local stats
-                    u64 local_games = 0;
+                    u64 local_games = 0, rounds = 0, control = 0, eliminations = 0;
                     u64 local_wounds = 0;
                     u64 local_models_killed = 0;
                     u64 local_obj_rounds = 0;
@@ -354,15 +354,14 @@ private:
 
                         // Track per-game winners for samples
                         u8 game_winners[3] = {3, 3, 3};
-                        u8 games_played = 0;
-
-                        MatchResult result = run_match_with_tracking(
-                            runner, unit_a, unit_b,
-                            game_winners, games_played
-                        );
+                        const auto result = runner.run_match(unit_a,unit_b,game_winners);
+                        const u8 games_played = result.games_played;
 
                         // Update global stats
                         local_games += games_played;
+                        rounds += result.rounds_played;
+                        control += result.objective_wins;
+                        eliminations += result.elimination_wins;
                         local_wounds += result.total_wounds_dealt_a + result.total_wounds_dealt_b;
                         local_models_killed += result.total_models_killed_a + result.total_models_killed_b;
                         local_obj_rounds += result.total_rounds_holding_a + result.total_rounds_holding_b;
@@ -395,6 +394,9 @@ private:
                     flush_accumulator();
 
                     // Update global stats
+                    game_stats_.total_rounds_played.fetch_add(rounds,std::memory_order_relaxed);
+                    game_stats_.games_ended_by_objective.fetch_add(control,std::memory_order_relaxed);
+                    game_stats_.games_ended_by_destruction.fetch_add(eliminations,std::memory_order_relaxed);
                     game_stats_.total_games_played.fetch_add(local_games, std::memory_order_relaxed);
                     game_stats_.total_wounds_dealt.fetch_add(local_wounds, std::memory_order_relaxed);
                     game_stats_.total_models_killed.fetch_add(local_models_killed, std::memory_order_relaxed);
@@ -432,46 +434,6 @@ private:
                 sample_buffer.clear();
             }
         }
-    }
-
-    MatchResult run_match_with_tracking(
-        GameRunner& runner,
-        const Unit& unit_a,
-        const Unit& unit_b,
-        u8 game_winners[3],
-        u8& games_played
-    ) {
-        MatchResult result;
-        result.unit_a_id = unit_a.unit_id;
-        result.unit_b_id = unit_b.unit_id;
-
-        for (int game = 0; game < 3; ++game) {
-            GameResult game_result;
-            if (game % 2 == 0) {
-                game_result = runner.run_game(unit_a, unit_b);
-            } else {
-                game_result = runner.run_game(unit_b, unit_a);
-                if (game_result.winner == GameWinner::UnitA) {
-                    game_result.winner = GameWinner::UnitB;
-                } else if (game_result.winner == GameWinner::UnitB) {
-                    game_result.winner = GameWinner::UnitA;
-                }
-                std::swap(game_result.stats.wounds_dealt_a, game_result.stats.wounds_dealt_b);
-                std::swap(game_result.stats.models_killed_a, game_result.stats.models_killed_b);
-                std::swap(game_result.stats.rounds_holding_a, game_result.stats.rounds_holding_b);
-            }
-
-            game_winners[game] = static_cast<u8>(game_result.winner);
-            games_played++;
-            result.add_game(game_result);
-
-            if (result.games_won_a == 2 || result.games_won_b == 2) {
-                break;
-            }
-        }
-
-        result.determine_winner();
-        return result;
     }
 
     void maybe_update_showcase(

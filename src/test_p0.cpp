@@ -38,6 +38,21 @@ void paths() {
     SamplingSimulator sampled(config, sampling);
     sampled.simulate_all_with_sampling({a},{b});
     CHECK(sampled.game_stats().total_games_played == batch.game_stats().total_games_played);
+    auto mobile = fixture("Tough(9)");
+    mobile.weapon_count = a.weapon_count = 0;
+    mobile.max_range = a.max_range = 0;
+    mobile.ai_type = AIType::Melee;
+    u8 winners[3] = {3,3,3};
+    auto sweep = runner.run_match(mobile,a,winners);
+    CHECK(sweep.games_played == 2 && sweep.games_won_a == 2);
+    CHECK(winners[0] == 0 && winners[1] == 0 && winners[2] == 3);
+    batch.simulate_all({mobile},{a});
+    sampled.simulate_all_with_sampling({a},{mobile});
+    for (auto stats : {&batch.game_stats(), &sampled.game_stats()}) {
+        CHECK(stats->total_games_played == 2);
+        CHECK(stats->total_rounds_played == 8);
+        CHECK(stats->games_ended_by_objective == 2);
+    }
 }
 
 struct Trace : TextMatchLogger {

@@ -105,6 +105,13 @@ int main(int argc, char* argv[]) {
     auto end_load = std::chrono::high_resolution_clock::now();
     f64 load_time = std::chrono::duration<f64>(end_load - start_load).count();
 
+    if (!parse_result.errors.empty()) {
+        for (const auto& issue : parse_result.errors) std::cerr << issue << '\n';
+        return 1;
+    }
+    std::ofstream exclusions(config.output_file + ".excluded.tsv");
+    if (!exclusions) return 1;
+    filter_ranked(parse_result.units,exclusions);
     if (parse_result.units.empty()) {
         std::cerr << "Error: Failed to load units from " << unit_file << "\n";
         return 1;
@@ -113,9 +120,6 @@ int main(int argc, char* argv[]) {
     std::cout << "Loaded " << parse_result.units.size() << " units in "
               << std::fixed << std::setprecision(2) << load_time << "s\n";
 
-    if (!parse_result.errors.empty()) {
-        std::cout << "Warnings: " << parse_result.errors.size() << " parse errors\n";
-    }
 
     // Calculate simulation size
     u64 total_matchups = static_cast<u64>(parse_result.units.size()) * parse_result.units.size();

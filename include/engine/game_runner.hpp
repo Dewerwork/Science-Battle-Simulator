@@ -77,7 +77,7 @@ public:
     }
 
     // Run a best-of-3 match
-    MatchResult run_match(const Unit& unit_a, const Unit& unit_b) {
+    MatchResult run_match(const Unit& unit_a, const Unit& unit_b, u8* winners = nullptr) {
         MatchResult result;
         result.unit_a_id = unit_a.unit_id;
         result.unit_b_id = unit_b.unit_id;
@@ -107,11 +107,15 @@ public:
                     game_result.winner = GameWinner::UnitA;
                 }
                 // Swap stats
+                std::swap(game_result.a_destroyed,game_result.b_destroyed);
+                std::swap(game_result.a_routed,game_result.b_routed);
+                std::swap(game_result.stats.first_blood_a,game_result.stats.first_blood_b);
                 std::swap(game_result.stats.wounds_dealt_a, game_result.stats.wounds_dealt_b);
                 std::swap(game_result.stats.models_killed_a, game_result.stats.models_killed_b);
                 std::swap(game_result.stats.rounds_holding_a, game_result.stats.rounds_holding_b);
             }
 
+            if (winners) winners[game] = static_cast<u8>(game_result.winner);
             result.add_game(game_result);
 
             // Early exit if match is decided
@@ -187,7 +191,7 @@ private:
         if (state_.present(true)) check_battleborn(true);   // Unit A
         if (state_.present(false)) check_battleborn(false);  // Unit B
 
-        // Grant spell tokens at round start (casters get tokens even if in reserve)
+        // Grant tokens to deployed casters.
         if (state_.present(true)) spell_caster_.grant_round_tokens(state_.state_a, true);
         if (state_.present(false)) spell_caster_.grant_round_tokens(state_.state_b, false);
 

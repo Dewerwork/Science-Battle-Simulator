@@ -305,7 +305,8 @@ struct GameResult {
     static GameResult determine(const GameState& state) {
         GameResult result;
         result.stats = state.stats;
-        result.rounds_played = state.current_round > MAX_ROUNDS ? MAX_ROUNDS : state.current_round;
+        // GameRunner advances the round after scoring, including an early finish.
+        result.rounds_played = std::min<int>(MAX_ROUNDS, state.current_round - 1);
         result.a_destroyed = state.state_a.is_destroyed();
         result.b_destroyed = state.state_b.is_destroyed();
         result.a_routed = state.state_a.is_routed();
@@ -355,7 +356,20 @@ struct MatchResult {
     u8 total_rounds_holding_a = 0;
     u8 total_rounds_holding_b = 0;
 
+    u8 games_played = 0;
+    u8 rounds_played = 0;
+    u8 objective_wins = 0;
+    u8 elimination_wins = 0;
+
     void add_game(const GameResult& game) {
+        ++games_played;
+        rounds_played += game.rounds_played;
+        if (game.winner != GameWinner::Draw) {
+            const auto held = game.winner == GameWinner::UnitA
+                ? game.stats.rounds_holding_a : game.stats.rounds_holding_b;
+            if (held) ++objective_wins;
+            else ++elimination_wins;
+        }
         if (game.winner == GameWinner::UnitA) games_won_a++;
         else if (game.winner == GameWinner::UnitB) games_won_b++;
 
