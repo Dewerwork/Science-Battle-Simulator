@@ -520,3 +520,176 @@ def speed(rule, text, rush, extra_used, charge=None, tag=""):
 for r in ("Scurry", "Agile", "Lustbound"):
     speed(r, "Moves +1\" when using Advance, and +2\" when using Rush/Charge.", 14, 13)
 speed("Fast Aura", "This model and its unit moves +2\" when using Advance actions and +4\" when using Rush/Charge actions.", 16, 13)
+
+
+# =====================================================================
+# Batch 3: movement, deployment, range, strike order, morale
+# =====================================================================
+def never(what, table_where):
+    """Passes when no row matches at all."""
+    return Check(what, f"(SELECT COUNT(*) AS v FROM {table_where}) WHERE 1", "v > 0", min_rows=1)
+
+
+STATUE = unit("Def", "Immobile", "RockB (30\", A1)")   # never moves, sits 24" away
+CRAWLER = unit("Def", "Slow", FIST)                    # rushes only 8", leaving a 16" gap
+SAME_ACT = ("i.matchup_id = att.matchup_id AND i.iteration = att.iteration AND i.game = att.game "
+            "AND i.round = att.round AND i.attacker = att.attacker")
+
+# ------------------------------------------------------------ movement
+add("Rapid Charge", "This model moves +4\" when using Charge actions.",
+    unit("Att", "Rapid Charge", blade()), CRAWLER,
+    Check("Charge moves at most 16\"", MOVES + " AND move_type = 'charge'", "ABS(distance_moved) > 16"),
+    Check("Rush is unchanged, at most 12\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 12"),
+    at_least_once("A charge longer than 12\" happens", MOVES + " AND move_type = 'charge'", "MAX(ABS(distance_moved))", 13))
+add("Rapid Charge Aura", "This model and its unit moves +4\" when using Charge actions.",
+    unit("Att", "Rapid Charge Aura", blade()), CRAWLER,
+    Check("Charge moves at most 16\"", MOVES + " AND move_type = 'charge'", "ABS(distance_moved) > 16"),
+    at_least_once("A charge longer than 12\" happens", MOVES + " AND move_type = 'charge'", "MAX(ABS(distance_moved))", 13))
+for r in ("Rapid Advance", "Rapid Advance Aura"):
+    add(r, "This model moves +4\" when using Advance actions.",
+        unit("Att", r, gun(rng=12)), STATUE,
+        Check("Advance moves at most 10\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 10"),
+        at_least_once("An advance longer than 6\" happens", MOVES + " AND move_type = 'advance'", "MAX(ABS(distance_moved))", 7))
+add("Musician", "This model and its unit moves +1\" when using move actions.",
+    unit("Att", "Musician", blade()), STATUE,
+    Check("Rush moves at most 13\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 13"),
+    at_least_once("A 13\" rush happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 13))
+add("Enhanced Lustbound", "If this model has Lustbound, it moves +2\" on Advance and +4\" on Rush/Charge from Lustbound (instead of only +1\" and +2\").",
+    unit("Att", "Lustbound, Enhanced Lustbound", blade()), STATUE,
+    Check("Rush moves at most 16\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 16"),
+    at_least_once("A rush longer than 14\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 15))
+add("Swift", "This model may ignore the Slow rule.",
+    unit("Att", "Slow, Swift", blade()), STATUE,
+    Check("Rush moves at most 12\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 12"),
+    at_least_once("A rush longer than Slow's 8\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 9))
+add("Swift Aura", "This model and its unit get Swift.",
+    unit("Att", "Slow, Swift Aura", blade()), STATUE,
+    at_least_once("A rush longer than Slow's 8\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 9))
+add("Immobile", "May not move or be moved, and may only use Hold actions.",
+    unit("Att", "Immobile", gun(rng=30)), DUMMY,
+    never("The unit never moves", "mv WHERE {s} AND who = 'A'"),
+    Check("It still shoots", A_SHOOT, "0"))
+
+# ------------------------------------------------------------ weapon range
+RANGE_TEXT = "This model gets +{}\" range when shooting."
+OUTPOST = unit("Def", "Immobile, Scout", "RockB (30\", A1)")   # deploys 6" forward: 18" from an Immobile shooter
+for r, bonus, base in (("Highborn", 4, 14), ("Increased Shooting Range", 6, 12), ("Increased Shooting Range Aura", 6, 12)):
+    add(r, RANGE_TEXT.format(bonus), unit("Att", "Immobile, " + r, gun(rng=base)), OUTPOST,
+        at_least_once(f"A {base}\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+add("(no rule)", "Baseline range: a 14\" gun cannot shoot a target 18\" away.",
+    unit("Att", "Immobile", gun(rng=14)), OUTPOST,
+    never("No shots at all", A_SHOOT), name="Baseline_range")
+DARK = "If most models in this unit have this rule, when they are targeted by an enemy unit for shooting/charging, that unit gets -4\"/-2\" range to a min. of 6\", as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
+for r in ("Darkborn", "Shadowborn"):
+    add(r, DARK, unit("Att", "Immobile", gun(rng=20)), unit("Def", "Immobile, Scout, " + r, "RockB (30\", A1)"),
+        never("A 20\" gun cannot shoot it from 18\" (range counts as 16\")", A_SHOOT))
+add("Pierce", "Ignores all positive Defense modifiers on the target, and when attacking units over half of this weapon's range away, this weapon gets AP(+1).",
+    unit("Att", "", gun("Pierce")), unit("Def", "Shielded", FIST),
+    saves_on(5, A_SHOOT + " AND distance > 12", "Over 12\" with a 24\" gun: Shielded ignored and AP(+1), "),
+    saves_on(4, A_SHOOT + " AND distance <= 12", "12\" or closer: Shielded ignored, no AP, "))
+add("Limited", "May only be used once per game.",
+    unit("Att", "", gun("Limited")), DUMMY,
+    Check("The weapon is used at most once per game",
+          "(SELECT scenario, matchup_id, iteration, game, COUNT(*) AS uses FROM att WHERE {s} AND weapon = 'GunA' GROUP BY 1, 2, 3, 4) WHERE {s}",
+          "uses > 1"))
+add("Artillery", "When this model uses Hold actions and shoots at enemies over 12\" away, it gets +1 to hit rolls.",
+    unit("Att", "Artillery, Immobile", gun(rng=30)), DUMMY,
+    hits_on(3, A_SHOOT + " AND distance > 12 AND self_moved = 0", "Holding, target over 12\" away: "),
+    hits_on(4, A_SHOOT + " AND distance <= 12", "Target 12\" or closer: "))
+
+# ------------------------------------------------------------ deployment
+ARRIVE = "rnd WHERE {s} AND who = 'A'"
+AMB = "May be set aside before deployment. At the start of any round after the first, may be deployed anywhere over 9\" away from enemy units. Units that deploy via Ambush can't seize or contest objectives on the round they deploy."
+for r, gap, t in (("Ambush", 9, AMB), ("Ambush Aura", 9, "This model and its unit get Ambush."),
+                  ("Infiltrate", 3, "Counts as having Ambush, but may be deployed anywhere over 3\" away from enemy unit.")):
+    add(r, t, unit("Att", r, blade()), DUMMY,
+        never("Does not move in round 1 (in reserve)", "mv WHERE {s} AND who = 'A' AND round = 1"),
+        never("Nobody attacks in round 1 (in reserve)", "att WHERE {s} AND round = 1"),
+        at_least_once("Acts from round 2", "mv WHERE {s} AND who = 'A' AND round = 2", "COUNT(*)", 20),
+        Check(f"First move starts over {gap}\" from the enemy",
+              "mv WHERE {s} AND who = 'A' AND round = 2 AND move_seq = 0 AND "
+              "NOT EXISTS (SELECT 1 FROM mv p WHERE p.matchup_id = mv.matchup_id AND p.iteration = mv.iteration AND p.game = mv.game AND p.who = 'A' AND p.round < 2)",
+              f"ABS(from_pos - (SELECT enemy_start_pos FROM rnd r WHERE r.matchup_id = mv.matchup_id AND r.iteration = mv.iteration "
+              f"AND r.game = mv.game AND r.round = 2 AND r.who = 'A')) <= {gap}"),
+        Check("Does not hold the objective on the round it arrives", ARRIVE + " AND round = 2", "controls <> 0"))
+add("Scout", "May be set aside before deployment. After all other units are deployed, may be deployed anywhere fully within 9\" of their deployment zone, over 9\" away from non-Scout enemy units.",
+    unit("Att", "Scout", blade()), DUMMY,
+    Check("Starts ahead of the normal line (12\" from centre) but within 9\" of it", ARRIVE + " AND round = 1",
+          "ABS(start_pos) >= 12 OR ABS(start_pos) < 3"),
+    Check("Starts over 9\" from the enemy", ARRIVE + " AND round = 1", "ABS(start_pos - enemy_start_pos) <= 9"))
+
+# ------------------------------------------------------------ strike order
+BEFORE = "EXISTS (SELECT 1 FROM att i WHERE " + SAME_ACT + " AND i.weapon = '{}' AND i.attack_order {} att.attack_order)"
+COUNTER_T = "May strike first with this weapon when charged, unless this unit is Fatigued."
+add("Counter", COUNTER_T, unit("Att", "", blade()), unit("Def", "", "FistB (A2, Counter)"),
+    Check("Charged while fresh: the Counter weapon strikes before the charger", A_CHARGE + " AND enemy_fresh = 1",
+          "NOT " + BEFORE.format("FistB", "<")),
+    Check("Charged while Fatigued: the charger strikes first", A_CHARGE + " AND fought_earlier = 1",
+          BEFORE.format("FistB", "<"), min_rows=5))
+add("Counter-Attack", "Strikes first with all weapons when charged.",
+    unit("Att", "", blade()), unit("Def", "Counter-Attack", FIST),
+    Check("Charged: the defender strikes before the charger", A_CHARGE + " AND enemy_fresh = 1", "NOT " + BEFORE.format("FistB", "<")))
+add("Unwieldy", "Strikes last when charging.",
+    unit("Att", "", blade("Unwieldy")), DUMMY,
+    Check("Charging: the defender strikes before the Unwieldy weapon", A_CHARGE, "NOT " + BEFORE.format("FistB", "<")),
+    Check("Charged: normal order, the charger strikes first", A_BACK, "NOT " + BEFORE.format("FistB", "<")))
+add("Brace(2)", "Enemies charging this unit get -X total Impact rolls, unless this unit is Fatigued.",
+    unit("Att", "Impact(3)", blade()), unit("Def", "Brace(2)", FIST),
+    Check("Impact(3) against a fresh Brace(2) unit rolls 1 die", IMPACT + " AND enemy_fresh = 1", "total_attacks <> 1"))
+add("Parry(2)", "When this unit takes hits in melee, roll X dice per model with this rule in it, up to as many dice as hits taken. For each 6+ one hit is ignored.",
+    unit("Att", "", blade()), unit("Def", "", "FistB (A2, Parry(2))"),
+    Check("Never cancels more than 2 hits (2 dice)", "trig WHERE {s} AND rule_name = 'Parry' AND owner = 'A'", "value > 2"),
+    Check("Hits that go on to Defense = hits minus cancelled", "trig WHERE {s} AND rule_name = 'Parry' AND owner = 'A'", "total_hits <> hits - value"),
+    at_least_once("Parry cancels roughly 1 in 6 dice (between 10% and 24%)",
+                  "att WHERE {s} AND weapon = 'BladeA' AND hits >= 2",
+                  "CASE WHEN ABS(1.0 * SUM(hits - total_hits) / (2 * COUNT(*)) - 1.0 / 6) < 0.07 THEN 1 ELSE 0 END", 1))
+add("Scourge", "For each unmodified result of 1 to block hits, enemies count as having taken 2 extra wounds when checking who won melee, or if shooting wounds would trigger Morale Tests.",
+    unit("Att", "", blade("Scourge")), DUMMY,
+    Check("2 phantom wounds per defense roll of 1", "trig WHERE {s} AND rule_name = 'Scourge' AND owner = 'A'",
+          "value <> 2 * (SELECT COUNT(*) FROM roll r WHERE r.matchup_id = trig.matchup_id AND r.iteration = trig.iteration AND r.game = trig.game "
+          "AND r.round = trig.round AND r.attacker = trig.attacker AND r.attack_seq = trig.attack_seq AND r.phase IN ('defense', 'rending_defense') AND r.roll_value = 1)"),
+    Check("Phantom wounds do not remove Tough", A_MELEE + " AND defender_wounds_remaining > 0", "wounds_allocated <> wounds"))
+
+# ------------------------------------------------------------ morale
+LOST = "mor WHERE {s} AND trigger_reason = 'lost_melee'"
+add("Fear(3)", "When in melee with this model, enemies count as having taken +X wounds when checking who won.",
+    unit("Att", "Fear(3)", blade(a=4)), unit("Def", "", "FistB (A4)"),
+    Check("The enemy only tests when its wounds taken + 3 beat the wounds it dealt", LOST + " AND who = 'B'", "wounds_taken + 3 <= wounds_dealt"),
+    Check("The Fear unit only tests when it took more than the enemy's wounds + 3", LOST + " AND who = 'A'", "wounds_taken <= wounds_dealt + 3", min_rows=0),
+    at_least_once("The enemy loses some melees it would otherwise have won or drawn", LOST + " AND who = 'B'",
+                  "SUM(wounds_taken <= wounds_dealt)", 1))
+HALFSTR = "mor WHERE {s} AND who = 'B' AND old_status = 'normal'"
+HORDE = dict(models=10, tough=0)
+BIGGUN = unit("Att", "", gun(a=14, ap=1, rng=30))
+# The logged morale roll already includes modifiers, so a +1 shows as rolls of 2 to 7.
+MOD_ROLL = Check("Passes exactly when the modified roll is 4+", HALFSTR, "morale_passed <> (morale_roll >= 4)")
+for r, t in (("Hold the Line", "If most models in this unit have this rule, they get +1 to Morale Test rolls, as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."),
+             ("Hive Bond", "Same text as Hold the Line.")):
+    add(r, t, BIGGUN, unit("Def", r, FIST, **HORDE), MOD_ROLL,
+        Check("Has not moved: +1, so the roll is never 1", HALFSTR + " AND moved_before = 0", "morale_roll < 2"),
+        at_least_once("Has not moved: a 7 is rolled at some point", HALFSTR + " AND moved_before = 0", "MAX(morale_roll)", 7),
+        Check("Moved earlier this round: no bonus, roll is 6 at most", HALFSTR + " AND moved_before = 1", "morale_roll > 6", min_rows=5))
+for r, t in (("Bravery Aura", "This model and its unit get +1 to Morale Test rolls."),
+             ("Banner", "This model and its unit get +1 to Morale Test rolls triggered by shooting/melee.")):
+    add(r, t, BIGGUN, unit("Def", r, FIST, **HORDE), MOD_ROLL,
+        Check("+1, so the roll is never 1", HALFSTR, "morale_roll < 2"),
+        at_least_once("A 7 is rolled at some point", HALFSTR, "MAX(morale_roll)", 7))
+add("(no rule)", "Baseline morale: a Quality 4+ unit passes on 4+.",
+    BIGGUN, unit("Def", "", FIST, **HORDE),
+    Check("Passes on a roll of 4+", HALFSTR, "morale_passed <> (morale_roll >= 4)"),
+    Check("No modifier: rolls are 1 to 6", HALFSTR, "morale_roll < 1 OR morale_roll > 6"),
+    Check("A failed test leaves the unit Shaken or Routed", HALFSTR + " AND final_passed = 0", "new_status = 'normal'"),
+    Check("A passed test changes nothing", HALFSTR + " AND final_passed = 1", "new_status <> 'normal'"),
+    name="Baseline_morale")
+add("No Retreat", "When a unit where most models have this rule fails a Morale Test that causes it to be Shaken or Routed, the test counts as passed instead. Then, roll as many dice as the number of wounds it would take to fully destroy it, and for each result of 1-3 the unit takes one wound, which can't be ignored.",
+    BIGGUN, unit("Def", "No Retreat", FIST, **HORDE),
+    Check("A failed roll still counts as passed", "mor WHERE {s} AND who = 'B' AND morale_passed = 0", "final_passed <> 1 OR new_status <> 'normal'"),
+    never("The unit is never Shaken or Routed", "rnd WHERE {s} AND who = 'B' AND status IN ('shaken', 'routed')"))
+for r in ("Battleborn", "Steadfast", "Honor Code", "Steadfast Aura"):
+    add(r, "If a unit where most models have this rule is Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken.",
+        BIGGUN, unit("Def", r, FIST, **HORDE),
+        Check("Rallies exactly when the die is 4+", "trig WHERE {s} AND effect IN ('rallied', 'failed')", "(effect = 'rallied') <> (value >= 4)"),
+        Check("The die is rolled each time it starts a round Shaken",
+              "rnd WHERE {s} AND who = 'B' AND status = 'shaken' AND round < 4 AND wounds_left > 0",
+              "NOT EXISTS (SELECT 1 FROM trig t WHERE t.matchup_id = rnd.matchup_id AND t.iteration = rnd.iteration AND t.game = rnd.game "
+              "AND t.round = rnd.round + 1 AND t.effect IN ('rallied', 'failed'))"))

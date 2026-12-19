@@ -86,6 +86,8 @@ UPDATE att SET enemy_fresh = CASE WHEN fought_earlier = 1 OR EXISTS (
 -- first_act = this attack happens in the first activation of the round.
 -- enemy_moved = the other unit already activated this round and moved, which
 -- switches off rules that need a target that "hasn't activated or didn't move".
+CREATE INDEX ix_rounds ON rounds(matchup_id, iteration, game, round);
+CREATE INDEX ix_trig0 ON rule_triggers(matchup_id, iteration, game, round, attacker, attack_seq, rule_name);
 ALTER TABLE att ADD COLUMN first_act;
 UPDATE att SET first_act = (SELECT (att.attacker = 'A') = (r.unit_a_first = 1) FROM rounds r
     WHERE r.matchup_id = att.matchup_id AND r.iteration = att.iteration AND r.game = att.game AND r.round = att.round);
@@ -95,6 +97,12 @@ UPDATE att SET enemy_moved = CASE WHEN first_act = 0 AND EXISTS (
     SELECT 1 FROM movements v WHERE v.matchup_id = att.matchup_id AND v.iteration = att.iteration
       AND v.game = att.game AND v.round = att.round AND v.unit <> att.attacker
       AND v.move_type IN ('advance', 'rush', 'charge') AND v.distance_moved <> 0) THEN 1 ELSE 0 END;
+-- self_moved = the attacking side moved with an action earlier in this activation.
+ALTER TABLE att ADD COLUMN self_moved;
+UPDATE att SET self_moved = EXISTS (
+    SELECT 1 FROM movements v WHERE v.matchup_id = att.matchup_id AND v.iteration = att.iteration
+      AND v.game = att.game AND v.round = att.round AND v.unit = att.attacker
+      AND v.move_type IN ('advance', 'rush', 'charge') AND v.distance_moved <> 0);
 
 CREATE TABLE roll AS
 SELECT a.scenario, a.owner, a.role, a.fresh, a.enemy_fresh, a.fought_earlier, a.enemy_moved, a.weapon, a.distance, a.defender_wounds_remaining + a.wounds_allocated AS defender_wounds_before, r.*
@@ -114,6 +122,7 @@ FROM rule_triggers t JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY
 LEFT JOIN att a ON t.phase = 'combat' AND a.matchup_id = t.matchup_id AND a.iteration = t.iteration
      AND a.game = t.game AND a.round = t.round AND a.attacker = t.attacker AND a.attack_seq = t.attack_seq;
 CREATE INDEX ix_trig_s ON trig(scenario, rule_name);
+CREATE INDEX ix_trig_k ON trig(matchup_id, iteration, game, round, attacker, attack_seq, rule_name);
 
 CREATE TABLE mv AS
 SELECT m.matchup_name AS scenario, v.*,
@@ -121,11 +130,37 @@ SELECT m.matchup_name AS scenario, v.*,
             ELSE v.unit END AS who
 FROM movements v JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
 
+-- moved_before = the testing unit activated first this round and moved, so it
+-- no longer counts as "hasn't activated yet or didn't move".
 CREATE TABLE mor AS
 SELECT m.matchup_name AS scenario, o.*,
        CASE WHEN g.positions_swapped = 1 THEN (CASE o.unit WHEN 'A' THEN 'B' ELSE 'A' END)
-            ELSE o.unit END AS who
-FROM morale o JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+            ELSE o.unit END AS who,
+       ((o.unit = 'A') = (r.unit_a_first = 1)) AND EXISTS (
+           SELECT 1 FROM movements v WHERE v.matchup_id = o.matchup_id AND v.iteration = o.iteration
+             AND v.game = o.game AND v.round = o.round AND v.unit = o.unit
+             AND v.move_type IN ('advance', 'rush', 'charge') AND v.distance_moved <> 0) AS moved_before
+FROM morale o JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY})
+JOIN rounds r USING ({KEY}, round);
+
+-- One row per unit per round: where it started and ended, whether it holds the
+-- objective. A start position of +-24 means the unit is still in reserve.
+CREATE TABLE rnd AS
+SELECT m.matchup_name AS scenario, r.matchup_id, r.iteration, r.game, r.round,
+       CASE WHEN g.positions_swapped = 1 THEN 'B' ELSE 'A' END AS who,
+       r.unit_a_start_pos AS start_pos, r.unit_a_end_pos AS end_pos,
+       r.unit_b_start_pos AS enemy_start_pos, r.unit_b_end_pos AS enemy_end_pos,
+       r.a_controls_objective AS controls, r.unit_a_status AS status, r.unit_b_status AS enemy_status,
+       r.unit_a_wounds_remaining AS wounds_left, r.unit_b_wounds_remaining AS enemy_wounds_left
+FROM rounds r JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY})
+UNION ALL
+SELECT m.matchup_name, r.matchup_id, r.iteration, r.game, r.round,
+       CASE WHEN g.positions_swapped = 1 THEN 'A' ELSE 'B' END,
+       r.unit_b_start_pos, r.unit_b_end_pos, r.unit_a_start_pos, r.unit_a_end_pos,
+       r.b_controls_objective, r.unit_b_status, r.unit_a_status,
+       r.unit_b_wounds_remaining, r.unit_a_wounds_remaining
+FROM rounds r JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+CREATE INDEX ix_rnd ON rnd(scenario, who);
 """
 
 
