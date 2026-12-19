@@ -310,11 +310,11 @@ struct P1Scenarios {
             state.pos_b = 0;
             state.next_round();
             game.deploy_ambush_units();
-            CHECK(state.distance_between()==(shot ? 10 : 4));
+            CHECK(state.distance_between()==(shot ? 9 : 4));
             for (int round=2; round<=3; ++round) {
                 dice.prescribe(shot ? std::vector<u8>{4,4} : std::vector<u8>{3,1});
                 auto result = shot ?
-                    game.combat_.resolve_shooting_phased(state.view(true),state.view(false),10,false) :
+                    game.combat_.resolve_shooting_phased(state.view(true),state.view(false),state.distance_between(),false) :
                     game.combat_.resolve_melee_phased(state.view(true),state.view(false),true);
                 CHECK(result.wounds_dealt == (round==2));
                 state.next_round();

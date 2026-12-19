@@ -49,8 +49,12 @@ TEST(rule_id_primary_count) {
 }
 
 TEST(rule_id_count_limit) {
-    // COUNT should be less than 320
-    assert(static_cast<size_t>(RuleId::COUNT) <= 320);
+    constexpr auto count = static_cast<size_t>(RuleId::COUNT);
+    static_assert(count <= MAX_RULES, "Rule IDs exceed the rule mask capacity");
+    constexpr auto last = static_cast<RuleId>(count - 1);
+    RulePresence presence;
+    presence.set_rule(last);
+    assert(presence.has_rule(last));
 }
 
 TEST(is_primary_rule) {
