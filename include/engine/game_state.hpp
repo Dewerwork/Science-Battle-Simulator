@@ -223,25 +223,48 @@ struct GameState {
             unit, nullptr, MovementContext::MoveType::ADVANCE);
     }
 
-    // Calculate effective charge distance based on unit rules
-    u8 get_charge_distance(const Unit& unit) const {
-        // Use registry-based charge calculation
-        return MovementCalculator::calculate_charge_range(unit, nullptr);
+    static int adjusted_range(int base, bool charge, const Unit& source, const Unit& target,
+                              const UnitSimState& target_state) {
+        if (!base) return 0;
+        if (source.has_rule(RuleId::Highborn)) base += (charge ? 2 : 4) * (source.has_rule(RuleId::EnhancedHighborn) ? 2 : 1);
+        bool stationary = !target_state.activated || !target_state.moved;
+        if ((target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn))) ||
+            (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn))))
+            base = std::min(base, std::max(6, base - (charge ? 2 : 4)));
+        return base;
     }
 
-    // Calculate effective shooting range based on unit rules (Darkborn: +3")
+    u8 get_charge_distance(const Unit& unit) const {
+        bool a = &unit == unit_a_ptr;
+        return adjusted_range(MovementCalculator::calculate_charge_range(unit, nullptr), true, unit,
+                              *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a);
+    }
+
     u8 get_effective_shooting_range(const Unit& unit) const {
-        u8 range = unit.max_range;
-        if (unit.has_rule(RuleId::Darkborn)) {
-            range += 3;
-        }
-        return range;
+        bool a = &unit == unit_a_ptr;
+        return adjusted_range(unit.max_range, false, unit, *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a);
+    }
+
+    bool cross(bool a, int allowance) {
+        const auto& unit = *(a ? unit_a_ptr : unit_b_ptr);
+        if (!present(a) || !present(!a) || in_melee || !unit.has_rule(RuleId::Flying)
+            || distance_between() + 1 > allowance) return false;
+        auto& pos = a ? pos_a : pos_b;
+        int enemy = a ? pos_b : pos_a;
+        pos = enemy + (pos < enemy ? 1 : -1);
+        (a ? state_a : state_b).moved = (a ? moved_a : moved_b) = true;
+        return true;
+    }
+
+    void withdraw(bool a, int distance) {
+        int pos = a ? pos_a : pos_b, enemy = a ? pos_b : pos_a;
+        move_toward(a, std::clamp(pos + (pos < enemy ? -distance : distance), -60, 60), distance);
     }
 
     bool can_charge(bool is_unit_a) const {
         if (in_melee || !present(true) || !present(false)) return false;
         const Unit* unit = is_unit_a ? unit_a_ptr : unit_b_ptr;
-        return !unit->has_rule(RuleId::Immobile) && distance_between() <= get_charge_distance(*unit);
+        return !unit->has_rule(RuleId::Cumbersome) && !unit->has_rule(RuleId::Immobile) && distance_between() <= get_charge_distance(*unit);
     }
 
     bool can_shoot(bool is_unit_a) const {

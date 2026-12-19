@@ -297,19 +297,28 @@ struct Unit {
         return total;
     }
 
-    // Compute and set AI type based on weapons
+    // Immutable loadout benchmark, shared by every game in a match.
+    double shooting_damage = 0, charging_damage = 0;
     void compute_ai_type() {
-        u16 melee = total_melee_attacks();
-        u16 ranged = total_ranged_attacks();
-
-        if (ranged == 0) {
-            ai_type = AIType::Melee;
-        } else if (melee >= ranged) {
-            ai_type = AIType::Hybrid;
-        } else {
-            ai_type = AIType::Shooting;
+        shooting_damage = charging_damage = 0;
+        for (int i = 0; i < weapon_count; ++i) {
+            const auto& w = weapons[i];
+            if (w.has_rule(RuleId::CrossingStrike)) continue;
+            const double hit = w.has_rule(RuleId::Reliable) ? 5./6 :
+                std::clamp(7 - int(quality), 1, 5) / 6.;
+            double mean = 0;
+            for (int defense : {5,4,3}) for (int tough : {1,3}) {
+                const double failed = std::clamp(defense + int(w.ap) - 1, 1, 5) / 6.;
+                const int damage = std::clamp(int(w.get_rule_value(RuleId::Deadly)), 1, tough);
+                mean += hit * failed * damage / 6.;
+            }
+            (w.is_ranged() ? shooting_damage : charging_damage) += mean * w.count * w.attacks;
         }
+        double best = std::max(shooting_damage,charging_damage);
+        ai_type = best > 0 && std::min(shooting_damage,charging_damage) + 1e-10 >= .8 * best
+            ? AIType::Hybrid : charging_damage > shooting_damage ? AIType::Melee : AIType::Shooting;
     }
+
 };
 
 } // namespace battle

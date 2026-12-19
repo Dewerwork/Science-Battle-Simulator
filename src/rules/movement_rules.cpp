@@ -19,7 +19,7 @@ constexpr i8 AGILE_CHARGE_BONUS = 2;     // Agile: +2" charge
 constexpr i8 RAPID_CHARGE_BONUS = 4;     // RapidCharge: +4" charge
 constexpr i8 DARKBORN_CHARGE_BONUS = 3;  // Darkborn: +3" charge
 constexpr i8 LUSTBOUND_ADVANCE_BONUS = 1;  // Lustbound: +1" advance
-constexpr i8 LUSTBOUND_RUSH_CHARGE_BONUS = 3;  // Lustbound: +3" rush/charge
+constexpr i8 LUSTBOUND_RUSH_CHARGE_BONUS = 2;  // Lustbound: +2" rush/charge
 
 constexpr u8 BASE_CHARGE_RANGE = 12;
 
@@ -109,7 +109,7 @@ void effect_darkborn(MovementContext& ctx) {
     }
 }
 
-// Lustbound - +1" Advance, +3" Rush/Charge
+// Lustbound - +1" Advance, +2" Rush/Charge
 void effect_lustbound(MovementContext& ctx) {
     if (ctx.move_type == MovementContext::MoveType::ADVANCE) {
         ctx.distance_modifier += LUSTBOUND_ADVANCE_BONUS;
@@ -212,7 +212,7 @@ void init_movement_rules() {
         {0.6f, 0.4f, true, false}  // Balanced mobility preference
     };
 
-    // Lustbound - +1" Advance, +3" Rush/Charge
+    // Lustbound - +1" Advance, +2" Rush/Charge
     g_movement_rules[static_cast<u16>(RuleId::Lustbound)] = {
         RuleId::Lustbound,
         MovementSubPhase::CALCULATE_DISTANCE,

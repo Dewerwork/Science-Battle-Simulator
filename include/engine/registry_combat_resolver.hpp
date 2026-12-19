@@ -1418,14 +1418,15 @@ public:
         u8 models_shooting = attacker.alive_count();
         if (models_shooting == 0) return result;
 
-        // Darkborn: +3" range when shooting
-        u8 range_bonus = attacker.has_rule(RuleId::Darkborn) ? 3 : 0;
+        auto range_of = [&](const Weapon& w) {
+            return GameState::adjusted_range(w.range,false,*attacker.unit,*defender.unit,*defender.state);
+        };
 
         // Check if any ranged weapons are in range
         bool has_valid_weapon = false;
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
-            if (w.is_ranged() && (w.range + range_bonus) >= static_cast<u8>(distance)) {
+            if (w.is_ranged() && (range_of(w)) >= static_cast<u8>(distance)) {
                 has_valid_weapon = true;
                 break;
             }
@@ -1440,7 +1441,7 @@ public:
         // Process each weapon
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
-            if (!w.is_ranged() || (w.range + range_bonus) < static_cast<u8>(distance)) continue;
+            if (!w.is_ranged() || (range_of(w)) < static_cast<u8>(distance)) continue;
 
             // Limited: skip if already used this game
             if (w.has_rule(RuleId::Limited)) {
@@ -1462,7 +1463,7 @@ public:
             // Log weapon attack start (show effective range with Darkborn bonus)
             if (logger_) {
                 std::string rules_str = get_weapon_rules_str(w);
-                logger_->on_weapon_attack_start(w.name.c_str(), false, static_cast<u8>(w.range + range_bonus), static_cast<u8>(distance), w.attacks, w.ap, rules_str.c_str());
+                logger_->on_weapon_attack_start(w.name.c_str(), false, static_cast<u8>(range_of(w)), static_cast<u8>(distance), w.attacks, w.ap, rules_str.c_str());
                 logger_->on_attack_count(models_with_weapon, w.attacks, attacks);
             }
 
@@ -2039,20 +2040,21 @@ public:
     // once and apply automatically. They can replace the manual methods above.
 
     // Resolve shooting using phase-based effect dispatch
-    CombatResult resolve_shooting_phased(UnitView attacker, UnitView defender, i8 distance, bool moved) {
+    CombatResult resolve_shooting_phased(UnitView attacker, UnitView defender, i8 distance, bool moved, bool crossing = false) {
         CombatResult result;
 
         u8 models_shooting = attacker.alive_count();
         if (models_shooting == 0) return result;
 
-        // Darkborn: +3" range when shooting
-        u8 range_bonus = attacker.has_rule(RuleId::Darkborn) ? 3 : 0;
+        auto range_of = [&](const Weapon& w) {
+            return GameState::adjusted_range(w.range,false,*attacker.unit,*defender.unit,*defender.state);
+        };
 
         // Check if any ranged weapons are in range
         bool has_valid_weapon = false;
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
-            if (w.is_ranged() && (w.range + range_bonus) >= static_cast<u8>(distance)) {
+            if (w.has_rule(RuleId::CrossingStrike) == crossing && w.is_ranged() && (range_of(w)) >= static_cast<u8>(distance)) {
                 has_valid_weapon = true;
                 break;
             }
@@ -2071,7 +2073,7 @@ public:
         // Process each weapon using phased resolution
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
-            if (!w.is_ranged() || (w.range + range_bonus) < static_cast<u8>(distance)) continue;
+            if (w.has_rule(RuleId::CrossingStrike) != crossing || !w.is_ranged() || (range_of(w)) < static_cast<u8>(distance)) continue;
 
             // Limited: skip if already used this game
             if (w.has_rule(RuleId::Limited)) {

@@ -471,6 +471,8 @@ enum class RuleId : u16 {
     // === Category Y: Unit Combat Order Rules ===
     CounterAttack,            // Counter-Attack - Unit strikes first when charged (no Impact reduction) (279)
 
+    Cumbersome, Shadowborn, Predator, HitAndRunFighter, EnhancedBloodborn, EnhancedShadowborn,
+    EnhancedDarkborn, EnhancedHighborn, EnhancedWolfborn, EnhancedRapidBlink, EnhancedWatchborn,
     COUNT // Total number of rules
 };
 

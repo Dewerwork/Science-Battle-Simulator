@@ -35,6 +35,10 @@ struct UnitSimState {
     bool pending_morale = false;
     bool activated = false;
     bool moved = false;
+    bool extra_used = false, redeployed = false, takedown_used = false, first_activation = true;
+    bool escaped = false, controlled = false, ravaged = false;
+    u8 growth = 0;
+    bool choose_ap = false, instinct = false;
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
 
     // Spell casting state (Caster(X) rule)
@@ -53,10 +57,14 @@ struct UnitSimState {
         status = UnitStatus::Normal;
         is_fatigued = false;
         pending_morale = activated = moved = false;
+        escaped = controlled = ravaged = choose_ap = instinct = false;
         limited_weapons_used = 0;
+        extra_used = redeployed = takedown_used = false;
+        first_activation = true;
+        growth = 0;
         // Initialize spell casting state
         spell_tokens = 0;
-        caster_value = unit.get_rule_value(RuleId::Casting);  // Caster(X) value
+        caster_value = unit.has_rule(RuleId::CasterGroup) ? unit.model_count : unit.get_rule_value(RuleId::Casting);  // Caster(X) value
         spells_attempted = 0;
         modifiers.clear();
         for (u8 i = 0; i < unit.model_count; ++i) {
@@ -70,6 +78,7 @@ struct UnitSimState {
         status = UnitStatus::Normal;
         is_fatigued = false;
         pending_morale = activated = moved = false;
+        escaped = controlled = ravaged = choose_ap = instinct = false;
         limited_weapons_used = 0;
         // Note: caster_value is preserved from init_from, tokens reset at round start
         spell_tokens = 0;
@@ -152,6 +161,7 @@ struct UnitSimState {
         modifiers.expire_modifiers(true,true);
         is_fatigued = false;
         pending_morale = activated = moved = false;
+        escaped = controlled = ravaged = choose_ap = instinct = false;
         reset_spell_attempts();  // Spells can be attempted again each round
     }
 

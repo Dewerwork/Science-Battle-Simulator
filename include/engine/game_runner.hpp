@@ -134,6 +134,8 @@ public:
     }
 
 private:
+    friend struct P1Scenarios;
+    int approach = -1;
     DiceRoller& dice_;
     const RuleRegistry& registry_;  // Reference to shared singleton (was value - caused stack overflow)
     RegistryCombatResolver combat_;
@@ -174,8 +176,8 @@ private:
         state_.unit_b_deployed_this_round = false;
 
         // Ambush deployment: Units in reserve can deploy at start of round 2+
+        deploy_ambush_units();
         if (state_.current_round >= 2) {
-            deploy_ambush_units();
             state_.reinforce(true);
             state_.reinforce(false);
         }
@@ -196,6 +198,14 @@ private:
         if (state_.present(true)) check_battleborn(true);   // Unit A
         if (state_.present(false)) check_battleborn(false);  // Unit B
 
+        for (bool a : {true,false}) {
+            auto u = state_.view(a);
+            if (!state_.present(a)) continue;
+            if (u.has_rule(RuleId::CasterGroup)) u.state->caster_value = u.alive_count();
+            if (!u.is_shaken() && (u.has_rule(RuleId::PiercingGrowth) ||
+                u.has_rule(RuleId::FortifiedGrowth) || u.has_rule(RuleId::PrecisionGrowth)))
+                u.state->growth = std::min(4, u.state->growth + 1);
+        }
         // Grant tokens to deployed casters.
         if (state_.present(true)) spell_caster_.grant_round_tokens(state_.state_a, true);
         if (state_.present(false)) spell_caster_.grant_round_tokens(state_.state_b, false);
@@ -218,6 +228,16 @@ private:
             activate_unit(true);
         }
 
+        for (bool a : {a_goes_first,!a_goes_first}) {
+            auto u = state_.view(a);
+            if (state_.present(a) && u.has_rule(RuleId::InquisitorialAgent) && !u.state->extra_used) {
+                u.state->extra_used = true;
+                u.set_fatigued(false);
+                activate_unit(a);
+            }
+        }
+        for (bool a : {true,false})
+            if (state_.view(a).has_rule(RuleId::CasterGroup)) state_.view(a).state->spell_tokens = 0;
         // End-round rule processing (Regeneration, etc.)
         if (state_.present(true)) process_end_round_rules(true);   // Unit A
         if (state_.present(false)) process_end_round_rules(false);  // Unit B
@@ -288,6 +308,33 @@ private:
         unit.state->activated = true;
         enemy.state->pending_morale = false;
 
+        unit.state->spells_attempted = 0;
+        unit.state->instinct = false;
+        if (!unit.is_shaken() && !state_.in_melee) {
+            if (unit.state->first_activation && unit.has_rule(RuleId::SurpriseAttack)
+                && state_.present(!is_unit_a) && state_.distance_between() <= 6) {
+                auto failed = dice_.roll_defense_test(dice_.roll_d6_target(unit.get_rule_value(RuleId::SurpriseAttack),2),enemy.defense(),1);
+                inflict(is_unit_a, failed);
+            }
+            if (unit.has_rule(RuleId::Wolfborn) || unit.has_rule(RuleId::RapidBlink) || unit.has_rule(RuleId::Bounding)) {
+                int d = (dice_.roll_d6()+1)/2 + unit.has_rule(RuleId::Bounding);
+                if ((unit.has_rule(RuleId::Wolfborn) && unit.has_rule(RuleId::EnhancedWolfborn)) ||
+                    (unit.has_rule(RuleId::RapidBlink) && unit.has_rule(RuleId::EnhancedRapidBlink)))
+                    d += (dice_.roll_d6()+1)/2;
+                state_.move_toward(is_unit_a, state_.present(!is_unit_a) ?
+                    (is_unit_a ? state_.pos_b : state_.pos_a) : 0, d);
+            }
+            if (unit.has_rule(RuleId::MindControl) && state_.present(!is_unit_a) &&
+                state_.distance_between() <= 18 && !enemy.state->controlled &&
+                !dice_.roll_quality_test(1,enemy.quality()).hits) {
+                state_.withdraw(!is_unit_a,6);
+                enemy.state->controlled = true;
+            }
+            unit.state->instinct = unit.has_rule(RuleId::Instinctive) &&
+                (state_.can_charge(is_unit_a) || state_.can_shoot(is_unit_a));
+        }
+        unit.state->first_activation = false;
+        unit.state->choose_ap = enemy.defense() <= unit.quality();
         // Get AI decision using rule-aware AI
         ActionType action = RuleAwareAI::decide_action(state_, is_unit_a);
 
@@ -318,20 +365,6 @@ private:
 
         // Pre-movement: Wolfborn - place models within 3" before normal action
         // Only applies if unit is going to move (not Hold, Rally, or already in melee)
-        if (unit.has_rule(RuleId::Wolfborn) && !state_.in_melee &&
-            (action == ActionType::Advance || action == ActionType::Rush || action == ActionType::Charge)) {
-            i8& my_pos = is_unit_a ? state_.pos_a : state_.pos_b;
-            i8 from_pos = my_pos;
-
-            state_.move_toward(is_unit_a, state_.present(!is_unit_a)
-                ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0, 3);
-
-            if (logger_ && my_pos != from_pos) {
-                logger_->on_movement(is_unit_a, "wolfborn", from_pos, my_pos,
-                                     static_cast<i8>(std::abs(my_pos - from_pos)), "pre_movement_placement");
-            }
-        }
-
         // Execute action
         switch (action) {
             case ActionType::Hold:
@@ -366,6 +399,15 @@ private:
         if (enemy.state->pending_morale && !enemy.is_out_of_action())
             combat_.check_morale(enemy,false,0,0,!is_unit_a);
         enemy.state->pending_morale = false;
+        unit.state->instinct = false;
+        if (unit.has_rule(RuleId::AmbushReDeployment) && !unit.state->redeployed &&
+            state_.current_round < 4 && state_.present(is_unit_a) && !state_.in_melee &&
+            state_.distance_between() > 12) {
+            unit.state->redeployed = true;
+            (is_unit_a ? state_.unit_a_in_reserve : state_.unit_b_in_reserve) = true;
+            if (state_.owner == (is_unit_a ? GameState::Owner::A : GameState::Owner::B))
+                state_.owner = GameState::Owner::None;
+        }
         if (logger_) {
             logger_->on_activation_end(is_unit_a, state_);
         }
@@ -420,8 +462,9 @@ private:
             execute_melee_round(is_unit_a, false);
         } else {
             // Shoot if possible (use effective_max_range for Darkborn bonus)
-            if (unit.effective_max_range() >= static_cast<u8>(dist) && !enemy.is_out_of_action()) {
+            if (state_.can_shoot(is_unit_a) && !enemy.is_out_of_action()) {
                 CombatResult result = combat_.resolve_shooting_phased(unit, enemy, dist, false);
+                escape(is_unit_a, false);
                 state_.stats.record_wounds(is_unit_a, result.wounds_dealt, result.models_killed);
 
                 // Check morale for defender if took wounds (not just kills)
@@ -451,8 +494,7 @@ private:
         // Move toward center/enemy
         i8 from_pos = my_pos;
         u8 move_speed = state_.get_move_speed(*unit.unit);
-        state_.move_toward(is_unit_a, state_.present(!is_unit_a)
-            ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0, move_speed);
+        travel(is_unit_a, move_speed);
 
         if (logger_) {
             logger_->on_movement(is_unit_a, "advance", from_pos, my_pos,
@@ -472,8 +514,10 @@ private:
         process_breath_attack(is_unit_a);
 
         // Shoot if possible (use effective_max_range for Darkborn bonus)
-        if (unit.effective_max_range() >= static_cast<u8>(dist) && !enemy.is_out_of_action()) {
+        if (state_.can_shoot(is_unit_a) && !enemy.is_out_of_action()) {
+            if (unit.has_rule(RuleId::Cumbersome) && my_pos != from_pos) return;
             CombatResult result = combat_.resolve_shooting_phased(unit, enemy, dist, true);
+            escape(is_unit_a, false);
             state_.stats.record_wounds(is_unit_a, result.wounds_dealt, result.models_killed);
 
             // Check morale for defender if took wounds
@@ -496,8 +540,7 @@ private:
         i8 from_pos = my_pos;
         u8 move_speed = MovementCalculator::calculate_move_distance(
             *unit.unit, nullptr, MovementContext::MoveType::RUSH);
-        state_.move_toward(is_unit_a, state_.present(!is_unit_a)
-            ? (is_unit_a ? state_.pos_b : state_.pos_a) : 0, move_speed);
+        travel(is_unit_a, move_speed);
 
         if (logger_) {
             logger_->on_movement(is_unit_a, "rush", from_pos, my_pos,
@@ -514,6 +557,7 @@ private:
         i8& my_pos = is_unit_a ? state_.pos_a : state_.pos_b;
         i8& enemy_pos = is_unit_a ? state_.pos_b : state_.pos_a;
 
+        approach = my_pos < enemy_pos ? -1 : 1;
         // Move into contact
         i8 from_pos = my_pos;
         if (is_unit_a) {
@@ -687,7 +731,8 @@ private:
 
             // Defender may strike back if not destroyed
             // Shaken units CAN strike back, but count as fatigued (only hit on 6s)
-            if (!defender.is_out_of_action() && !attacker.is_out_of_action()) {
+            if (!defender.is_out_of_action() && !attacker.is_out_of_action() &&
+                (defender.state->activated || defender.unit->ai_type == AIType::Melee || !defender.unit->max_range)) {
                 // Shaken units strike back counting as fatigued
                 if (defender.is_shaken()) {
                     defender.set_fatigued(true);
@@ -805,13 +850,7 @@ private:
                 i8& charger_pos = is_unit_a ? state_.pos_a : state_.pos_b;
                 i8 from_pos = charger_pos;
 
-                // Move charger back 1" toward their starting side
-                // Unit A starts on negative side, Unit B starts on positive side
-                if (is_unit_a) {
-                    charger_pos -= 1;  // Unit A moves back toward negative side (left)
-                } else {
-                    charger_pos += 1;  // Unit B moves back toward positive side (right)
-                }
+                charger_pos += approach;
                 state_.in_melee = false;
 
                 if (logger_) {
@@ -819,56 +858,40 @@ private:
                                          "charger_separating_after_melee");
                     logger_->on_melee_state_changed(false, "charger_separated");
                 }
-            } else {
-                // HitAndRun: if either unit has this rule and is still in melee,
-                // they can disengage and move away their full move distance
-                bool attacker_has_hit_and_run = attacker.has_rule(RuleId::HitAndRun);
-                bool defender_has_hit_and_run = defender.has_rule(RuleId::HitAndRun);
-
-                if (attacker_has_hit_and_run && !attacker.is_out_of_action()) {
-                    // Attacker disengages using HitAndRun
-                    i8& pos = is_unit_a ? state_.pos_a : state_.pos_b;
-                    i8 from_pos = pos;
-                    u8 move_dist = state_.get_move_speed(*attacker.unit);
-
-                    // Move away from defender (toward their starting side)
-                    if (is_unit_a) {
-                        pos = static_cast<i8>(pos - move_dist);  // Unit A moves back toward negative
-                    } else {
-                        pos = static_cast<i8>(pos + move_dist);  // Unit B moves back toward positive
-                    }
-
-                    state_.in_melee = false;
-                    if (logger_) {
-                        logger_->on_rule_triggered("HitAndRun", "disengaging", move_dist);
-                        logger_->on_movement(is_unit_a, "hit_and_run", from_pos, pos,
-                                             static_cast<i8>(move_dist), "hit_and_run_disengage");
-                        logger_->on_melee_state_changed(false, "hit_and_run");
-                    }
-                } else if (defender_has_hit_and_run && !defender.is_out_of_action()) {
-                    // Defender disengages using HitAndRun
-                    i8& pos = is_unit_a ? state_.pos_b : state_.pos_a;
-                    i8 from_pos = pos;
-                    u8 move_dist = state_.get_move_speed(*defender.unit);
-
-                    // Move away from attacker (toward their starting side)
-                    if (!is_unit_a) {
-                        pos = static_cast<i8>(pos - move_dist);  // Unit A moves back toward negative
-                    } else {
-                        pos = static_cast<i8>(pos + move_dist);  // Unit B moves back toward positive
-                    }
-
-                    state_.in_melee = false;
-                    if (logger_) {
-                        logger_->on_rule_triggered("HitAndRun", "disengaging", move_dist);
-                        logger_->on_movement(!is_unit_a, "hit_and_run", from_pos, pos,
-                                             static_cast<i8>(move_dist), "hit_and_run_disengage");
-                        logger_->on_melee_state_changed(false, "hit_and_run");
-                    }
-                }
-                // If neither has HitAndRun and not charging, units stay engaged
             }
         }
+        escape(is_unit_a,true);
+        escape(!is_unit_a,true);
+    }
+
+    void escape(bool a, bool melee) {
+        auto u = state_.view(a);
+        if (!state_.present(a) || u.state->escaped || u.has_rule(RuleId::Immobile)) return;
+        if (!u.has_rule_with_modifiers(RuleId::HitAndRun) &&
+            !u.has_rule_with_modifiers(melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter)) return;
+        state_.in_melee = false;
+        u.state->escaped = true;
+        state_.withdraw(a,3);
+    }
+
+    void inflict(bool a, u32 wounds) {
+        if (!wounds) return;
+        auto loss = combat_.apply_wounds(state_.view(!a), wounds);
+        state_.stats.record_wounds(a,loss.wounds_dealt,loss.models_killed);
+    }
+
+    void travel(bool a, int speed) {
+        auto u = state_.view(a);
+        bool strike = false;
+        for (int i=0; i<u.weapon_count(); ++i)
+            strike |= u.get_weapon(i).has_rule(RuleId::CrossingStrike);
+        if ((strike || u.has_rule(RuleId::CrossingAttack)) && state_.cross(a,speed)) {
+            inflict(a,dice_.roll_d6_target(u.get_rule_value(RuleId::CrossingAttack),6));
+            if (strike && state_.present(!a)) {
+                auto result = combat_.resolve_shooting_phased(u,state_.view(!a),1,true,true);
+                state_.stats.record_wounds(a,result.wounds_dealt,result.models_killed);
+            }
+        } else state_.move_toward(a,state_.present(!a) ? (a ? state_.pos_b : state_.pos_a) : 0,speed);
     }
 
     // Battleborn: 4+ to rally from Shaken at round start
@@ -950,36 +973,22 @@ private:
 
     // Deploy units from Ambush reserve (at start of round 2+)
     void deploy_ambush_units() {
-        // Deploy Unit A from reserve if applicable
-        if (state_.unit_a_in_reserve) {
-            i8 old_pos = state_.pos_a;
-            state_.pos_a = DeploymentProcessor::calculate_ambush_position(
-                *state_.unit_a_ptr, true, state_.pos_b);
-            state_.unit_a_in_reserve = false;
-            state_.unit_a_deployed_this_round = true;
-
-            if (logger_) {
-                logger_->on_deployment_rule(true, "Ambush", old_pos, state_.pos_a,
-                                            "deployed_from_reserve_9+_from_enemy");
-            }
-        }
-
-        // Deploy Unit B from reserve if applicable
-        if (state_.unit_b_in_reserve) {
-            i8 old_pos = state_.pos_b;
-            state_.pos_b = DeploymentProcessor::calculate_ambush_position(
-                *state_.unit_b_ptr, false, state_.pos_a);
-            state_.unit_b_in_reserve = false;
-            state_.unit_b_deployed_this_round = true;
-
-            if (logger_) {
-                logger_->on_deployment_rule(false, "Ambush", old_pos, state_.pos_b,
-                                            "deployed_from_reserve_9+_from_enemy");
-            }
+        for (bool a : {true,false}) {
+            auto u = state_.view(a), foe = state_.view(!a);
+            auto& reserve = a ? state_.unit_a_in_reserve : state_.unit_b_in_reserve;
+            if (!reserve || (state_.current_round < 2 && !u.has_rule(RuleId::RapidAmbush))) continue;
+            auto& pos = a ? state_.pos_a : state_.pos_b;
+            int old = pos;
+            int enemy = a ? state_.pos_b : state_.pos_a;
+            int gap = foe.has_rule(RuleId::RepelAmbushers) ? 13 :
+                u.has_rule(RuleId::Infiltrate) || u.has_rule(RuleId::SurpriseAttack) ? 4 : 10;
+            pos = !state_.present(!a) ? 0 : a ? std::min(0, enemy-gap) : std::max(0, enemy+gap);
+            reserve = false;
+            (a ? state_.unit_a_deployed_this_round : state_.unit_b_deployed_this_round) = true;
+            if (logger_) logger_->on_deployment_rule(a,"Ambush",old,pos,"reserve_arrival");
         }
     }
 
-    // Log deployment rule effects
     void log_deployment_rules(const Unit& unit, bool is_unit_a, i8 old_pos, i8 new_pos) {
         // Check rules in SAME ORDER as calculate_starting_position (Ambush first!)
         if (unit.has_rule(RuleId::Ambush)) {

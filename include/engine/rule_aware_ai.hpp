@@ -42,9 +42,17 @@ public:
 
         // Enemy destroyed - move to objective
         if (!state.present(!is_unit_a)) {
-            return decide_move_to_objective(state, is_unit_a);
+            return unit->has_rule(RuleId::Cumbersome) ? ActionType::Advance : decide_move_to_objective(state, is_unit_a);
         }
 
+        if (unit->has_rule(RuleId::Cumbersome))
+            return state.can_shoot(is_unit_a) ? ActionType::Hold : ActionType::Advance;
+        if (unit->has_rule(RuleId::Instinctive)) {
+            if (state.can_shoot(is_unit_a)) return ActionType::Hold;
+            if (state.can_charge(is_unit_a)) return ActionType::Charge;
+        }
+        if (!unit->shooting_damage && !unit->charging_damage && !unit->weapon_count)
+            return decide_move_to_objective(state, is_unit_a);
         // Evaluate options based on rules
         float charge_score = evaluate_charge(state, is_unit_a);
         float shoot_score = evaluate_shooting(state, is_unit_a);

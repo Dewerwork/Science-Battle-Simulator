@@ -149,8 +149,10 @@ void DeploymentProcessor::apply_deployment(
     const Unit& unit_b)
 {
     // Set reserve flags for Ambush units
-    state.unit_a_in_reserve = unit_a.has_rule(RuleId::Ambush);
-    state.unit_b_in_reserve = unit_b.has_rule(RuleId::Ambush);
+    state.unit_a_in_reserve = unit_a.has_rule(RuleId::Ambush) || unit_a.has_rule(RuleId::Infiltrate)
+        || unit_a.has_rule(RuleId::RapidAmbush) || unit_a.has_rule(RuleId::SurpriseAttack);
+    state.unit_b_in_reserve = unit_b.has_rule(RuleId::Ambush) || unit_b.has_rule(RuleId::Infiltrate)
+        || unit_b.has_rule(RuleId::RapidAmbush) || unit_b.has_rule(RuleId::SurpriseAttack);
 
     // Calculate and apply starting positions
     state.pos_a = calculate_starting_position(unit_a, true);
