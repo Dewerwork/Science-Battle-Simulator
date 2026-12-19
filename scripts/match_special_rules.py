@@ -13,9 +13,10 @@ from pathlib import Path
 # =============================================================================
 # CONFIGURATION - Hardcoded file paths
 # =============================================================================
-RULES_CSV_FILE = '/home/user/Science-Battle-Simulator/docs/special_rules_supergrouping.csv'
-UNITS_TEXT_FILE = '/home/user/Science-Battle-Simulator/docs/MERGED_ALL_TXT.txt'
-OUTPUT_CSV_FILE = '/home/user/Science-Battle-Simulator/docs/special_rules_match_results.csv'
+_DOCS = Path(__file__).resolve().parent.parent / 'docs'
+RULES_CSV_FILE = str(_DOCS / 'special_rules_supergrouping.csv')
+UNITS_TEXT_FILE = str(_DOCS / 'MERGED_ALL_TXT.txt')
+OUTPUT_CSV_FILE = str(_DOCS / 'special_rules_match_results.csv')
 
 
 def load_special_rules(csv_path: str) -> list[str]:
@@ -242,5 +243,18 @@ def main():
     return 0
 
 
+def _parse_cli(argv=None):
+    """Let the default paths above be overridden from the command line."""
+    import argparse
+    global RULES_CSV_FILE, UNITS_TEXT_FILE, OUTPUT_CSV_FILE
+    ap = argparse.ArgumentParser(description="Match special rules against a units text file.")
+    ap.add_argument("--rules", default=RULES_CSV_FILE, help="Rules CSV file")
+    ap.add_argument("--units", default=UNITS_TEXT_FILE, help="Units text file")
+    ap.add_argument("-o", "--output", default=OUTPUT_CSV_FILE, help="Match results CSV to write")
+    args = ap.parse_args(argv)
+    RULES_CSV_FILE, UNITS_TEXT_FILE, OUTPUT_CSV_FILE = args.rules, args.units, args.output
+
+
 if __name__ == '__main__':
+    _parse_cli()
     exit(main())

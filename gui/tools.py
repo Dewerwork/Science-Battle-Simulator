@@ -1,0 +1,565 @@
+"""Declarative descriptions of every simulator tool the GUI can drive.
+
+Each Tool is a form: a list of Fields, plus the program to run. `build_argv`
+turns the values typed into a form into a command line. Nothing here imports
+tkinter, so the command building can be tested headless.
+"""
+
+from __future__ import annotations
+
+import shlex
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence, Tuple
+
+# Field kinds
+TEXT = "text"          # free text
+INT = "int"            # whole number
+FLOAT = "float"        # decimal number
+FILE = "file"          # existing file (open dialog)
+SAVE = "save"          # file to write (save dialog)
+DIR = "dir"            # directory
+FLAG = "flag"          # checkbox: emits `flag` when ticked
+CHOICE = "choice"      # dropdown: emits `flag value` (or just value if positional)
+MODE = "mode"          # dropdown whose options map to fixed argument lists
+LIST = "list"          # several values, one per line (repeatable flag or positionals)
+
+# Program kinds
+EXE = "exe"            # compiled C++ executable from the CMake build
+SCRIPT = "script"      # Python script in the repository
+COMMAND = "command"    # an external program on PATH (cmake, ctest)
+MODULE = "module"      # `python -m <name>` run from a directory in the repo
+
+
+@dataclass
+class Field:
+    name: str
+    label: str
+    kind: str = TEXT
+    flag: Optional[str] = None      # None => positional argument
+    required: bool = False
+    default: object = ""
+    help: str = ""
+    choices: Sequence[str] = ()
+    # MODE only: option label -> argv fragment
+    modes: Dict[str, List[str]] = field(default_factory=dict)
+    filetypes: Sequence[Tuple[str, str]] = ()
+    # Only emit this field when another field has one of these values,
+    # e.g. {"mode": ["Single matchup"]}; ["*"] means "is not blank".
+    when: Dict[str, Sequence[str]] = field(default_factory=dict)
+    # Emit a single argument built from the value, e.g. "-DCMAKE_BUILD_TYPE={}"
+    template: Optional[str] = None
+
+
+@dataclass
+class Tool:
+    id: str
+    category: str
+    title: str
+    program: str                    # exe name, script path or command
+    kind: str = EXE
+    description: str = ""
+    prefix: List[str] = field(default_factory=list)   # fixed leading args (subcommand)
+    fields: List[Field] = field(default_factory=list)
+    cwd: Optional[str] = None       # repo-relative working dir (MODULE tools)
+    gui: bool = False               # launches its own window, no output to stream
+
+
+class FormError(ValueError):
+    """Raised when a form is missing a required value or has a bad number."""
+
+
+def _is_active(f: Field, values: Dict[str, object]) -> bool:
+    for other, allowed in f.when.items():
+        val = str(values.get(other, "") or "").strip()
+        if list(allowed) == ["*"]:
+            if not val:
+                return False
+        elif val not in allowed:
+            return False
+    return True
+
+
+def build_args(tool: Tool, values: Dict[str, object]) -> List[str]:
+    """Return the argument list (without the program) for a filled-in form."""
+    args: List[str] = list(tool.prefix)
+    positionals: List[str] = []
+    options: List[str] = []
+
+    for f in tool.fields:
+        if not _is_active(f, values):
+            continue
+        raw = values.get(f.name, f.default)
+
+        if f.kind == FLAG:
+            if raw in (True, 1, "1", "true", "True"):
+                options.append(f.flag or "")
+            continue
+
+        if f.kind == MODE:
+            key = str(raw) if raw else (next(iter(f.modes)) if f.modes else "")
+            if key not in f.modes:
+                raise FormError(f"{f.label}: unknown option '{key}'")
+            options.extend(f.modes[key])
+            continue
+
+        if f.kind == LIST:
+            items = raw if isinstance(raw, (list, tuple)) else str(raw or "").splitlines()
+            items = [s.strip() for s in items if str(s).strip()]
+            if f.required and not items:
+                raise FormError(f"{f.label} is required")
+            for item in items:
+                if f.flag:
+                    options.extend([f.flag, item])
+                else:
+                    positionals.append(item)
+            continue
+
+        text = "" if raw is None else str(raw).strip()
+        if not text:
+            if f.required:
+                raise FormError(f"{f.label} is required")
+            continue
+        if f.kind == INT:
+            try:
+                int(text)
+            except ValueError:
+                raise FormError(f"{f.label} must be a whole number") from None
+        elif f.kind == FLOAT:
+            try:
+                float(text)
+            except ValueError:
+                raise FormError(f"{f.label} must be a number") from None
+
+        if f.template:
+            options.append(f.template.format(text))
+        elif f.flag:
+            options.extend([f.flag, text])
+        else:
+            positionals.append(text)
+
+    extra = str(values.get("__extra__", "") or "").strip()
+    extra_args = shlex.split(extra, posix=True) if extra else []
+    return args + positionals + options + extra_args
+
+
+def format_command(argv: Sequence[str]) -> str:
+    """Render an argv list the way a user would type it in a shell."""
+    out = []
+    for a in argv:
+        if a == "" or any(c in a for c in ' \t"\'&|<>;()$`'):
+            out.append('"' + a.replace('"', '\\"') + '"')
+        else:
+            out.append(a)
+    return " ".join(out)
+
+
+# ---------------------------------------------------------------------------
+# Shared field helpers
+# ---------------------------------------------------------------------------
+
+TXT = [("Text files", "*.txt"), ("All files", "*.*")]
+JSON = [("JSON files", "*.json"), ("All files", "*.*")]
+BIN = [("Result files", "*.bin"), ("All files", "*.*")]
+CSV = [("CSV files", "*.csv"), ("All files", "*.*")]
+XLSX = [("Excel files", "*.xlsx"), ("All files", "*.*")]
+PDF = [("PDF files", "*.pdf"), ("All files", "*.*")]
+MANIFEST = [("Manifest", "*.txt"), ("All files", "*.*")]
+
+SHOWCASE = ["", "biggest_upset", "closest_win", "highest_elo", "most_dramatic"]
+
+
+def units_file(name="units", label="Units file", flag=None, required=True):
+    return Field(name, label, FILE, flag, required, filetypes=TXT,
+                 help="Unit loadouts in simulator text format (two lines per unit)")
+
+
+def results_file(name="results", label="Results file (.bin)", required=True):
+    return Field(name, label, FILE, None, required, filetypes=BIN,
+                 help="Output of batch_sim or chunk_sim merge")
+
+
+def threads():
+    return Field("threads", "Threads", INT, "-t", help="Blank = use every core")
+
+
+# ---------------------------------------------------------------------------
+# Tool catalogue
+# ---------------------------------------------------------------------------
+
+BUILD = "1. Build & test"
+DATA = "2. Unit data"
+SIM = "3. Simulate"
+ANALYZE = "4. Analyze results"
+RULES = "5. Rules maintenance"
+
+
+def _analyze(cmd: str, title: str, desc: str, fields: List[Field]) -> Tool:
+    return Tool(f"analyze_{cmd}", ANALYZE, title, "analyze_results", EXE, desc,
+                prefix=[cmd], fields=fields)
+
+
+TOOLS: List[Tool] = [
+    # ---------------------------------------------------------------- build
+    Tool("cmake_configure", BUILD, "Configure build (CMake)", "cmake", COMMAND,
+         "Generate the build directory. Run once, or again after adding source files.",
+         prefix=["-S", "."],
+         fields=[
+             Field("build_dir", "Build directory", DIR, "-B", True, "build"),
+             Field("build_type", "Build type", CHOICE, default="Release",
+                   choices=["Release", "RelWithDebInfo", "Debug"],
+                   template="-DCMAKE_BUILD_TYPE={}",
+                   help="Ignored by Visual Studio (pick it when building instead)"),
+             Field("generator", "Generator", CHOICE, "-G", default="",
+                   choices=["", "Ninja", "Visual Studio 17 2022", "MinGW Makefiles",
+                            "Unix Makefiles"],
+                   help="Blank = CMake's default for this computer"),
+             Field("testing", "Build tests", FLAG, "-DBUILD_TESTING=ON", default=True),
+         ]),
+    Tool("cmake_build", BUILD, "Build simulator (CMake)", "cmake", COMMAND,
+         "Compile every executable. Build all targets: some tests need batch_sim and chunk_sim.",
+         prefix=["--build"],
+         fields=[
+             Field("build_dir", "Build directory", DIR, None, True, "build"),
+             Field("config", "Configuration", CHOICE, "--config", default="Release",
+                   choices=["Release", "RelWithDebInfo", "Debug"]),
+             Field("jobs", "Parallel jobs", INT, "-j", default="8"),
+             Field("target", "Single target", CHOICE, "--target", default="",
+                   choices=["", "battle_sim", "batch_sim", "chunk_sim", "analyze_results",
+                            "export_game", "opr_pipeline", "batch_test", "benchmark_sim"],
+                   help="Blank builds everything"),
+         ]),
+    Tool("ctest", BUILD, "Run test suite (CTest)", "ctest", COMMAND,
+         "Run the registered tests and show which pass.",
+         fields=[
+             Field("build_dir", "Build directory", DIR, "--test-dir", True, "build"),
+             Field("config", "Configuration", CHOICE, "-C", default="Release",
+                   choices=["Release", "RelWithDebInfo", "Debug"]),
+             Field("regex", "Only tests matching", TEXT, "-R", help="e.g. army_forge or p1"),
+             Field("verbose", "Show test output on failure", FLAG, "--output-on-failure",
+                   default=True),
+         ]),
+
+    # ---------------------------------------------------------------- data
+    Tool("army_forge", DATA, "Import from Army Forge", "scripts/import_army_forge.py", SCRIPT,
+         "Download official army books from Army Forge and write *_units.json files "
+         "for opr_pipeline. Use 'List books' to see the names.",
+         fields=[
+             Field("mode", "What to import", MODE, modes={
+                 "Chosen books": [], "Every official book": ["--all"],
+                 "List books only": ["--list"]}, default="Chosen books"),
+             Field("books", "Books (one per line)", LIST, None,
+                   help="Army book names or uids, e.g. Blessed Sisters",
+                   when={"mode": ["Chosen books"]}),
+             Field("from_file", "Saved book JSON files", LIST, "--from-file",
+                   help="Convert saved Army Forge JSON instead of downloading",
+                   when={"mode": ["Chosen books"]}),
+             Field("save_raw", "Also save raw JSON to", DIR, "--save-raw"),
+             Field("out", "Output directory", DIR, "-o", default="army_data"),
+         ]),
+    Tool("parse_pdf", DATA, "Parse army book PDFs", "scripts/parse_pdf_loadouts.py", SCRIPT,
+         "Older route: read faction PDFs and write *_units.json, base loadouts and CSV.",
+         fields=[
+             Field("pdf", "PDF file or folder", FILE, None, True, filetypes=PDF),
+             Field("out", "Output directory", DIR, "-o"),
+             Field("debug", "Debug output", FLAG, "-d"),
+         ]),
+    Tool("opr_pipeline", DATA, "Expand loadouts (opr_pipeline)", "opr_pipeline", EXE,
+         "Expand every upgrade combination in *_units.json into simulator loadouts.",
+         fields=[
+             Field("input", "Units JSON file or folder", FILE, None, True, filetypes=JSON,
+                   help="A *_units.json file, or a folder of them (use the folder button)"),
+             Field("out", "Output directory", DIR, "-o", default="pipeline_output"),
+             Field("mode", "Mode", MODE, modes={
+                 "Raw loadouts (each combo gets a UID)": ["-r"],
+                 "Grouped (stage 1/2 reduction)": ["-g"]}),
+             Field("limit", "Max loadouts per unit", INT, "-l", help="0 or blank = no limit"),
+             Field("workers", "Workers per unit", INT, "-w", help="Default 32"),
+             Field("tasks", "Tasks per unit", INT, "-t", help="Default 256"),
+             Field("quiet", "Quiet", FLAG, "-q"),
+         ]),
+    Tool("merge_factions", DATA, "Merge all factions", "scripts/merge_all_factions.py", SCRIPT,
+         "Combine every *.final.merged.txt in the pipeline output into "
+         "all_factions_merged.json, tagging units with faction IDs.",
+         fields=[Field("dir", "Pipeline output directory", DIR, None, True, "pipeline_output")]),
+    Tool("reduce_bucket", DATA, "Reduce identical loadouts", "docs/reduce_loadouts_by_bucket.py",
+         SCRIPT, "Group effectively identical units in a loadout file.",
+         fields=[
+             Field("input", "Loadout file", FILE, None, True, filetypes=TXT),
+             Field("out", "Output file", SAVE, "-o", help="Default: <input>.reduced.txt"),
+         ]),
+    Tool("reduce_rules", DATA, "Reduce by rule buckets",
+         "docs/reduce_loadouts_by_special_rules_buckets.py", SCRIPT,
+         "Map special rules to bucket supersets and collapse loadouts that match.",
+         fields=[
+             Field("input", "Loadout file (.json or .txt)", FILE, None, True,
+                   filetypes=[("Loadouts", "*.json *.txt"), ("All files", "*.*")]),
+             Field("out", "Output file", SAVE, "-o",
+                   help="Default: <input>.bucket_reduced.txt"),
+             Field("buckets", "Buckets spreadsheet", FILE, "-b", filetypes=XLSX,
+                   help="Default: docs/special_rules_buckets.xlsx"),
+             Field("show", "Show sample mappings", FLAG, "-m"),
+             Field("aggr", "Aggressive grouping", FLAG, "-a"),
+         ]),
+    Tool("bucket_json", DATA, "Bucket file to JSON", "scripts/bucket_reduced_to_json.py",
+         SCRIPT, "Convert a .bucket_reduced.txt file to JSON.",
+         fields=[
+             Field("input", "Bucket reduced file", FILE, None, True, filetypes=TXT),
+             Field("out", "Output JSON", SAVE, "-o", filetypes=JSON),
+         ]),
+    Tool("extract_base", DATA, "Extract base units", "scripts/extract_base_units.py", SCRIPT,
+         "Write the base (no upgrade) loadout of every unit to one text file.",
+         fields=[
+             Field("src", "Input is", MODE, modes={"A folder": [], "A file or pattern": []},
+                   default="A folder"),
+             Field("dir", "Folder of *_units.json", DIR, "--input-dir",
+                   when={"src": ["A folder"]}, default="army_data"),
+             Field("input", "File or glob pattern", FILE, "--input", filetypes=JSON,
+                   when={"src": ["A file or pattern"]}),
+             Field("out", "Output file", SAVE, "-o", True, filetypes=TXT),
+         ]),
+    Tool("validate_merged", DATA, "Validate reduced loadouts",
+         "scripts/validate_merged_loadouts.py", SCRIPT,
+         "Compare a reduced loadout file against its merged source and write an Excel report.",
+         fields=[
+             Field("source", "Merged source file", FILE, "--source", True,
+                   filetypes=[("Loadouts", "*.json *.txt"), ("All files", "*.*")]),
+             Field("reduced", "Reduced file", FILE, "--reduced", True, filetypes=TXT),
+             Field("out", "Report (.xlsx)", SAVE, "-o", True, "validation_report.xlsx",
+                   filetypes=XLSX),
+         ]),
+
+    # ---------------------------------------------------------------- simulate
+    Tool("battle_sim", SIM, "Quick matchup (battle_sim)", "battle_sim", EXE,
+         "Play one matchup many times, every unit against every other, or a built-in demo.",
+         fields=[
+             Field("mode", "Run", MODE, modes={
+                 "Single matchup": [], "All matchups in file": ["-A"], "Demo": ["-d"]},
+                 default="Single matchup"),
+             Field("units", "Units file", FILE, "-f", filetypes=TXT,
+                   when={"mode": ["Single matchup", "All matchups in file"]}),
+             Field("a", "Unit A name", TEXT, "-a", when={"mode": ["Single matchup"]}),
+             Field("b", "Unit B name", TEXT, "-b", when={"mode": ["Single matchup"]}),
+             Field("n", "Games", INT, "-n", default="10000"),
+             Field("verbose", "Verbose", FLAG, "-v"),
+         ]),
+    Tool("batch_sim", SIM, "Full batch run (batch_sim)", "batch_sim", EXE,
+         "Every unit against every unit, with checkpoints so long runs can resume.",
+         fields=[
+             units_file(),
+             Field("out", "Results file", SAVE, "-o", default="results.bin", filetypes=BIN),
+             Field("format", "Result format", MODE, modes={
+                 "Compact (win/loss, 8 B/result)": [],
+                 "Compact extended (game stats, 16 B)": ["-E"],
+                 "Extended (full stats, 24 B)": ["-e"],
+                 "Aggregated (per unit, 128 B/unit)": ["-A"]}),
+             Field("checkpoint", "Checkpoint file", SAVE, "-c", default="checkpoint.bin",
+                   filetypes=BIN),
+             Field("batch", "Batch size", INT, "-b", help="Default 10000"),
+             Field("interval", "Checkpoint interval", INT, "-i", help="Default 1000000"),
+             threads(),
+             Field("resume", "Resume from checkpoint", FLAG, "-r"),
+             Field("quiet", "Quiet", FLAG, "-q"),
+         ]),
+    Tool("chunk_plan", SIM, "Chunked run 1: plan", "chunk_sim", EXE,
+         "Split a huge run into chunks and write a manifest.",
+         prefix=["plan"],
+         fields=[
+             units_file(),
+             Field("out", "Chunk directory", DIR, "-o", default="chunks"),
+             Field("manifest", "Manifest file", SAVE, "-m", filetypes=MANIFEST,
+                   help="Default: <chunk dir>/manifest.txt"),
+             Field("split", "Split by", MODE, modes={
+                 "Automatic": [], "Number of chunks": [], "Matchups per chunk": [],
+                 "Rows per chunk": [], "Grid": []}, default="Automatic"),
+             Field("n", "Number of chunks", INT, "-n", when={"split": ["Number of chunks"]}),
+             Field("s", "Matchups per chunk", INT, "-s", when={"split": ["Matchups per chunk"]}),
+             Field("r", "Rows per chunk", INT, "-r", when={"split": ["Rows per chunk"]}),
+             Field("grid", "Grid rows,cols", TEXT, "--grid", when={"split": ["Grid"]},
+                   help="e.g. 100,100"),
+             Field("fmt", "Result format", CHOICE, "-f", default="",
+                   choices=["", "compact", "extended", "cextended", "aggregated"]),
+         ]),
+    Tool("chunk_run", SIM, "Chunked run 2: run chunks", "chunk_sim", EXE,
+         "Process chunks from a manifest. Several copies can run at once.",
+         prefix=["run"],
+         fields=[
+             Field("manifest", "Manifest file", FILE, None, True, "chunks/manifest.txt",
+                   filetypes=MANIFEST),
+             Field("which", "Process", MODE, modes={
+                 "All remaining chunks": ["--all"], "Next available chunks": ["--auto"],
+                 "One specific chunk": []}, default="All remaining chunks"),
+             Field("count", "How many chunks", INT, "-n",
+                   when={"which": ["Next available chunks"]}),
+             Field("chunk", "Chunk ID", INT, "-c", when={"which": ["One specific chunk"]}),
+             Field("batch", "Batch size", INT, "-b"),
+             threads(),
+             Field("resume", "Resume partial chunk", FLAG, "-r"),
+             Field("quiet", "Quiet", FLAG, "-q"),
+             Field("rate", "Sample rate", FLOAT, "--sample-rate", help="Default 0.003"),
+             Field("strategy", "Showcase strategy", CHOICE, "--showcase-strategy",
+                   choices=SHOWCASE),
+             Field("nosamp", "No sampling", FLAG, "--no-sampling"),
+             Field("noshow", "No showcases", FLAG, "--no-showcases"),
+         ]),
+    Tool("chunk_status", SIM, "Chunked run 3: status", "chunk_sim", EXE,
+         "Show how far a chunked run has got.",
+         prefix=["status"],
+         fields=[
+             Field("manifest", "Manifest file", FILE, None, True, "chunks/manifest.txt",
+                   filetypes=MANIFEST),
+             Field("verbose", "List every chunk", FLAG, "-v"),
+             Field("filter", "Only show", MODE, modes={
+                 "All": [], "Pending": ["--pending"], "Running": ["--running"],
+                 "Completed": ["--completed"], "Failed": ["--failed"]}, default="All"),
+         ]),
+    Tool("chunk_merge", SIM, "Chunked run 4: merge", "chunk_sim", EXE,
+         "Combine finished chunks into one results file.",
+         prefix=["merge"],
+         fields=[
+             Field("manifest", "Manifest file", FILE, None, True, "chunks/manifest.txt",
+                   filetypes=MANIFEST),
+             Field("out", "Results file", SAVE, "-o", True, "results.bin", filetypes=BIN),
+             Field("force", "Merge even if chunks are unfinished", FLAG, "--force"),
+             Field("delete", "Delete chunk files afterwards", FLAG, "--delete"),
+             Field("samples", "Merge samples into", SAVE, "--merge-samples"),
+             Field("showcases", "Merge showcases into", SAVE, "--merge-showcases"),
+             Field("strategy", "Showcase strategy", CHOICE, "--showcase-strategy",
+                   choices=SHOWCASE),
+         ]),
+    Tool("chunk_debug", SIM, "Debug one match (chunk_sim)", "chunk_sim", EXE,
+         "Play a single match between two unit IDs with a full log.",
+         prefix=["debug"],
+         fields=[
+             units_file(),
+             Field("a", "Unit A ID", INT, "--unit-a", True),
+             Field("b", "Unit B ID", INT, "--unit-b", True),
+             Field("seed", "Seed", INT, "--seed"),
+             Field("out", "Log file", SAVE, "-o", filetypes=TXT, help="Blank = show here"),
+         ]),
+    Tool("export_game", SIM, "Export a full game", "export_game", EXE,
+         "Play one game and export every dice roll as JSON and a readable report.",
+         fields=[
+             Field("a", "Unit A file", FILE, "-a", True, filetypes=TXT),
+             Field("b", "Unit B file", FILE, "-b", True, filetypes=TXT),
+             Field("out", "Output path (no extension)", SAVE, "-o", default="game_export"),
+             Field("seed", "Seed", INT, "-s"),
+             Field("fmt", "Formats", MODE, modes={
+                 "JSON and text": [], "JSON only": ["--json-only"],
+                 "Text only": ["--text-only"]}),
+         ]),
+    Tool("batch_test", SIM, "Scripted matchup tests", "batch_test", EXE,
+         "Run the matchups listed in a test file and write CSVs.",
+         fields=[
+             Field("input", "Matchup file", FILE, None, True, "docs/test_matchups.txt",
+                   filetypes=TXT),
+             Field("out", "Output directory", DIR, "--output", default="batch_test_results"),
+             Field("iters", "Iterations", INT, "--iterations"),
+             Field("matchup", "Only matchup", TEXT, "--matchup"),
+             Field("verbose", "Verbose", FLAG, "--verbose"),
+         ]),
+    Tool("benchmark", SIM, "Benchmark speed", "benchmark_sim", EXE,
+         "Measure matchups per second.",
+         fields=[
+             Field("units", "Units file", FILE, None, filetypes=TXT,
+                   help="Blank = built-in sample units"),
+             Field("n", "Matchups", INT, None, default="10000",
+                   help="Used with a units file", when={"units": ["*"]}),
+         ]),
+
+    # ---------------------------------------------------------------- analyze
+    _analyze("summary", "Summary report", "Overall summary of a results file.",
+             [results_file()]),
+    _analyze("top", "Top units", "Best units by win rate.",
+             [results_file(), units_file(), Field("n", "How many", INT, None, default="20")]),
+    _analyze("unit", "One unit", "Stats for one unit ID.",
+             [results_file(), units_file(), Field("id", "Unit ID", INT, None, True)]),
+    _analyze("matchup", "One matchup", "Head to head between two unit IDs.",
+             [results_file(), Field("a", "Unit A ID", INT, None, True),
+              Field("b", "Unit B ID", INT, None, True)]),
+    _analyze("elo", "Elo ratings", "Elo ratings for every unit. Needs aggregated results "
+             "(batch_sim Aggregated format); use the iterative version for other formats.",
+             [results_file(), units_file(),
+              Field("csv", "Save to CSV", SAVE, None, filetypes=CSV),
+              Field("n", "Show top", TEXT, None, default="20", help="A number, or all")]),
+    _analyze("elo-iter", "Elo ratings (iterative)", "Match-by-match iterative Elo.",
+             [results_file(), units_file(),
+              Field("csv", "Save to CSV", SAVE, None, filetypes=CSV),
+              Field("n", "Show top", TEXT, None, default="20", help="A number, or all")]),
+    _analyze("game-stats", "Game stats report", "Needs extended results (batch_sim -e or -E).",
+             [results_file(), units_file(), Field("n", "How many", INT, None, default="10")]),
+    _analyze("ext-matchup", "Extended matchup", "Needs extended results.",
+             [results_file(), units_file(), Field("a", "Unit A ID", INT, None, True),
+              Field("b", "Unit B ID", INT, None, True)]),
+    _analyze("csv-stats", "Export unit stats CSV", "Per unit stats as CSV.",
+             [results_file(), units_file(),
+              Field("csv", "CSV file", SAVE, None, True, "unit_stats.csv", filetypes=CSV)]),
+    _analyze("csv-matchups", "Export matchups CSV", "Every matchup as CSV.",
+             [results_file(),
+              Field("csv", "CSV file", SAVE, None, True, "matchups.csv", filetypes=CSV)]),
+    _analyze("json", "Export stats JSON", "Per unit stats as JSON (shown below).",
+             [results_file(), units_file()]),
+    Tool("combat_bin", ANALYZE, "View combat log (.bin)", "parse_combat_bin.py", SCRIPT,
+         "Read a combat .bin file, or generate a sample one.",
+         fields=[
+             Field("file", "Combat .bin file", FILE, None, filetypes=BIN),
+             Field("gen", "Generate sample to", SAVE, "-g", filetypes=BIN),
+             Field("seed", "Seed", INT, "-s"),
+             Field("verbose", "Show every dice roll", FLAG, "-v"),
+         ]),
+    Tool("csv_query", ANALYZE, "CSV query tool (SQL)", "csv_query_tool", MODULE,
+         "Open the SQL query and charting app on a CSV export. "
+         "Needs: pip install duckdb pandas matplotlib",
+         cwd="scripts", gui=True,
+         fields=[Field("csv", "CSV file", FILE, None, filetypes=CSV)]),
+
+    # ---------------------------------------------------------------- rules
+    Tool("missing_rules", RULES, "Find missing rules", "scripts/find_missing_rules.py", SCRIPT,
+         "List special rules in a units file that the review matrix does not cover.",
+         fields=[
+             Field("units", "Units file", FILE, "--units", True, "docs/MERGED_ALL_TXT.txt",
+                   filetypes=TXT),
+             Field("matrix", "Review matrix", FILE, "--matrix",
+                   default="docs/special_rules_review_matrix.xlsx", filetypes=XLSX),
+             Field("out", "Report", SAVE, "-o", default="docs/missing_rules_report.txt"),
+             Field("unused", "Unused rules report", SAVE, "--unused-output",
+                   default="docs/unused_rules_report.txt"),
+         ]),
+    Tool("match_rules", RULES, "Match rules to units", "scripts/match_special_rules.py",
+         SCRIPT, "Find the first unit using each special rule.",
+         fields=[
+             Field("rules", "Rules CSV", FILE, "--rules",
+                   default="docs/special_rules_supergrouping.csv", filetypes=CSV),
+             Field("units", "Units file", FILE, "--units", default="docs/MERGED_ALL_TXT.txt",
+                   filetypes=TXT),
+             Field("out", "Results CSV", SAVE, "-o",
+                   default="docs/special_rules_match_results.csv", filetypes=CSV),
+         ]),
+    Tool("rules_matrix", RULES, "Generate rules matrix", "scripts/generate_rules_matrix.py",
+         SCRIPT, "Build the special rules review spreadsheet from the faction rules workbook.",
+         fields=[
+             Field("input", "Faction rules workbook", FILE, "--input",
+                   default="Faction Specific Army Rules.xlsx", filetypes=XLSX),
+             Field("out", "Matrix to write", SAVE, "-o",
+                   default="docs/special_rules_review_matrix.xlsx", filetypes=XLSX),
+         ]),
+]
+
+TOOLS_BY_ID: Dict[str, Tool] = {t.id: t for t in TOOLS}
+
+
+def categories() -> List[str]:
+    seen: List[str] = []
+    for t in TOOLS:
+        if t.category not in seen:
+            seen.append(t.category)
+    return seen
+
+
+def default_values(tool: Tool) -> Dict[str, object]:
+    vals: Dict[str, object] = {}
+    for f in tool.fields:
+        if f.kind == MODE and not f.default and f.modes:
+            vals[f.name] = next(iter(f.modes))
+        else:
+            vals[f.name] = f.default
+    return vals

@@ -934,5 +934,18 @@ def main():
     return 0 if all_passed else 1
 
 
+def _parse_cli(argv=None):
+    """Let the hardcoded defaults above be overridden from the command line."""
+    import argparse
+    global SOURCE_FILE, REDUCED_FILE, OUTPUT_WORKBOOK
+    ap = argparse.ArgumentParser(description="Validate a reduced loadout file against its merged source.")
+    ap.add_argument("--source", default=SOURCE_FILE, help="Merged source file (.json or .txt)")
+    ap.add_argument("--reduced", default=REDUCED_FILE, help="Reduced loadout file")
+    ap.add_argument("-o", "--output", default=OUTPUT_WORKBOOK, help="Excel report to write")
+    args = ap.parse_args(argv)
+    SOURCE_FILE, REDUCED_FILE, OUTPUT_WORKBOOK = args.source, args.reduced, args.output
+
+
 if __name__ == '__main__':
+    _parse_cli()
     exit(main())

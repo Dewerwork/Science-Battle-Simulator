@@ -142,8 +142,13 @@ def merge_all_factions(output_dir: Path) -> Path:
     return out_file
 
 
-def run() -> None:
-    output_dir = Path(OUTPUT_DIR).expanduser()
+def run(argv=None) -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description="Merge *.final.merged.txt files from opr_pipeline output into one JSON.")
+    ap.add_argument("output_dir", nargs="?", default=OUTPUT_DIR,
+                    help="opr_pipeline output directory holding faction subdirectories")
+    args = ap.parse_args(argv)
+    output_dir = Path(args.output_dir).expanduser()
 
     if not output_dir.exists():
         raise FileNotFoundError(f"Output directory not found: {output_dir}")
