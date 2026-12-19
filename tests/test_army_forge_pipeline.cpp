@@ -198,6 +198,22 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    // --- Faction-grouped JSON (extract_base_units.py -o *.json) keeps ranges --
+    {
+        auto parsed = UnitParser::parse_json_string(
+            "{\"factions\": [{\"name\": \"Test Faction\", \"units\": [\n"
+            "  \"Rifle Squad [FID:0000ABCD] [3] Q4+ D4+ | 60pts | -\",\n"
+            "  \"3x 24\\\" Rifle (A2), 3x Hand Weapon (A1)\",\n"
+            "  \"\"]}]}");
+        CHECK(parsed.units.size() == 1, "factions JSON unit parsed");
+        if (!parsed.units.empty()) {
+            const auto& u = parsed.units[0];
+            CHECK(u.faction.view() == "Test Faction", "faction name from JSON");
+            CHECK(u.max_range == 24, "escaped 24\\\" range survives JSON, got " << int(u.max_range));
+            CHECK(u.ai_type == AIType::Shooting, "rifle squad is a shooting unit");
+        }
+    }
+
     // --- Every generated loadout parses -------------------------------------
     {
         PipelineConfig cfg;
