@@ -289,6 +289,36 @@ private:
         if (victim.has_rule(RuleId::Vengeance)) r.vengeance += victim.unit->model_count;
     }
 
+    bool morale_test_passes(UnitView u) {
+        if (dice_.roll_quality_test(1, u.quality()).hits > 0) return true;
+        return u.has_rule(RuleId::Fearless) && dice_.roll_d6() >= 4;
+    }
+
+    void reanimate(UnitView u) {
+        u32 lost = 0;
+        for (u8 i = 0; i < u.unit->model_count; ++i) lost += u.state->models[i].wounds_taken;
+        u32 restored = dice_.roll_d6_target(lost, 5);
+        const u32 successes = restored;
+        for (u8 i = 0; i < u.unit->model_count && restored; ++i) {   // wounded survivors first
+            auto& m = u.state->models[i];
+            while (restored && m.is_alive() && m.wounds_taken) {
+                --m.wounds_taken; --restored;
+                if (!m.wounds_taken) m.state = ModelState::Healthy;
+            }
+        }
+        for (u8 i = 0; i < u.unit->model_count && restored; ++i) {   // then dead models
+            auto& m = u.state->models[i];
+            if (m.is_alive()) continue;
+            m.wounds_taken = static_cast<u8>(u.unit->models[i].tough - 1);
+            m.state = m.wounds_taken ? ModelState::Wounded : ModelState::Healthy;
+            ++u.state->alive_count;
+            --restored;
+            while (restored && m.wounds_taken) { --m.wounds_taken; --restored; }
+            if (!m.wounds_taken) m.state = ModelState::Healthy;
+        }
+        if (logger_ && successes) logger_->on_rule_triggered("Reanimation", "restored", successes - restored);
+    }
+
     void prepare_faction(bool a) {
         auto u = state_.view(a);
         if (u.has_rule(RuleId::Mend)) {
@@ -396,8 +426,19 @@ private:
                 }
             }
         }
+        // Reanimation: roll a die per lost wound/model; each 5+ restores one.
+        if (unit.has_rule(RuleId::ReanimationAura)) reanimate(unit);
+        // Versatile Reach: +2" charge if that brings the enemy into reach, otherwise +4" range.
+        if (unit.has_rule(RuleId::VersatileReachAura) && !unit.is_shaken() && state_.present(!is_unit_a) && !state_.in_melee) {
+            const int d = state_.distance_between();
+            const int charge = state_.get_charge_distance(*unit.unit, is_unit_a);
+            if (d > charge && d <= charge + 2 && unit.unit->ai_type != AIType::Shooting) unit.state->speed_spell += 1;
+            else unit.state->range_spell = std::max<u8>(unit.state->range_spell, 4);
+        }
         // Once-per-activation debuffs on the enemy apply to its next Morale Test / move.
         if (!unit.is_shaken() && state_.present(!is_unit_a) && state_.distance_between() <= 18) {
+            if (unit.has_rule(RuleId::FatigueDebuff) && !enemy.is_fatigued() && !morale_test_passes(enemy))
+                enemy.set_fatigued(true);
             if (unit.has_rule(RuleId::MoraleDebuff)) enemy.state->morale_penalty = true;
             if (unit.has_rule(RuleId::SpeedDebuff) && enemy.state->speed_spell > -2) enemy.state->speed_spell -= 2;
         }
@@ -764,6 +805,11 @@ private:
         u16 attacker_wounds = 0;
         u16 defender_wounds = 0;
 
+        attacker.state->scourge = defender.state->scourge = 0;
+        // Unwieldy: those weapons strike last when charging.
+        const bool attacker_fatigued_before = attacker.is_fatigued();
+        const bool unwieldy_last = is_charging && combat_.has_unwieldy_weapon(attacker);
+        const WeaponFilter charge_filter = unwieldy_last ? WeaponFilter::SKIP_UNWIELDY : WeaponFilter::ALL;
         const auto attacking_bearers = attacker.alive_count();
         const auto defending_bearers = defender.alive_count();
 
@@ -791,7 +837,7 @@ private:
             // Phase 2: Attacker's all weapons (if not destroyed)
             if (!attacker.is_out_of_action()) {
                 CombatResult atk_result = combat_.resolve_melee_phased(
-                    attacker, defender, is_charging, brace_dice, WeaponFilter::ALL, charge_distance);
+                    attacker, defender, is_charging, brace_dice, charge_filter, charge_distance);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
 
@@ -820,7 +866,7 @@ private:
             // Phase 2: Attacker's all weapons (if not destroyed)
             if (!attacker.is_out_of_action()) {
                 CombatResult atk_result = combat_.resolve_melee_phased(
-                    attacker, defender, is_charging, brace_dice, WeaponFilter::ALL, charge_distance);
+                    attacker, defender, is_charging, brace_dice, charge_filter, charge_distance);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
 
@@ -847,7 +893,7 @@ private:
         } else {
             // Normal order: attacker first (Brace reduces Impact)
             CombatResult atk_result = combat_.resolve_melee_phased(
-                attacker, defender, is_charging, brace_dice, WeaponFilter::ALL, charge_distance);
+                attacker, defender, is_charging, brace_dice, charge_filter, charge_distance);
             state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
             defender_wounds = atk_result.wounds_dealt;
 
@@ -879,6 +925,16 @@ private:
                     logger_->on_fatigue_changed(!is_unit_a, true, "struck_in_melee");
                 }
             }
+        }
+
+        if (unwieldy_last && !attacker.is_out_of_action() && !defender.is_out_of_action()) {
+            // The charger's Unwieldy weapons strike after everything else, in the same melee.
+            attacker.set_fatigued(attacker_fatigued_before);
+            CombatResult late = combat_.resolve_melee_phased(
+                attacker, defender, is_charging, 0, WeaponFilter::UNWIELDY_ONLY, charge_distance);
+            state_.stats.record_wounds(is_unit_a, late.wounds_dealt, late.models_killed);
+            defender_wounds = static_cast<u16>(defender_wounds + late.wounds_dealt);
+            attacker.set_fatigued(true);
         }
 
         // Both sides finish their strikes first. Each starting bearer triggers
@@ -914,8 +970,10 @@ private:
         // Fear(X) counts as dealing X extra wounds (added to wounds dealt TO opponent)
         // attacker_wounds = wounds attacker received = wounds defender dealt
         // defender_wounds = wounds defender received = wounds attacker dealt
-        u16 attacker_effective_wounds = attacker_wounds + defender.get_rule_value(RuleId::Fear);
-        u16 defender_effective_wounds = defender_wounds + attacker.get_rule_value(RuleId::Fear);
+        // Scourge phantom wounds count toward the melee result only.
+        u16 attacker_effective_wounds = attacker_wounds + defender.get_rule_value(RuleId::Fear) + attacker.state->scourge;
+        u16 defender_effective_wounds = defender_wounds + attacker.get_rule_value(RuleId::Fear) + defender.state->scourge;
+        attacker.state->scourge = defender.state->scourge = 0;
 
         // Morale checks for melee loser (compare effective wounds with Fear)
         // The unit that took more effective damage is the LOSER and must take morale

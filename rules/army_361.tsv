@@ -31,7 +31,7 @@ Alien Hives	FR-029	Special	Unique Hero	parser-key
 Alien Hives	FR-030	Special	Unpredictable Fighter	parser-key
 Alien Hives	FR-031	Special	Unpredictable Fighter Mark	parser-key
 Alien Hives	FR-032	Special	Unstoppable	parser-key
-Alien Hives	FR-033	Special	Unwieldy	excluded-unmapped
+Alien Hives	FR-033	Special	Unwieldy	parser-key
 Alien Hives	FR-034	Aura	Enhanced Hive Bond Aura	parser-key
 Alien Hives	FR-035	Aura	Furious Aura	parser-key
 Alien Hives	FR-036	Aura	Increased Shooting Range Aura	parser-key
@@ -128,7 +128,7 @@ Blood Prime Brothers	FR-091	Special	Enhanced Bloodborn	parser-key
 Blood Prime Brothers	FR-047	Special	Evasive	parser-key
 Blood Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Blood Prime Brothers	FR-048	Special	Mend	parser-key
-Blood Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
+Blood Prime Brothers	FR-100	Special	Pierce	parser-key
 Blood Prime Brothers	FR-015	Special	Precise	parser-key
 Blood Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Blood Prime Brothers	FR-049	Special	Re-Deployment	parser-key
@@ -158,7 +158,7 @@ Change Disciples	FR-104	Special	Enhanced Changebound	parser-key
 Change Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 Change Disciples	FR-106	Special	Lacerate	parser-key
 Change Disciples	FR-048	Special	Mend	parser-key
-Change Disciples	FR-107	Special	Scourge	excluded-unmapped
+Change Disciples	FR-107	Special	Scourge	parser-key
 Change Disciples	FR-108	Special	Unpredictable	parser-key
 Change Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 Change Disciples	FR-032	Special	Unstoppable	parser-key
@@ -397,7 +397,7 @@ Dark Prime Brothers	FR-223	Special	Enhanced Darkborn	parser-key
 Dark Prime Brothers	FR-047	Special	Evasive	parser-key
 Dark Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Dark Prime Brothers	FR-048	Special	Mend	parser-key
-Dark Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
+Dark Prime Brothers	FR-100	Special	Pierce	parser-key
 Dark Prime Brothers	FR-015	Special	Precise	parser-key
 Dark Prime Brothers	FR-224	Special	Rapid Ambush	parser-key
 Dark Prime Brothers	FR-019	Special	Ravage(X)	parser-key
@@ -429,12 +429,12 @@ Dwarf Guilds	FR-011	Special	Infiltrate	parser-key
 Dwarf Guilds	FR-099	Special	Melee Slayer	parser-key
 Dwarf Guilds	FR-048	Special	Mend	parser-key
 Dwarf Guilds	FR-246	Special	Precision Frenzy	parser-key
-Dwarf Guilds	FR-107	Special	Scourge	excluded-unmapped
+Dwarf Guilds	FR-107	Special	Scourge	parser-key
 Dwarf Guilds	FR-247	Special	Speed Debuff	parser-key
 Dwarf Guilds	FR-248	Special	Swift	parser-key
 Dwarf Guilds	FR-029	Special	Unique Hero	parser-key
 Dwarf Guilds	FR-032	Special	Unstoppable	parser-key
-Dwarf Guilds	FR-033	Special	Unwieldy	excluded-unmapped
+Dwarf Guilds	FR-033	Special	Unwieldy	parser-key
 Dwarf Guilds	FR-249	Aura	Enhanced Sturdy Aura	parser-key
 Dwarf Guilds	FR-250	Aura	Ignores Cover when Shooting Aura	parser-key
 Dwarf Guilds	FR-036	Aura	Increased Shooting Range Aura	parser-key
@@ -541,7 +541,7 @@ Havoc Brothers	FR-103	Special	Dangerous Terrain Debuff	parser-key
 Havoc Brothers	FR-311	Special	Enhanced Havocbound	parser-key
 Havoc Brothers	FR-105	Special	Heavy Impact(X)	parser-key
 Havoc Brothers	FR-048	Special	Mend	parser-key
-Havoc Brothers	FR-107	Special	Scourge	excluded-unmapped
+Havoc Brothers	FR-107	Special	Scourge	parser-key
 Havoc Brothers	FR-025	Special	Spell Resistance	parser-key
 Havoc Brothers	FR-108	Special	Unpredictable	parser-key
 Havoc Brothers	FR-030	Special	Unpredictable Fighter	parser-key
@@ -574,7 +574,7 @@ High Elf Fleets	FR-162	Special	Teleport	parser-key
 High Elf Fleets	FR-029	Special	Unique Hero	parser-key
 High Elf Fleets	FR-299	Special	Unpredictable Shooter	parser-key
 High Elf Fleets	FR-032	Special	Unstoppable	parser-key
-High Elf Fleets	FR-033	Special	Unwieldy	excluded-unmapped
+High Elf Fleets	FR-033	Special	Unwieldy	parser-key
 High Elf Fleets	FR-323	Special	Unwieldy Debuff	parser-key
 High Elf Fleets	FR-324	Aura	Enhanced Highborn Aura	parser-key
 High Elf Fleets	FR-131	Aura	Hit & Run Shooter Aura	parser-key
@@ -739,7 +739,7 @@ Knight Prime Brothers	FR-382	Special	Enhanced Knightborn	parser-key
 Knight Prime Brothers	FR-047	Special	Evasive	parser-key
 Knight Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Knight Prime Brothers	FR-048	Special	Mend	parser-key
-Knight Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
+Knight Prime Brothers	FR-100	Special	Pierce	parser-key
 Knight Prime Brothers	FR-015	Special	Precise	parser-key
 Knight Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Knight Prime Brothers	FR-049	Special	Re-Deployment	parser-key
@@ -772,7 +772,7 @@ Lust Disciples	FR-099	Special	Melee Slayer	parser-key
 Lust Disciples	FR-048	Special	Mend	parser-key
 Lust Disciples	FR-173	Special	Obliterate	parser-key
 Lust Disciples	FR-174	Special	Quick Shot	parser-key
-Lust Disciples	FR-107	Special	Scourge	excluded-unmapped
+Lust Disciples	FR-107	Special	Scourge	parser-key
 Lust Disciples	FR-108	Special	Unpredictable	parser-key
 Lust Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 Lust Disciples	FR-032	Special	Unstoppable	parser-key
@@ -823,7 +823,7 @@ Orc Marauders	FR-004	Special	Crossing Strike	parser-key
 Orc Marauders	FR-407	Special	Enhanced Ferocious	parser-key
 Orc Marauders	FR-105	Special	Heavy Impact(X)	parser-key
 Orc Marauders	FR-048	Special	Mend	parser-key
-Orc Marauders	FR-100	Special	Pierce	excluded-unmapped
+Orc Marauders	FR-100	Special	Pierce	parser-key
 Orc Marauders	FR-408	Special	Precision Charge	parser-key
 Orc Marauders	FR-159	Special	Protected	parser-key
 Orc Marauders	FR-409	Special	Rending Mark	parser-key
@@ -853,7 +853,7 @@ Plague Disciples	FR-105	Special	Heavy Impact(X)	parser-key
 Plague Disciples	FR-048	Special	Mend	parser-key
 Plague Disciples	FR-159	Special	Protected	parser-key
 Plague Disciples	FR-193	Special	Rapid Rush	parser-key
-Plague Disciples	FR-107	Special	Scourge	excluded-unmapped
+Plague Disciples	FR-107	Special	Scourge	parser-key
 Plague Disciples	FR-108	Special	Unpredictable	parser-key
 Plague Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 Plague Disciples	FR-032	Special	Unstoppable	parser-key
@@ -877,7 +877,7 @@ Prime Brothers	FR-005	Special	Cumbersome	parser-key
 Prime Brothers	FR-047	Special	Evasive	parser-key
 Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Prime Brothers	FR-048	Special	Mend	parser-key
-Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
+Prime Brothers	FR-100	Special	Pierce	parser-key
 Prime Brothers	FR-015	Special	Precise	parser-key
 Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Prime Brothers	FR-049	Special	Re-Deployment	parser-key
@@ -1142,7 +1142,7 @@ War Disciples	FR-171	Special	Melee Evasion	parser-key
 War Disciples	FR-048	Special	Mend	parser-key
 War Disciples	FR-072	Special	Piercing Charge	parser-key
 War Disciples	FR-077	Special	Purge	parser-key
-War Disciples	FR-107	Special	Scourge	excluded-unmapped
+War Disciples	FR-107	Special	Scourge	parser-key
 War Disciples	FR-108	Special	Unpredictable	parser-key
 War Disciples	FR-030	Special	Unpredictable Fighter	parser-key
 War Disciples	FR-032	Special	Unstoppable	parser-key
@@ -1191,7 +1191,7 @@ Watch Prime Brothers	FR-498	Special	Enhanced Watchborn	parser-key
 Watch Prime Brothers	FR-047	Special	Evasive	parser-key
 Watch Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Watch Prime Brothers	FR-048	Special	Mend	parser-key
-Watch Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
+Watch Prime Brothers	FR-100	Special	Pierce	parser-key
 Watch Prime Brothers	FR-015	Special	Precise	parser-key
 Watch Prime Brothers	FR-019	Special	Ravage(X)	parser-key
 Watch Prime Brothers	FR-049	Special	Re-Deployment	parser-key
@@ -1245,7 +1245,7 @@ Wolf Prime Brothers	FR-506	Special	Enhanced Wolfborn	parser-key
 Wolf Prime Brothers	FR-047	Special	Evasive	parser-key
 Wolf Prime Brothers	FR-099	Special	Melee Slayer	parser-key
 Wolf Prime Brothers	FR-048	Special	Mend	parser-key
-Wolf Prime Brothers	FR-100	Special	Pierce	excluded-unmapped
+Wolf Prime Brothers	FR-100	Special	Pierce	parser-key
 Wolf Prime Brothers	FR-015	Special	Precise	parser-key
 Wolf Prime Brothers	FR-514	Special	Primeborn	parser-key
 Wolf Prime Brothers	FR-019	Special	Ravage(X)	parser-key

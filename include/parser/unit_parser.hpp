@@ -906,6 +906,16 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"precisiontag", RuleId::PrecisionTag},
         {"piercing tag", RuleId::PiercingTag},
         {"piercingtag", RuleId::PiercingTag},
+        // v3.6.1 rules added in the Dec 2026 special rules review.
+        {"assault", RuleId::Assault},
+        {"pierce", RuleId::Pierce},
+        {"scourge", RuleId::Scourge},
+        {"unwieldy", RuleId::Unwieldy},
+        {"parry", RuleId::Parry},
+        {"artillery", RuleId::Artillery},
+        {"musician", RuleId::Musician},
+        {"fatigue debuff", RuleId::FatigueDebuff},
+        {"fatiguedebuff", RuleId::FatigueDebuff},
         // v3.6.1 names that reuse existing logic (special rules review, Dec 2026).
         {"enhanced darkborn aura", RuleId::EnhancedDarkborn},
         {"enhanceddarkbornaura", RuleId::EnhancedDarkborn},
@@ -1135,6 +1145,11 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             if (!std::isspace(c)) token += static_cast<char>(std::tolower(c));
         if (token == "ignorescoveraura" || token == "ignorescoverwhenshootingaura")
             continue; // Cover is excluded. Ignoring cover must not impose Indirect.
+        if (token == "aircraft") {
+            // Aircraft can't seize or contest objectives, so they can't win this format.
+            unit.reject_input("Aircraft (excluded: can't hold objectives)");
+            continue;
+        }
         // Army Forge equipment such as Combat Shields grants "Defense(X)":
         // the model counts as having Defense X+. Apply it to the stat line.
         if (token.starts_with("defense(") && token.ends_with(")")) {
@@ -1434,6 +1449,18 @@ inline bool UnitParser::parse_weapons(std::string_view line, Unit& unit) {
             // Add weapon reference to first model (simplified - all models share weapons)
             if (unit.model_count > 0) {
                 unit.models[0].add_weapon(idx);
+            }
+            // Assault: the weapon counts as both ranged and melee, so it also fights
+            // in melee alongside the unit's melee weapons.
+            if (weapon->is_ranged() && weapon->has_rule(RuleId::Assault)) {
+                if (unit.weapon_count >= unit.weapons.size()) {
+                    unit.reject_input("weapon profile capacity");
+                    continue;
+                }
+                Weapon melee = *weapon;
+                melee.range = 0;
+                u8 midx = unit.add_weapon(melee);
+                if (unit.model_count > 0) unit.models[0].add_weapon(midx);
             }
         } else {
             unit.reject_input(weapon_sv);

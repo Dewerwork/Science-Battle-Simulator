@@ -173,7 +173,9 @@ struct UnifiedCombatContext {
 enum class WeaponFilter : u8 {
     ALL,           // Use all weapons (default)
     COUNTER_ONLY,  // Only weapons with Counter rule
-    SKIP_COUNTER   // Only weapons WITHOUT Counter rule
+    SKIP_COUNTER,  // Only weapons WITHOUT Counter rule
+    SKIP_UNWIELDY, // Charging: weapons that strike in the normal order
+    UNWIELDY_ONLY  // Charging: Unwieldy weapons, which strike last
 };
 
 // ==============================================================================
@@ -780,7 +782,8 @@ private:
                     case RuleId::RangedSlayerAura: case RuleId::QuickShotMark: case RuleId::QuickShotAura:
                     case RuleId::EntrenchedBuff: case RuleId::GuardedBuff: case RuleId::SlayerMark:
                     case RuleId::PrecisionShootingMark: case RuleId::PiercingShootingMark:
-                    case RuleId::DefenseDebuff: case RuleId::CastingBuff: continue;
+                    case RuleId::DefenseDebuff: case RuleId::CastingBuff:
+                    case RuleId::VersatileDefenseAura: case RuleId::VersatileReachAura: case RuleId::ReanimationAura: continue;
                     default: break;
                 }
             }
@@ -1259,6 +1262,8 @@ private:
         if (shooting && distance > 12 && defender.has_rule(RuleId::EntrenchedBuff) && stationary_target(defender) &&
             !weapon.has_rule(RuleId::Unstoppable)) hit_delta("Entrenched",-1);
         if (attacker.has_rule(RuleId::PrecisionFighter)) hit_delta("Precision Fighter",!shooting);
+        // Artillery: +1 to hit on Hold against targets over 12" away.
+        if (shooting && !moved && distance > 12 && attacker.has_rule(RuleId::Artillery)) hit_delta("Artillery",1);
         if (attacker.has_rule(RuleId::PrecisionCharge)) hit_delta("Precision Charge",is_charge);
         if (attacker.has_rule(RuleId::PrecisionFrenzy)) hit_delta("Precision Frenzy",resources.kills);
         if (resources.precision_target) hit_delta("Precision Target",1);
@@ -1284,6 +1289,9 @@ private:
             // Versatile Defense: the defender picks -1 to hit while stationary
             // (or +1 Defense against weapons that would ignore it, below).
             if (defender.has_rule(RuleId::VersatileDefenseAura) && stationary) hit_delta("Versatile Defense",-1);
+            // Artillery: -1 to be hit from over 12" away while it hasn't moved this round.
+            if (shooting && distance > 12 && defender.has_rule(RuleId::Artillery) && !defender.state->moved)
+                hit_delta("Artillery",-1);
         }
         // v3.6.1 Indirect has no penalty for moving; without line of sight it changes nothing here.
 
@@ -1379,6 +1387,25 @@ private:
         // Recalculate normal_hits after blast multiplication
         ctx.normal_hits = ctx.hits - ctx.rending_hits;
 
+        // Parry(X): roll X dice per model (at most one per hit); each 6+ cancels a melee hit.
+        // The defender cancels the six-boosted hits first.
+        u32 parry_dice = 0;
+        if (!shooting && ctx.hits)
+            for (u8 i = 0; i < defender.weapon_count(); ++i) {
+                const Weapon& pw = defender.get_weapon(i);
+                if (pw.has_rule(RuleId::Parry))
+                    parry_dice += u32(pw.get_rule_value(RuleId::Parry)) * std::min(pw.count, defender.alive_count());
+            }
+        if (parry_dice) {
+            const u32 dice = std::min<u32>(ctx.hits, parry_dice);
+            u32 parried = dice_.roll_d6_target(dice, 6);
+            const u32 from_six = std::min(parried, ctx.rending_hits);
+            ctx.rending_hits -= from_six;
+            ctx.hits -= parried;
+            ctx.normal_hits = ctx.hits - ctx.rending_hits;
+            if (logger_ && parried) logger_->on_rule_triggered("Parry", "hits_cancelled", parried);
+        }
+
         // Log hits after modifiers
         if (logger_) {
             logger_->on_hits_after_modifiers(ctx.normal_hits, ctx.rending_hits, ctx.hits);
@@ -1388,6 +1415,8 @@ private:
         // Phase 7: DEFENSE_RESOLUTION
         // ============================================
         apply_all_phase_effects(CombatSubPhase::DEFENSE_RESOLUTION, ctx);
+        // Pierce ignores positive Defense modifiers; track the bonuses the target receives.
+        int defense_bonus = std::max<int>(0, ctx.defense_modifier);
 
         // Apply VersatileAttack AP bonus if chosen
         if (ctx.versatile_ap_chosen) {
@@ -1441,6 +1470,8 @@ private:
             ctx.effective_ap = static_cast<u8>(ctx.effective_ap - weapon.ap + std::max<u8>(weapon.ap, 4));
         const bool puncture = weapon.has_rule(RuleId::Puncture);
         if (puncture && defender.defense() <= 3) ctx.effective_ap += 2;
+        // Pierce: AP(+1) against targets over half the weapon's range away.
+        if (weapon.has_rule(RuleId::Pierce) && weapon.is_ranged() && 2 * distance > weapon.range) ++ctx.effective_ap;
         if (weapon.has_rule(RuleId::Destructive) && defender.above_half_for_decimate()) ++ctx.effective_ap;
         if (weapon.has_rule(RuleId::Decimate) && defender.above_half_for_decimate()) ctx.forces_defense_reroll = true;
         if (attacker.has_rule(RuleId::PiercingGrowth)) ctx.effective_ap += attacker.state->growth/2;
@@ -1461,18 +1492,27 @@ private:
         if (defender.has_rule(RuleId::Sturdy)) {
             bool applies = stationary || defender.has_rule_with_modifiers(RuleId::EnhancedSturdy);
             ctx.defense_modifier += applies;
+            defense_bonus += applies;
             if (logger_) logger_->on_defense_modifier("Sturdy",applies,applies ? "defense_roll" : "moved");
         }
         if (attacker.has_rule(RuleId::DefenseDebuff)) --ctx.defense_modifier;
         if (defender.has_rule(RuleId::VersatileDefenseAura) && stationary &&
-            (weapon.has_rule(RuleId::Lock_On) || weapon.has_rule(RuleId::Unstoppable))) ++ctx.defense_modifier;
+            (weapon.has_rule(RuleId::Lock_On) || weapon.has_rule(RuleId::Unstoppable))) {
+            ++ctx.defense_modifier;
+            ++defense_bonus;
+        }
         ctx.defense_modifier += defender.state->frenzy;
+        defense_bonus += defender.state->frenzy;
         if (logger_ && defender.state->frenzy)
             logger_->on_defense_modifier("Defensive Frenzy",defender.state->frenzy,"defense_roll");
         if (defender.state->defense_penalty && ctx.hits) {
             --ctx.defense_modifier;
             if (logger_) logger_->on_defense_modifier("Spell",-1,"defense_penalty");
             defender.state->defense_penalty = false;
+        }
+        if (weapon.has_rule(RuleId::Pierce) && defense_bonus) {
+            ctx.defense_modifier = static_cast<i8>(ctx.defense_modifier - defense_bonus);
+            if (logger_) logger_->on_defense_modifier("Pierce",-defense_bonus,"ignores_defense_bonus");
         }
 
         // Check if attacker has Warbound/Infected (extra wound on defense 1s)
@@ -1488,12 +1528,17 @@ private:
         u32 wounds_from_normal = 0;
         if (logger_) dice_.enable_roll_recording(true);
 
-        if (warbound_active) {
+        // Scourge: each unmodified 1 to block counts as 2 extra wounds for the melee
+        // result and the shooting Morale Test check, without removing models.
+        const bool scourge = weapon.has_rule(RuleId::Scourge);
+        u32 scourge_ones = 0;
+        if (warbound_active || scourge) {
             auto def_result = dice_.roll_defense_test_with_ones(
                 ctx.normal_hits, defense_target, ctx.effective_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
             wounds_from_normal = def_result.wounds;
-            extra_wounds_from_ones = def_result.ones;
-            if (def_result.ones > 0 && logger_) {
+            scourge_ones += scourge ? def_result.ones : 0;
+            extra_wounds_from_ones = warbound_active ? def_result.ones : 0;
+            if (warbound_active && def_result.ones > 0 && logger_) {
                 logger_->on_rule_triggered("Warbound", "extra_wounds_on_defense_1s", def_result.ones);
             }
         } else {
@@ -1551,12 +1596,13 @@ private:
             u8 rending_ap = ctx.effective_ap + six_ap;
             if (logger_) dice_.enable_roll_recording(true);
 
-            if (warbound_active) {
+            if (warbound_active || scourge) {
                 auto def_result = dice_.roll_defense_test_with_ones(
                     ctx.rending_hits, defense_target, rending_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
                 wounds_from_rending = def_result.wounds;
-                extra_wounds_from_ones += def_result.ones;
-                if (def_result.ones > 0 && logger_) {
+                scourge_ones += scourge ? def_result.ones : 0;
+                extra_wounds_from_ones += warbound_active ? def_result.ones : 0;
+                if (warbound_active && def_result.ones > 0 && logger_) {
                     logger_->on_rule_triggered("Warbound", "extra_wounds_on_defense_1s_rending", def_result.ones);
                 }
             } else {
@@ -1578,6 +1624,10 @@ private:
 
         u32 total_wounds = wounds_from_normal + wounds_from_rending + extra_wounds_from_ones;
         ctx.wounds = total_wounds;
+        if (scourge_ones) {
+            defender.state->scourge = static_cast<u16>(defender.state->scourge + 2 * scourge_ones);
+            if (logger_) logger_->on_rule_triggered("Scourge", "phantom_wounds", 2 * scourge_ones);
+        }
         for (auto id : {RuleId::EnhancedMischievous,RuleId::EnhancedScrapper,RuleId::EnhancedDevout,
                         RuleId::EnhancedTargetingVisor,RuleId::EnhancedHavocbound,RuleId::EnhancedWarbound,
                         RuleId::EnhancedWatchborn,RuleId::EnhancedFerocious,RuleId::EnhancedHighborn})
@@ -2314,6 +2364,7 @@ public:
 
         // Roll against a single defender snapshot. Commit casualties only
         // after every profile has resolved, in a stable damage order.
+        defender.state->scourge = 0;
         std::array<DamagePacket, MAX_WEAPONS_PER_MODEL * 2 + 1> packets{};
         size_t packet_count = 0;
         const int sergeant_idx = sergeant_weapon(attacker, false);
@@ -2383,6 +2434,12 @@ public:
     }
 
     // Check if a unit has any melee weapon with the Counter rule
+    static bool has_unwieldy_weapon(const UnitView& unit) {
+        for (u8 i = 0; i < unit.weapon_count(); ++i)
+            if (unit.get_weapon(i).is_melee() && unit.get_weapon(i).has_rule(RuleId::Unwieldy)) return true;
+        return false;
+    }
+
     static bool has_counter_weapon(const UnitView& unit) {
         for (u8 i = 0; i < unit.weapon_count(); ++i) {
             const Weapon& w = unit.get_weapon(i);
@@ -2407,7 +2464,7 @@ public:
         // Impact(X) / Heavy Impact(X): when charging and not Fatigued, roll X dice per
         // model, each 2+ is one hit (AP 0 for Impact, AP 1 for Heavy Impact).
         // brace_dice: the defender's total Brace(X) reduction (0 if it is Fatigued).
-        if (is_charging && !attacker.is_fatigued()) {
+        if (is_charging && !attacker.is_fatigued() && weapon_filter != WeaponFilter::UNWIELDY_ONLY) {
             for (const bool heavy : {false, true}) {
                 const RuleId id = heavy ? RuleId::HeavyImpact : RuleId::Impact;
                 if (!attacker.has_rule(id)) continue;
@@ -2457,7 +2514,8 @@ public:
                               " vs " + defender.unit->name.c_str() + charge_str;
         }
 
-        if (!defender.is_out_of_action()) special_strike(attacker,defender,false,result);
+        if (!defender.is_out_of_action() && weapon_filter != WeaponFilter::UNWIELDY_ONLY)
+            special_strike(attacker,defender,false,result);
         // Process each melee weapon using phased resolution
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             if (defender.is_out_of_action()) break;
@@ -2468,6 +2526,9 @@ public:
             bool has_counter = w.has_rule(RuleId::Counter);
             if (weapon_filter == WeaponFilter::COUNTER_ONLY && !has_counter) continue;
             if (weapon_filter == WeaponFilter::SKIP_COUNTER && has_counter) continue;
+            const bool unwieldy = w.has_rule(RuleId::Unwieldy);
+            if (weapon_filter == WeaponFilter::SKIP_UNWIELDY && unwieldy) continue;
+            if (weapon_filter == WeaponFilter::UNWIELDY_ONLY && !unwieldy) continue;
 
             // Limited: skip if already used
             if (w.has_rule(RuleId::Limited)) {
@@ -2662,8 +2723,17 @@ public:
         bool needs_test = false;
         const char* trigger_reason = "";
 
-        // At half strength
-        if (unit.is_at_half_strength() && !unit.is_shaken() && !unit.is_routed()) {
+        // At half strength. Scourge phantom wounds from shooting count toward this check.
+        u16 phantom = is_from_melee ? 0 : unit.state->scourge;
+        unit.state->scourge = 0;
+        bool half = unit.is_at_half_strength();
+        if (!half && phantom) {
+            u16 initial = 0;
+            for (u8 i = 0; i < unit.unit->model_count; ++i) initial += unit.unit->models[i].tough;
+            const u16 left = unit.total_wounds_remaining();
+            half = (left > phantom ? left - phantom : 0) * 2 <= initial;
+        }
+        if (half && !unit.is_shaken() && !unit.is_routed()) {
             needs_test = true;
             trigger_reason = "half_strength";
         }

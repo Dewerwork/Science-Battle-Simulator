@@ -239,6 +239,130 @@ struct P2Scenarios {
             expect("Speed Debuff: does not stack past -2\"", s.view_b().state->speed_spell, -2);
         }
 
+        // ---- The last ten v3.6.1 rules (Aircraft is excluded) ----
+        {
+            bool rejected = false;
+            auto parsed = UnitParser::parse_string("Jet [1] Q4+ D4+ | 100pts | Aircraft\nFist (A1)\n", "Alien Hives");
+            rejected = parsed.units.size() == 1 && !parsed.units.front().input_issue.view().empty();
+            expect("Aircraft loadouts are excluded", rejected, 1);
+        }
+        expect("Assault: the gun also fights in melee",
+               mean("Hero", "24\" Gun (A12, Assault)", T, true, false, 1, false, nullptr), base);
+        expect("Assault: alongside the melee weapons",
+               mean("Hero", "24\" Gun (A12, Assault), Blade (A12)", T, true, false, 1, false, nullptr), 2 * base);
+        sh("Pierce: AP(+1) beyond half range", "Hero", ", Pierce", T, 12 * 0.5 * 4 / 6., 18);
+        sh("Pierce: no AP within half range", "Hero", ", Pierce", T, base, 12);
+        sh("Sturdy without Pierce", "Hero", "", T + ", Sturdy", 12 * 0.5 * 2 / 6., 12);
+        sh("Pierce ignores Sturdy's +1 Defense", "Hero", ", Pierce", T + ", Sturdy", base, 12);
+        expect("Scourge: 2 phantom wounds per Defense 1",
+               mean("Hero", gun + ", Scourge)", T, false, false, 12, false, nullptr,
+                    [](GameState& g) { return double(g.view_b().state->scourge); }), 2.0);
+        sh("Scourge: real wounds unchanged", "Hero", ", Scourge", T, base);
+        {
+            // Tough(6) with 2 wounds is above half; 2 phantom wounds push it to the Morale Test.
+            Unit v = unit("Def [1] Q6+ D4+ | 100pts | Tough(6)", "Fist (A1)");
+            Unit o = unit("Att [1] Q4+ D4+ | 100pts | Hero", "Fist (A1)");
+            auto shaken_rate = [&](u16 phantom) {
+                double shaken = 0; const int n = 4000;
+                for (int i = 0; i < n; ++i) {
+                    s.init(o, v);
+                    s.view_b().state->models[0].wounds_taken = 2;
+                    s.view_b().state->scourge = phantom;
+                    game.combat_.check_morale(s.view_b(), false, 0, 0, false);
+                    shaken += s.view_b().is_shaken() || s.view_b().is_routed();
+                }
+                return shaken / n;
+            };
+            expect("Scourge phantom wounds trigger the half-strength test", shaken_rate(2), 5 / 6.);
+            expect("No phantom wounds: no test", shaken_rate(0), 0.0);
+        }
+        {
+            Unit a = unit("Att [1] Q4+ D4+ | 100pts | Hero", "Blade (A12)");
+            Unit b = unit("Def [1] Q4+ D4+ | 100pts | Tough(60)", "Shield (A1, Parry(3))");
+            double total = 0; const int n = 20000;
+            for (int i = 0; i < n; ++i) {
+                s.init(a, b); s.pos_a = 0; s.pos_b = 1;
+                total += game.combat_.resolve_melee_phased(s.view_a(), s.view_b(), false).wounds_dealt;
+            }
+            expect("Parry(3) defender", total / n, (6 - 0.5) * 0.5);
+        }
+        {
+            // Unwieldy: a charger with only Unwieldy weapons is killed before it strikes.
+            auto charge = [&](const std::string& weapon) {
+                Unit a = unit("Att [1] Q4+ D4+ | 100pts | Hero", weapon);
+                Unit b2 = unit("Def [1] Q2+ D4+ | 100pts | Tough(60)", "Fist (A12, AP(4))");
+                double dealt = 0; const int n = 4000;
+                for (int i = 0; i < n; ++i) {
+                    s.init(a, b2); s.pos_a = 0; s.pos_b = 1; s.in_melee = true;
+                    s.view_b().state->activated = true;
+                    game.execute_melee_round(true, true, 1);
+                    dealt += s.view_b().model_wounds_taken(0);
+                }
+                return dealt / n;
+            };
+            expect("Charging without Unwieldy strikes first", charge("Blade (A12)"), base);
+            expect("Unwieldy: strikes last when charging", charge("Blade (A12, Unwieldy)"), 0.0);
+        }
+        sh("Artillery: +1 to hit on Hold over 12\"", "Artillery", "", T, 4.0, 18);
+        sh("Artillery: not after moving", "Artillery", "", T, base, 18, true);
+        sh("Artillery target: -1 to be hit from over 12\"", "Hero", "", T + ", Artillery", 2.0, 18);
+        sh("Artillery target: not within 12\"", "Hero", "", T + ", Artillery", base, 12);
+        expect("Musician: Advance 7\"", int(MovementCalculator::calculate_move_distance(
+            unit("M [1] Q4+ D4+ | 100pts | Musician", "Fist (A1)"), nullptr, MovementContext::MoveType::ADVANCE)), 7);
+        expect("Musician: Rush 13\"", int(MovementCalculator::calculate_move_distance(
+            unit("M [1] Q4+ D4+ | 100pts | Musician", "Fist (A1)"), nullptr, MovementContext::MoveType::RUSH)), 13);
+        {
+            Unit a = unit("Att [1] Q4+ D4+ | 100pts | Fatigue Debuff", "Fist (A1)");
+            Unit b = unit("Def [1] Q4+ D4+ | 100pts | Tough(60)", "Fist (A1)");
+            double fatigued = 0; const int n = 4000;
+            for (int i = 0; i < n; ++i) {
+                s.init(a, b); s.pos_a = -12; s.pos_b = 6;
+                game.activate_unit(true);
+                fatigued += s.view_b().is_fatigued();
+            }
+            expect("Fatigue Debuff: enemy fails Q4+ half the time", fatigued / n, 0.5);
+        }
+        {
+            Unit a = unit("Att [1] Q4+ D4+ | 100pts | Tough(6), Reanimation Aura", "Fist (A1)");
+            Unit b = unit("Def [1] Q4+ D4+ | 100pts | Tough(60)", "Fist (A1)");
+            Unit sq = unit("Squad [3] Q4+ D4+ | 100pts | Reanimation Aura", "3x Fist (A1)");
+            double left = 0, revived = 0; const int n = 4000;
+            for (int i = 0; i < n; ++i) {
+                s.init(a, b); s.pos_a = -30; s.pos_b = 30;
+                s.view_a().state->models[0].wounds_taken = 3;
+                s.view_a().state->models[0].state = ModelState::Wounded;
+                game.activate_unit(true);
+                left += s.view_a().model_wounds_taken(0);
+                s.init(sq, b); s.pos_a = -30; s.pos_b = 30;
+                s.view_a().apply_wound_to_model(0); s.view_a().apply_wound_to_model(1);
+                game.activate_unit(true);
+                revived += s.view_a().alive_count();
+            }
+            expect("Reanimation: wounds back on 5+", left / n, 3 - 3 / 3.);
+            expect("Reanimation: models back on 5+", revived / n, 1 + 2 / 3.);
+        }
+        {
+            Unit vr = unit("Att [1] Q4+ D4+ | 100pts | Versatile Reach Aura", "Fist (A1)");
+            Unit plain = unit("Att [1] Q4+ D4+ | 100pts | Hero", "Fist (A1)");
+            Unit gunner = unit("Att [1] Q4+ D4+ | 100pts | Versatile Reach Aura", "24\" Gun (A1)");
+            Unit b = unit("Def [1] Q4+ D4+ | 100pts | Tough(60)", "Fist (A1)");
+            // Charging at 14" shows up as melee wounds (Fist A1: 0.25 per charge on average).
+            auto charged = [&](const Unit& u) {
+                double w = 0; const int n = 4000;
+                for (int i = 0; i < n; ++i) {
+                    s.init(u, b); s.pos_a = 0; s.pos_b = 14; s.view_b().state->activated = true;
+                    game.activate_unit(true);
+                    w += s.view_b().model_wounds_taken(0);
+                }
+                return w / n;
+            };
+            expect("Versatile Reach: +2\" charge reaches 14\"", charged(vr), 0.25);
+            expect("Without it: no charge at 14\"", charged(plain), 0.0);
+            s.init(gunner, b); s.pos_a = 0; s.pos_b = 40;
+            game.activate_unit(true);
+            expect("Versatile Reach: +4\" range otherwise", s.view_a().state->range_spell, 4);
+        }
+
         std::cout << (failures ? "FAILED " : "All rule averages passed ") << failures << "\n";
         return failures ? 1 : 0;
     }

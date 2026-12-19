@@ -484,6 +484,7 @@ enum class RuleId : u16 {
     Slayer, PrecisionFighter, QuickThrow, PrecisionCharge,
     Brace, RapidRush,
     PiercingDebuff, IgnoresRegeneration, Obliterate, Sergeant, SpellAmplifier, RapidAdvance,
+    Assault, Pierce, Scourge, Unwieldy, Parry, Artillery, Musician,
     COUNT // Total number of rules
 };
 
