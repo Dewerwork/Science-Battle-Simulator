@@ -419,10 +419,6 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         // Buff variants (same effect as auras)
         {"stealth buff", RuleId::Stealth},
         {"stealthbuff", RuleId::Stealth},
-        {"regeneration buff", RuleId::Regeneration},
-        {"regenerationbuff", RuleId::Regeneration},
-        {"bane in melee buff", RuleId::Bane},
-        {"baneinmeleebuff", RuleId::Bane},
 
         // Mark variants (same effect as auras)
         {"relentless mark", RuleId::Relentless},
@@ -431,8 +427,6 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"rendinginmeleemark", RuleId::Rending},
         {"furious mark", RuleId::Furious},
         {"furiousmark", RuleId::Furious},
-        {"bane mark", RuleId::Bane},
-        {"banemark", RuleId::Bane},
 
         // === Category A: Simple Modifier Auras ===
         {"evasive aura", RuleId::Evasive},
@@ -675,24 +669,16 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"precisionfighterbuff", RuleId::PrecisionFighterBuff},
         {"precision shooter buff", RuleId::PrecisionShooterBuff},
         {"precisionshooterbuff", RuleId::PrecisionShooterBuff},
-        {"bane in melee buff", RuleId::BaneInMeleeBuff},
-        {"baneinmeleebuff", RuleId::BaneInMeleeBuff},
         {"primal boost buff", RuleId::PrimalBoostBuff},
         {"primalboostbuff", RuleId::PrimalBoostBuff},
         {"precision attacks buff", RuleId::PrecisionAttacksBuff},
         {"precisionattacksbuff", RuleId::PrecisionAttacksBuff},
 
         // === Category K: Mark Rules ===
-        {"unpredictable fighter mark", RuleId::UnpredictableFighterMark},
-        {"unpredictablefightermark", RuleId::UnpredictableFighterMark},
         {"unstoppable shooting mark", RuleId::UnstoppableShootingMark},
         {"unstoppableshootingmark", RuleId::UnstoppableShootingMark},
-        {"shred mark", RuleId::ShredMark},
-        {"shredmark", RuleId::ShredMark},
         {"piercing shooting mark", RuleId::PiercingShootingMark},
         {"piercingshootingmark", RuleId::PiercingShootingMark},
-        {"precision fighting mark", RuleId::PrecisionFightingMark},
-        {"precisionfightingmark", RuleId::PrecisionFightingMark},
         {"slayer mark", RuleId::SlayerMark},
         {"slayermark", RuleId::SlayerMark},
         {"relentless mark", RuleId::RelentlessMark},
@@ -703,8 +689,6 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"furiousmark", RuleId::FuriousMark},
         {"indirect mark", RuleId::IndirectMark},
         {"indirectmark", RuleId::IndirectMark},
-        {"bane mark", RuleId::BaneMark},
-        {"banemark", RuleId::BaneMark},
         {"precision shooting mark", RuleId::PrecisionShootingMark},
         {"precisionshootingmark", RuleId::PrecisionShootingMark},
         {"quick shot mark", RuleId::QuickShotMark},
@@ -808,12 +792,8 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"swiftaura", RuleId::Swift},
         {"rapid blink boost aura", RuleId::RapidBlinkBoostAura},
         {"rapidblinkboostaura", RuleId::RapidBlinkBoostAura},
-        {"rapid advance aura", RuleId::RapidAdvanceAura},
-        {"rapidadvanceaura", RuleId::RapidAdvanceAura},
         {"lustbound boost aura", RuleId::LustboundBoostAura},
         {"lustboundboostaura", RuleId::LustboundBoostAura},
-        {"bounding aura", RuleId::BoundingAura},
-        {"boundingaura", RuleId::BoundingAura},
         {"highborn boost aura", RuleId::HighbornBoostAura},
         {"highbornboostaura", RuleId::HighbornBoostAura},
         {"speed feat aura", RuleId::SpeedFeatAura},
@@ -830,8 +810,6 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"protectivedome", RuleId::ProtectiveDome},
         {"guarded buff", RuleId::Sturdy},
         {"guardedbuff", RuleId::Sturdy},
-        {"regeneration buff", RuleId::RegenerationBuff},
-        {"regenerationbuff", RuleId::RegenerationBuff},
         {"entrenched buff", RuleId::EntrenchedBuff},
         {"entrenchedbuff", RuleId::EntrenchedBuff},
         {"self-repair boost buff", RuleId::SelfRepairBoostBuff},
@@ -840,20 +818,10 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"couragebuff", RuleId::CourageBuff},
         {"steadfast buff", RuleId::SteadfastBuff},
         {"steadfastbuff", RuleId::SteadfastBuff},
-        {"no retreat buff", RuleId::NoRetreatBuff},
-        {"noretreatbuff", RuleId::NoRetreatBuff},
-        {"rapid advance buff", RuleId::RapidAdvanceBuff},
-        {"rapidadvancebuff", RuleId::RapidAdvanceBuff},
         {"swift buff", RuleId::Swift},
         {"swiftbuff", RuleId::Swift},
-        {"speed buff", RuleId::SpeedBuff},
-        {"speedbuff", RuleId::SpeedBuff},
-        {"increased shooting range mark", RuleId::IncreasedShootingRangeMark},
-        {"increasedshootingrangemark", RuleId::IncreasedShootingRangeMark},
         {"extended buff range", RuleId::ExtendedBuffRange},
         {"extendedbuffrange", RuleId::ExtendedBuffRange},
-        {"increased shooting range buff", RuleId::IncreasedShootingRangeBuff},
-        {"increasedshootingrangebuff", RuleId::IncreasedShootingRangeBuff},
         {"casting buff", RuleId::CastingBuff},
         {"castingbuff", RuleId::CastingBuff},
 
@@ -938,8 +906,192 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"precisiontag", RuleId::PrecisionTag},
         {"piercing tag", RuleId::PiercingTag},
         {"piercingtag", RuleId::PiercingTag},
+        // v3.6.1 rules added in the Dec 2026 special rules review.
+        {"assault", RuleId::Assault},
+        {"pierce", RuleId::Pierce},
+        {"scourge", RuleId::Scourge},
+        {"unwieldy", RuleId::Unwieldy},
+        {"parry", RuleId::Parry},
+        {"artillery", RuleId::Artillery},
+        {"musician", RuleId::Musician},
+        {"fatigue debuff", RuleId::FatigueDebuff},
+        {"fatiguedebuff", RuleId::FatigueDebuff},
+        // v3.6.1 names that reuse existing logic (special rules review, Dec 2026).
+        {"enhanced darkborn aura", RuleId::EnhancedDarkborn},
+        {"enhanceddarkbornaura", RuleId::EnhancedDarkborn},
+        {"enhanced plaguebound aura", RuleId::EnhancedPlaguebound},
+        {"enhancedplagueboundaura", RuleId::EnhancedPlaguebound},
+        {"enhanced wolfborn aura", RuleId::EnhancedWolfborn},
+        {"enhancedwolfbornaura", RuleId::EnhancedWolfborn},
+        {"enhanced lustbound aura", RuleId::EnhancedLustbound},
+        {"enhancedlustboundaura", RuleId::EnhancedLustbound},
+        {"enhanced warbound aura", RuleId::EnhancedWarbound},
+        {"enhancedwarboundaura", RuleId::EnhancedWarbound},
+        {"enhanced bloodborn aura", RuleId::EnhancedBloodborn},
+        {"enhancedbloodbornaura", RuleId::EnhancedBloodborn},
+        {"enhanced knightborn aura", RuleId::EnhancedKnightborn},
+        {"enhancedknightbornaura", RuleId::EnhancedKnightborn},
+        {"enhanced watchborn aura", RuleId::EnhancedWatchborn},
+        {"enhancedwatchbornaura", RuleId::EnhancedWatchborn},
+        {"enhanced changebound aura", RuleId::EnhancedChangebound},
+        {"enhancedchangeboundaura", RuleId::EnhancedChangebound},
+        {"enhanced sturdy aura", RuleId::EnhancedSturdy},
+        {"enhancedsturdyaura", RuleId::EnhancedSturdy},
+        {"enhanced ferocious aura", RuleId::EnhancedFerocious},
+        {"enhancedferociousaura", RuleId::EnhancedFerocious},
+        {"enhanced infected aura", RuleId::EnhancedWarbound},
+        {"enhancedinfectedaura", RuleId::EnhancedWarbound},
+        {"enhanced scurry aura", RuleId::EnhancedScurry},
+        {"enhancedscurryaura", RuleId::EnhancedScurry},
+        {"enhanced devout aura", RuleId::EnhancedDevout},
+        {"enhanceddevoutaura", RuleId::EnhancedDevout},
+        {"enhanced guerrilla aura", RuleId::EnhancedHarassing},
+        {"enhancedguerrillaaura", RuleId::EnhancedHarassing},
+        {"enhanced scrapper aura", RuleId::EnhancedScrapper},
+        {"enhancedscrapperaura", RuleId::EnhancedScrapper},
+        {"enhanced clan warrior aura", RuleId::EnhancedBloodborn},
+        {"enhancedclanwarrioraura", RuleId::EnhancedBloodborn},
+        {"enhanced machine-fog aura", RuleId::EnhancedChangebound},
+        {"enhancedmachine-fogaura", RuleId::EnhancedChangebound},
+        {"enhanced shadowborn aura", RuleId::EnhancedShadowborn},
+        {"enhancedshadowbornaura", RuleId::EnhancedShadowborn},
+        {"enhanced rapid blink aura", RuleId::EnhancedRapidBlink},
+        {"enhancedrapidblinkaura", RuleId::EnhancedRapidBlink},
+        {"enhanced guardian aura", RuleId::EnhancedGuardian},
+        {"enhancedguardianaura", RuleId::EnhancedGuardian},
+        {"enhanced harassing aura", RuleId::EnhancedHarassing},
+        {"enhancedharassingaura", RuleId::EnhancedHarassing},
+        {"enhanced targeting visor aura", RuleId::EnhancedTargetingVisor},
+        {"enhancedtargetingvisoraura", RuleId::EnhancedTargetingVisor},
+        {"enhanced havocbound aura", RuleId::EnhancedHavocbound},
+        {"enhancedhavocboundaura", RuleId::EnhancedHavocbound},
+        {"enhanced mischievous aura", RuleId::EnhancedMischievous},
+        {"enhancedmischievousaura", RuleId::EnhancedMischievous},
+        {"enhanced hold the line aura", RuleId::EnhancedHoldTheLine},
+        {"enhancedholdthelineaura", RuleId::EnhancedHoldTheLine},
+        {"enhanced hive bond aura", RuleId::EnhancedHiveBond},
+        {"enhancedhivebondaura", RuleId::EnhancedHiveBond},
+        {"enhanced highborn aura", RuleId::EnhancedHighborn},
+        {"enhancedhighbornaura", RuleId::EnhancedHighborn},
+        {"enhanced guerrilla", RuleId::EnhancedHarassing},
+        {"enhancedguerrilla", RuleId::EnhancedHarassing},
+        {"enhanced primal buff", RuleId::EnhancedBloodborn},
+        {"enhancedprimalbuff", RuleId::EnhancedBloodborn},
+        {"enhanced self-repair buff", RuleId::EnhancedPlaguebound},
+        {"enhancedself-repairbuff", RuleId::EnhancedPlaguebound},
+        {"enhanced shadowborn buff", RuleId::EnhancedShadowborn},
+        {"enhancedshadowbornbuff", RuleId::EnhancedShadowborn},
+        {"teleport aura", RuleId::Teleport},
+        {"teleportaura", RuleId::Teleport},
+        {"infiltrate aura", RuleId::Infiltrate},
+        {"infiltrateaura", RuleId::Infiltrate},
+        {"dash aura", RuleId::Dash},
+        {"dashaura", RuleId::Dash},
+        {"bounding aura", RuleId::Bounding},
+        {"boundingaura", RuleId::Bounding},
+        {"predator aura", RuleId::Predator},
+        {"predatoraura", RuleId::Predator},
+        {"predator shooter aura", RuleId::PredatorShooter},
+        {"predatorshooteraura", RuleId::PredatorShooter},
+        {"piercing charge aura", RuleId::PiercingCharge},
+        {"piercingchargeaura", RuleId::PiercingCharge},
+        {"piercing marksman aura", RuleId::PiercingMarksman},
+        {"piercingmarksmanaura", RuleId::PiercingMarksman},
+        {"protected aura", RuleId::Protected},
+        {"protectedaura", RuleId::Protected},
+        {"protection feat aura", RuleId::ProtectionFeat},
+        {"protectionfeataura", RuleId::ProtectionFeat},
+        {"screened aura", RuleId::Changebound},
+        {"screenedaura", RuleId::Changebound},
+        {"spell resistance aura", RuleId::SpellResistance},
+        {"spellresistanceaura", RuleId::SpellResistance},
+        {"increased shooting range aura", RuleId::IncreasedShootingRange},
+        {"increasedshootingrangeaura", RuleId::IncreasedShootingRange},
+        {"rending in melee", RuleId::Rending},
+        {"rendinginmelee", RuleId::Rending},
+        {"counter in melee", RuleId::Counter},
+        {"counterinmelee", RuleId::Counter},
+        {"unstoppable in melee", RuleId::Unstoppable},
+        {"unstoppableinmelee", RuleId::Unstoppable},
+        {"unstoppable when shooting", RuleId::Unstoppable},
+        {"unstoppablewhenshooting", RuleId::Unstoppable},
+        {"shred in melee", RuleId::Shred},
+        {"shredinmelee", RuleId::Shred},
+        {"shred when shooting", RuleId::Shred},
+        {"shredwhenshooting", RuleId::Shred},
+        {"rapid rush buff", RuleId::RapidRush},
+        {"rapidrushbuff", RuleId::RapidRush},
+        {"thrust in melee buff", RuleId::Thrust},
+        {"thrustinmeleebuff", RuleId::Thrust},
+        {"counter in melee buff", RuleId::Counter},
+        {"counterinmeleebuff", RuleId::Counter},
+        {"furious buff", RuleId::Furious},
+        {"furiousbuff", RuleId::Furious},
+        {"bane in melee buff", RuleId::Bane},
+        {"baneinmeleebuff", RuleId::Bane},
+        {"regeneration buff", RuleId::Regeneration},
+        {"regenerationbuff", RuleId::Regeneration},
+        {"no retreat buff", RuleId::NoRetreat},
+        {"noretreatbuff", RuleId::NoRetreat},
+        {"increased shooting range buff", RuleId::IncreasedShootingRange},
+        {"increasedshootingrangebuff", RuleId::IncreasedShootingRange},
+        {"unstoppable mark", RuleId::Unstoppable},
+        {"unstoppablemark", RuleId::Unstoppable},
+        {"rending mark", RuleId::Rending},
+        {"rendingmark", RuleId::Rending},
+        {"shred mark", RuleId::Shred},
+        {"shredmark", RuleId::Shred},
+        {"bane mark", RuleId::Bane},
+        {"banemark", RuleId::Bane},
+        {"unpredictable shooter mark", RuleId::UnpredictableShooter},
+        {"unpredictableshootermark", RuleId::UnpredictableShooter},
+        {"precision fighting mark", RuleId::PrecisionFighter},
+        {"precisionfightingmark", RuleId::PrecisionFighter},
+        {"unpredictable fighter mark", RuleId::UnpredictableFighter},
+        {"unpredictablefightermark", RuleId::UnpredictableFighter},
+        {"increased shooting range mark", RuleId::IncreasedShootingRange},
+        {"increasedshootingrangemark", RuleId::IncreasedShootingRange},
+        {"unique hero", RuleId::Hero},
+        {"uniquehero", RuleId::Hero},
+        {"ignores regeneration", RuleId::IgnoresRegeneration},
+        {"ignoresregeneration", RuleId::IgnoresRegeneration},
+        {"bravery aura", RuleId::MoraleBoost},
+        {"braveryaura", RuleId::MoraleBoost},
+        {"bravery buff", RuleId::MoraleBoost},
+        {"braverybuff", RuleId::MoraleBoost},
+        {"banner", RuleId::MoraleBoost},
+        {"piercing debuff", RuleId::PiercingDebuff},
+        {"piercingdebuff", RuleId::PiercingDebuff},
+        {"speed buff", RuleId::Fast},
+        {"speedbuff", RuleId::Fast},
+        {"speed feat", RuleId::SpeedFeatAura},
+        {"speedfeat", RuleId::SpeedFeatAura},
+        {"obliterate", RuleId::Obliterate},
+        {"sergeant", RuleId::Sergeant},
+        {"spell amplifier", RuleId::SpellAmplifier},
+        {"spellamplifier", RuleId::SpellAmplifier},
+        {"versatile defense", RuleId::VersatileDefenseAura},
+        {"versatiledefense", RuleId::VersatileDefenseAura},
+        {"rapid advance", RuleId::RapidAdvance},
+        {"rapidadvance", RuleId::RapidAdvance},
+        {"rapid advance aura", RuleId::RapidAdvance},
+        {"rapidadvanceaura", RuleId::RapidAdvance},
+        {"rapid advance buff", RuleId::RapidAdvance},
+        {"rapidadvancebuff", RuleId::RapidAdvance},
     };
     return map;
+}
+
+// Rules about cover, terrain and transports. The simulation has none of these, so
+// they are accepted with no effect instead of making the loadout unrankable.
+inline bool excluded_noop_rule(std::string_view rule) {
+    std::string token;
+    for (unsigned char c : rule) {
+        if (c == '(') break;
+        if (!std::isspace(c)) token += static_cast<char>(std::tolower(c));
+    }
+    return token == "ignorescover" || token == "ignorescoverwhenshooting" || token == "transport" ||
+           token == "groundeddefense" || token == "groundeddefenseaura" || token == "groundedevasion";
 }
 
 inline std::optional<CompactRule> UnitParser::parse_rule(std::string_view rule_str) {
@@ -1005,6 +1157,12 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             if (!std::isspace(c)) token += static_cast<char>(std::tolower(c));
         if (token == "ignorescoveraura" || token == "ignorescoverwhenshootingaura")
             continue; // Cover is excluded. Ignoring cover must not impose Indirect.
+        if (excluded_noop_rule(rule_sv)) continue;
+        if (token == "aircraft") {
+            // Aircraft can't seize or contest objectives, so they can't win this format.
+            unit.reject_input("Aircraft (excluded: can't hold objectives)");
+            continue;
+        }
         // Army Forge equipment such as Combat Shields grants "Defense(X)":
         // the model counts as having Defense X+. Apply it to the stat line.
         if (token.starts_with("defense(") && token.ends_with(")")) {
@@ -1032,11 +1190,17 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             continue;
         }
         auto rule = parse_rule(rule_sv);
-        if (rule && (token.ends_with("inmeleeaura") || token.ends_with("whenshootingaura"))) {
-            const bool melee = token.ends_with("inmeleeaura");
+        // Weapon rules granted to the unit ("in Melee", "when Shooting", Marks and Buffs)
+        // live on the weapons they affect, because the resolver reads them per weapon.
+        const bool melee_only = token.ends_with("inmeleeaura") || token.ends_with("inmelee") ||
+                                token.ends_with("inmeleebuff");
+        const bool ranged_only = token.ends_with("whenshootingaura") || token.ends_with("whenshooting");
+        const bool all_weapons = token == "rendingmark" || token == "unstoppablemark" ||
+                                 token == "shredmark" || token == "banemark";
+        if (rule && (melee_only || ranged_only || all_weapons)) {
             for (u8 i = 0; i < unit.weapon_count; ++i) {
                 auto& w = unit.weapons[i];
-                if (w.is_melee() != melee || w.has_rule(rule->id)) continue;
+                if ((!all_weapons && w.is_melee() != melee_only) || w.has_rule(rule->id)) continue;
                 if (w.rule_count == w.rules.size()) unit.reject_input(rule_sv);
                 else w.add_rule(rule->id,rule->value);
             }
@@ -1160,6 +1324,7 @@ inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_st
         }
 
         // Otherwise, treat as a special rule
+        if (excluded_noop_rule(stat_trimmed)) continue;
         auto rule = parse_rule(stat_trimmed);
         if (!rule || weapon.rule_count >= weapon.rules.size()) {
             owner.reject_input(stat_trimmed);
@@ -1298,6 +1463,18 @@ inline bool UnitParser::parse_weapons(std::string_view line, Unit& unit) {
             // Add weapon reference to first model (simplified - all models share weapons)
             if (unit.model_count > 0) {
                 unit.models[0].add_weapon(idx);
+            }
+            // Assault: the weapon counts as both ranged and melee, so it also fights
+            // in melee alongside the unit's melee weapons.
+            if (weapon->is_ranged() && weapon->has_rule(RuleId::Assault)) {
+                if (unit.weapon_count >= unit.weapons.size()) {
+                    unit.reject_input("weapon profile capacity");
+                    continue;
+                }
+                Weapon melee = *weapon;
+                melee.range = 0;
+                u8 midx = unit.add_weapon(melee);
+                if (unit.model_count > 0) unit.models[0].add_weapon(midx);
             }
         } else {
             unit.reject_input(weapon_sv);
@@ -1621,6 +1798,7 @@ inline std::optional<Weapon> UnitParser::parse_weapon_from_json(const std::strin
     // Parse special rules
     auto specials = json_get_string_array(json_obj, "special");
     for (const auto& special : specials) {
+        if (excluded_noop_rule(special)) continue;
         auto rule = parse_rule(special);
         if (!rule || weapon.rule_count >= weapon.rules.size()) {
             owner.reject_input(special);
