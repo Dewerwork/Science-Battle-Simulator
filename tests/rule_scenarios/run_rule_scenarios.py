@@ -75,19 +75,45 @@ UPDATE att SET fresh = 0 WHERE fresh = 1 AND is_melee = 1 AND EXISTS (
       AND o.unit = (CASE WHEN att.owner = att.active THEN att.attacker
                          ELSE (CASE att.attacker WHEN 'A' THEN 'B' ELSE 'A' END) END));
 
+-- enemy_fresh = the other unit has not fought this round and never failed morale.
+ALTER TABLE att ADD COLUMN enemy_fresh;
+UPDATE att SET enemy_fresh = CASE WHEN fought_earlier = 1 OR EXISTS (
+    SELECT 1 FROM morale o WHERE o.matchup_id = att.matchup_id AND o.iteration = att.iteration
+      AND o.game = att.game AND o.round <= att.round AND o.final_passed = 0
+      AND o.unit <> (CASE WHEN att.owner = att.active THEN att.attacker
+                          ELSE (CASE att.attacker WHEN 'A' THEN 'B' ELSE 'A' END) END))
+    THEN 0 ELSE 1 END;
+-- first_act = this attack happens in the first activation of the round.
+-- enemy_moved = the other unit already activated this round and moved, which
+-- switches off rules that need a target that "hasn't activated or didn't move".
+ALTER TABLE att ADD COLUMN first_act;
+UPDATE att SET first_act = (SELECT (att.attacker = 'A') = (r.unit_a_first = 1) FROM rounds r
+    WHERE r.matchup_id = att.matchup_id AND r.iteration = att.iteration AND r.game = att.game AND r.round = att.round);
+CREATE INDEX ix_mv ON movements(matchup_id, iteration, game, round, unit);
+ALTER TABLE att ADD COLUMN enemy_moved;
+UPDATE att SET enemy_moved = CASE WHEN first_act = 0 AND EXISTS (
+    SELECT 1 FROM movements v WHERE v.matchup_id = att.matchup_id AND v.iteration = att.iteration
+      AND v.game = att.game AND v.round = att.round AND v.unit <> att.attacker
+      AND v.move_type IN ('advance', 'rush', 'charge') AND v.distance_moved <> 0) THEN 1 ELSE 0 END;
+
 CREATE TABLE roll AS
-SELECT a.scenario, a.owner, a.role, a.fresh, a.weapon, a.distance, r.*
+SELECT a.scenario, a.owner, a.role, a.fresh, a.enemy_fresh, a.fought_earlier, a.enemy_moved, a.weapon, a.distance, a.defender_wounds_remaining + a.wounds_allocated AS defender_wounds_before, r.*
 FROM rolls r JOIN att a USING ({KEY}, round, attacker, attack_seq)
 WHERE r.phase <> 'morale';
 CREATE INDEX ix_roll ON roll(matchup_id, iteration, game, round, attacker, attack_seq, phase);
 CREATE INDEX ix_roll_s ON roll(scenario, owner, phase);
 CREATE INDEX ix_att_s ON att(scenario, weapon);
 
+-- Triggers logged during an attack also carry that attack's weapon, owner and role.
 CREATE TABLE trig AS
 SELECT m.matchup_name AS scenario, t.*,
        CASE WHEN g.positions_swapped = 1 THEN (CASE t.attacker WHEN 'A' THEN 'B' ELSE 'A' END)
-            ELSE t.attacker END AS active
-FROM rule_triggers t JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+            ELSE t.attacker END AS active,
+       a.weapon, a.owner, a.role, a.fresh, a.hits, a.hit_sixes, a.total_hits, a.wounds, a.wounds_allocated
+FROM rule_triggers t JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY})
+LEFT JOIN att a ON t.phase = 'combat' AND a.matchup_id = t.matchup_id AND a.iteration = t.iteration
+     AND a.game = t.game AND a.round = t.round AND a.attacker = t.attacker AND a.attack_seq = t.attack_seq;
+CREATE INDEX ix_trig_s ON trig(scenario, rule_name);
 
 CREATE TABLE mv AS
 SELECT m.matchup_name AS scenario, v.*,
@@ -142,6 +168,54 @@ def run_check(db, scen, chk):
     return n, bad, status, examples
 
 
+def strip_rule(unit_text, rule):
+    """The unit definition with the rule removed from its unit and weapon rules."""
+    lines = unit_text.split("\n")
+    head, _, rules = lines[0].rpartition("|")
+    kept = [r.strip() for r in rules.split(",") if r.strip() and r.strip() != rule]
+    out = [f"{head}| {', '.join(kept) if kept else 'Tough(1)'}"]
+    for w in lines[1:]:
+        name, _, body = w.partition("(")
+        parts = [x.strip() for x in body.rsplit(")", 1)[0].split(",")]
+        out.append(f"{name}({', '.join(x for x in parts if x != rule)})")
+    return "\n".join(out)
+
+
+def self_test(exe, scens, iterations):
+    """Remove each rule from its own scenarios; its checks must then stop passing."""
+    import copy
+    mutants = []
+    for s in scens:
+        if s.rule.startswith("("):
+            continue
+        m = copy.copy(s)
+        m.a, m.b = strip_rule(s.a, s.rule), strip_rule(s.b, s.rule)
+        if (m.a, m.b) != (s.a, s.b):
+            mutants.append(m)
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d)
+        write_matchups(mutants, out / "scenarios.txt", iterations)
+        r = subprocess.run([exe, str(out / "scenarios.txt"), "--output", str(out)], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"batch_test failed:\n{r.stdout}\n{r.stderr}")
+        db = sqlite3.connect(":memory:")
+        load(db, out)
+        noticed = {}
+        for m in mutants:
+            hit = any(run_check(db, m, c)[2] != "PASS" for c in m.checks)
+            noticed[m.rule] = noticed.get(m.rule, False) or hit
+        db.close()
+    blind = sorted(r for r, ok in noticed.items() if not ok)
+    untested = sorted({s.rule for s in scens if not s.rule.startswith("(")} - set(noticed))
+    print(f"Self-test: removed each rule from its scenarios. {len(noticed) - len(blind)} of {len(noticed)} "
+          f"rules were noticed missing.")
+    for r in blind:
+        print(f"  BLIND      {r}: checks still pass without the rule")
+    for r in untested:
+        print(f"  NOT TESTED {r}: could not remove the rule from its scenario")
+    return 1 if blind or untested else 0
+
+
 def find_batch_test():
     root = Path(__file__).resolve().parents[2]
     for sub in ("", "Release", "RelWithDebInfo", "Debug", "MinSizeRel"):
@@ -158,6 +232,8 @@ def main():
     ap.add_argument("--out", help="keep CSV logs, the SQLite file and the report here")
     ap.add_argument("--only", help="run scenarios whose rule or name contains this text")
     ap.add_argument("--iterations", type=int, help="override matches per scenario")
+    ap.add_argument("--self-test", action="store_true",
+                    help="check the checks: remove each rule and confirm its checks stop passing")
     args = ap.parse_args()
 
     scens = [s for s in S.SCENARIOS
@@ -168,6 +244,8 @@ def main():
     assert len(names) == len(set(names)), "duplicate scenario names"
 
     exe = args.batch_test or find_batch_test()
+    if args.self_test:
+        return self_test(exe, scens, args.iterations)
     tmp = None if args.out else tempfile.TemporaryDirectory()
     out = Path(args.out or tmp.name)
     out.mkdir(parents=True, exist_ok=True)

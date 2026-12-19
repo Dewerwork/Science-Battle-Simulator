@@ -15,6 +15,7 @@ namespace battle {
 struct RollData {
     std::vector<u8> rolls;
     std::vector<u8> rerolls;  // Reroll results (e.g., when 6s are rerolled for Poison/Bane)
+    u8 reroll_min = 6;        // Lowest successful face that was re-rolled (4 for Fragment/Reap/Obliterate)
     u8 target = 0;
     u32 successes = 0;
     u32 sixes = 0;
@@ -640,6 +641,8 @@ public:
         // Determine phase based on context
         if (current_attack_) {
             trigger.phase = "combat";
+            if (trigger.effect == "successful_saves_rerolled_from")
+                current_attack_->defense_rolls.reroll_min = static_cast<u8>(value);
             current_attack_->rule_triggers.push_back(trigger);
 
             // Warbound/Infected: track defense 1s for visibility

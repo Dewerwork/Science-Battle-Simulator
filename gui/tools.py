@@ -522,6 +522,7 @@ TOOLS: List[Tool] = [
              Field("only", "Only rules containing", TEXT, "--only"),
              Field("iterations", "Matches per scenario", INT, "--iterations"),
              Field("out", "Keep logs and report in", DIR, "--out"),
+             Field("self_test", "Check the checks instead (remove each rule)", FLAG, "--self-test"),
          ]),
     Tool("missing_rules", RULES, "Find missing rules", "scripts/find_missing_rules.py", SCRIPT,
          "List special rules in a units file that the review matrix does not cover.",

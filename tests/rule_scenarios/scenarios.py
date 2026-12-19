@@ -249,3 +249,274 @@ add("Fearless", "When a unit where most models have this rule fails a Morale Tes
     Check("The extra roll passes on 4+", "mor WHERE {s} AND who = 'B' AND had_fearless_reroll = 1",
           "fearless_passed <> (fearless_roll >= 4) OR final_passed <> fearless_passed"),
     Check("No extra roll after a passed test", "mor WHERE {s} AND who = 'B' AND morale_passed = 1", "had_fearless_reroll <> 0"))
+
+
+# =====================================================================
+# Batch 2: attack and defense rules
+# =====================================================================
+def hits_on(t, rows, when=""):
+    return Check(f"{when}hits on {t}+", rows + " AND fresh = 1", f"hit_target <> {t}")
+
+
+def saves_on(t, rows, when=""):
+    return Check(f"{when}target saves on {t}+", rows + " AND total_hits > 0", f"defense_target <> {t}")
+
+
+def extra_per_six(rows, when=""):
+    return Check(f"{when}one extra hit per 6", rows, "total_hits <> hits + hit_sixes")
+
+
+def no_extra(rows, when=""):
+    return Check(f"{when}no extra hits", rows, "total_hits <> hits")
+
+
+def sixes_rerolled(dice=A_DEFDICE, when=""):
+    return [Check(f"{when}every defense 6 is re-rolled", dice + " AND roll_value = 6", "reroll_value IS NULL"),
+            Check(f"{when}nothing else is re-rolled", dice + " AND roll_value < 6", "reroll_value IS NOT NULL")]
+
+
+def no_rerolls(dice=A_DEFDICE, when=""):
+    return Check(f"{when}no defense die is re-rolled", dice, "reroll_value IS NOT NULL")
+
+
+def good_saves_rerolled(dice=A_DEFDICE, when=""):
+    return [Check(f"{when}every successful 4-6 is re-rolled", dice + " AND roll_value >= 4 AND roll_value >= target", "reroll_value IS NULL"),
+            Check(f"{when}failed dice are not re-rolled", dice + " AND (roll_value < 4 OR roll_value < target)", "reroll_value IS NOT NULL")]
+
+
+def ignores_wounds(t, rows=A_MELEE):
+    return [Check(f"One die per wound, ignored on {t}+", rows + " AND wounds > 0", f"regen_target <> {t} OR wounds <> " + REGEN_DICE),
+            Check("Wounds taken = wounds minus successful rolls", rows + " AND wounds > 0 AND defender_wounds_remaining > 0",
+                  "wounds_allocated <> wounds - regen_saved")]
+
+
+def no_wound_rolls(rows=A_MELEE):
+    return Check("No wound-ignoring roll is made", rows + " AND wounds > 0 AND defender_wounds_remaining > 0",
+                 REGEN_DICE + " <> 0 OR wounds_allocated <> wounds")
+
+
+def at_least_once(what, table_where, expr, at_least):
+    """Passes when MAX/SUM style expr over the rows reaches at_least."""
+    return Check(what, f"(SELECT {expr} AS v FROM {table_where}) WHERE 1", f"v IS NULL OR v < {at_least}", min_rows=1)
+
+
+A_FAR = A_SHOOT + " AND distance > 9"
+BIG = unit("Def", "", FIST)                       # one model, Tough(24)
+SMALL = unit("Def", "", FIST, models=10, tough=0)  # ten 1-wound models
+CLOSEST = "When this model shoots/charges the closest valid target (always the case in a 1v1), "
+
+# ------------------------------------------------------------ hit modifiers
+add("Good Shot", "This model gets +1 to hit rolls when shooting.",
+    unit("Att", "Good Shot", gun()), DUMMY, hits_on(3, A_SHOOT, "Shooting: "))
+add("Bad Shot", "This model gets -1 to hit rolls when shooting.",
+    unit("Att", "Bad Shot", gun()), DUMMY, hits_on(5, A_SHOOT, "Shooting: "))
+add("Imprecise", "Gets -1 to hit rolls when attacking.",
+    unit("Att", "", blade("Imprecise")), DUMMY, hits_on(5, A_MELEE))
+add("Precision Fighter", "This model gets +1 to hit rolls in melee.",
+    unit("Att", "Precision Fighter", blade()), DUMMY, hits_on(3, A_MELEE, "Melee: "))
+add("Precision Fighter", "As above: no bonus when shooting.",
+    unit("Att", "Precision Fighter", gun()), DUMMY, hits_on(4, A_SHOOT, "Shooting: "), name="Precision_Fighter_shooting")
+add("Precision Fighter Aura", "This model and its unit get +1 to hit rolls in melee.",
+    unit("Att", "Precision Fighter Aura", blade()), DUMMY, hits_on(3, A_MELEE, "Melee: "))
+add("Precision Shooter Aura", "This model and its unit get +1 to hit rolls when shooting.",
+    unit("Att", "Precision Shooter Aura", gun()), DUMMY, hits_on(3, A_SHOOT, "Shooting: "))
+for r in ("Precision Charge", "Precision Charge Aura"):
+    add(r, "Gets +1 to hit rolls when charging.",
+        unit("Att", r, blade()), DUMMY, hits_on(3, A_CHARGE, "Charging: "), hits_on(4, A_BACK, "Striking back: "))
+add("Instinctive", "When this model is activated, if it is able to shoot/charge an enemy unit, then it must immediately attack the closest valid target and gets +1 to hit rolls for that attack.",
+    unit("Att", "Instinctive", blade()), DUMMY, hits_on(3, A_CHARGE, "Charging: "), hits_on(4, A_BACK, "Striking back: "))
+add("Evasive", "Enemies get -1 to hit rolls when attacking units where most models have this rule.",
+    unit("Att", "", blade()), unit("Def", "Evasive", FIST), hits_on(5, A_MELEE))
+add("Evasive Aura", "This model and its unit get Evasive.",
+    unit("Att", "", gun()), unit("Def", "Evasive Aura", FIST), hits_on(5, A_SHOOT, "Shooting: "))
+add("Dodge", "If most models in this unit have this rule, as long as they aren't Fatigued, enemy units get -1 to hit rolls in melee against them.",
+    unit("Att", "", blade()), unit("Def", "Dodge", FIST),
+    Check("Charging an unfatigued Dodge unit: hits on 5+", A_CHARGE + " AND fresh = 1 AND enemy_fresh = 1", "hit_target <> 5"),
+    Check("Striking back after it charged (it is now Fatigued): hits on 4+", A_BACK + " AND fresh = 1", "hit_target <> 4"))
+add("Dodge", "As above: melee only.",
+    unit("Att", "", gun()), unit("Def", "Dodge", FIST), hits_on(4, A_SHOOT, "Shooting: "), name="Dodge_vs_shooting")
+STILL = "If most models in this unit have this rule, enemy units shooting/charging them get -1 to hit rolls, as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
+for r in ("Changebound", "Machine-Fog", "Screened"):
+    add(r, STILL, unit("Att", "", gun()), unit("Def", r, FIST),
+        hits_on(5, A_SHOOT + " AND enemy_moved = 0", "Shot before it moved: "),
+        hits_on(4, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "), name=r + "_shot")
+    add(r, STILL, unit("Att", "", blade()), unit("Def", r, FIST),
+        hits_on(5, A_CHARGE + " AND enemy_moved = 0", "Charged before it moved: "),
+        hits_on(4, A_CHARGE + " AND enemy_moved = 1", "Charged after it moved: "),
+        hits_on(4, A_BACK, "Attacker striking back: "), name=r + "_charged")
+add("Stealth Aura", "This model and its unit get Stealth.",
+    unit("Att", "", gun()), unit("Def", "Stealth Aura", FIST), hits_on(5, A_FAR, "Shot from over 9\": "))
+
+EITHER = "(hit_target = 3) + (defense_target = 5) <> 1"
+for r, t in (("Versatile Expert", "When this unit is activated, pick one effect: until the end of the activation all models with this rule in this unit either get AP(+1) on their weapons, or get +1 to hit rolls."),
+             ("Watchborn", "When this unit is activated, pick one effect: until the end of the activation, when shooting/charging the closest valid target, all models with this rule in it either get AP(+1) on their weapons or get +1 to hit rolls."),
+             ("Versatile Warrior", "Same text as Watchborn."),
+             ("Unpredictable Fighter", "When in melee, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead."),
+             ("Unpredictable", "When attacking, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.")):
+    add(r, t, unit("Att", r, blade()), DUMMY,
+        Check("Charging: exactly one of +1 to hit or AP(+1)", A_CHARGE + " AND fresh = 1 AND total_hits > 0", EITHER))
+add("Unpredictable Shooter", "When shooting, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.",
+    unit("Att", "Unpredictable Shooter", gun()), DUMMY,
+    Check("Shooting: exactly one of +1 to hit or AP(+1)", A_SHOOT + " AND total_hits > 0", EITHER),
+    at_least_once("Both outcomes happen", A_SHOOT + " AND total_hits > 0", "COUNT(DISTINCT hit_target)", 2))
+
+# ------------------------------------------------------------ extra hits and attacks
+for r in ("Ferocious", "Devout"):
+    add(r, CLOSEST + "unmodified result of 6 to hit deal 1 extra hit (only the original hit counts as a 6 for special rules).",
+        unit("Att", r, blade()), DUMMY, extra_per_six(A_CHARGE, "Charging: "), no_extra(A_BACK, "Striking back: "))
+add("Targeting Visor", "When this model shoots the closest valid target, unmodified result of 6 to hit deal 1 extra hit.",
+    unit("Att", "Targeting Visor", gun()), DUMMY, extra_per_six(A_SHOOT, "Shooting: "))
+add("Targeting Visor", "As above: shooting only.",
+    unit("Att", "Targeting Visor", blade()), DUMMY, no_extra(A_MELEE, "Melee: "), name="Targeting_Visor_melee")
+add("Furious Aura", "This model and its unit get Furious.",
+    unit("Att", "Furious Aura", blade()), DUMMY, extra_per_six(A_CHARGE, "Charging: "), no_extra(A_BACK, "Striking back: "))
+add("Relentless Aura", "This model and its unit get Relentless.",
+    unit("Att", "Relentless Aura", gun()), DUMMY, extra_per_six(A_FAR, "Over 9\": "))
+
+XTRA = "trig WHERE {s} AND owner = 'A' AND rule_name = 'ExtraAttacks'"
+for r in ("Bloodborn", "Clan Warrior", "Primal", "Predator"):
+    add(r, "For each unmodified roll of 6 to hit when attacking, this model may roll +1 attack with that weapon. This rule doesn't apply to newly generated attacks.",
+        unit("Att", r, blade()), DUMMY,
+        Check("One extra attack rolled per 6", XTRA + " AND effect = 'attacks_rolled'", "value <> hit_sixes"),
+        Check("Extra attacks are rolled every time there is a 6",
+              A_MELEE + " AND hit_sixes > 0", "NOT EXISTS (SELECT 1 FROM trig t WHERE t.matchup_id = att.matchup_id AND t.iteration = att.iteration AND t.game = att.game "
+              "AND t.round = att.round AND t.attacker = att.attacker AND t.attack_seq = att.attack_seq AND t.rule_name = 'ExtraAttacks')"),
+        Check("Total hits = first hits + hits from the extra attacks", XTRA + " AND effect = 'hits'", "total_hits <> hits + value"),
+        Check("No extra attacks without a 6", A_MELEE + " AND hit_sixes = 0", "total_hits <> hits"))
+add("Predator Shooter", "For each unmodified roll of 6 to hit when shooting, this model may roll +1 attack with that weapon.",
+    unit("Att", "Predator Shooter", gun()), DUMMY,
+    Check("One extra attack rolled per 6", XTRA + " AND effect = 'attacks_rolled'", "value <> hit_sixes"),
+    Check("Total hits = first hits + hits from the extra attacks", XTRA + " AND effect = 'hits'", "total_hits <> hits + value"))
+
+IMPACT = "att WHERE {s} AND weapon = 'Impact' AND owner = 'A'"
+add("Impact(3)", "When charging, before either unit attacks, roll X dice, unless this unit is Fatigued. For each 2+ the target takes 1 hit.",
+    unit("Att", "Impact(3)", blade()), DUMMY,
+    Check("Rolls 3 dice that hit on 2+", IMPACT, "total_attacks <> 3 OR hit_target <> 2"),
+    Check("Impact hits have no AP", IMPACT + " AND total_hits > 0", "defense_target <> 4"),
+    Check("Only rolled when charging", IMPACT, "role <> 'charge'"),
+    Check("Rolled on every unfatigued charge", A_CHARGE + " AND fresh = 1",
+          "NOT EXISTS (SELECT 1 FROM att i WHERE i.matchup_id = att.matchup_id AND i.iteration = att.iteration AND i.game = att.game "
+          "AND i.round = att.round AND i.attacker = att.attacker AND i.weapon = 'Impact')"),
+    Check("Not rolled when Fatigued", A_CHARGE + " AND fought_earlier = 1",
+          "EXISTS (SELECT 1 FROM att i WHERE i.matchup_id = att.matchup_id AND i.iteration = att.iteration AND i.game = att.game "
+          "AND i.round = att.round AND i.attacker = att.attacker AND i.weapon = 'Impact')", min_rows=5))
+HIMPACT = "att WHERE {s} AND weapon = 'Heavy Impact' AND owner = 'A'"
+add("Heavy Impact(3)", "Counts as having Impact(X) with hits that have AP(1).",
+    unit("Att", "Heavy Impact(3)", blade()), DUMMY,
+    Check("Rolls 3 dice that hit on 2+", HIMPACT, "total_attacks <> 3 OR hit_target <> 2"),
+    Check("Hits have AP(1)", HIMPACT + " AND total_hits > 0", "defense_target <> 5"))
+
+# ------------------------------------------------------------ AP
+D2 = unit("Def", "", FIST, d=2)
+SIXDICE = "roll WHERE {s} AND owner = 'A' AND phase = 'rending_defense'"
+PLAINDICE = "roll WHERE {s} AND owner = 'A' AND phase = 'defense'"
+for r, bonus in (("Rending", 4), ("Shatter", 3), ("Fracture", 2)):
+    add(r, f"For each unmodified result of 6 to hit, those hits get AP(+{bonus}).",
+        unit("Att", "", blade(r)), D2,
+        Check(f"Against Defense 2+, hits from a 6 are saved on {2 + bonus}+", SIXDICE, f"success <> (roll_value >= {2 + bonus})"),
+        Check("Other hits are saved on 2+", PLAINDICE, "success <> (roll_value >= 2)"),
+        Check("One boosted hit per 6", A_MELEE, "rending_hits <> hit_sixes"), name=r + "_vs_D2")
+for r in ("Havocbound", "Piercing Charge"):
+    add(r, (CLOSEST + "its weapons get AP(+1).") if r == "Havocbound" else "This model gets AP(+1) on its weapons when charging.",
+        unit("Att", r, blade()), DUMMY, saves_on(5, A_CHARGE, "Charging: "), saves_on(4, A_BACK, "Striking back: "))
+add("Piercing Fighter Aura", "This model and its unit get AP(+1) on its weapons in melee.",
+    unit("Att", "Piercing Fighter Aura", blade()), DUMMY, saves_on(5, A_MELEE, "Melee: "))
+add("Piercing Shooter Aura", "This model and its unit get AP(+1) on its weapons when shooting.",
+    unit("Att", "Piercing Shooter Aura", gun()), DUMMY, saves_on(5, A_SHOOT, "Shooting: "))
+add("Melee Slayer", "When charging, this model's weapons get AP(+2) if most models in the target have Tough(3) or higher.",
+    unit("Att", "Melee Slayer", blade()), BIG, saves_on(6, A_CHARGE, "Charging a Tough(3)+ target: "), saves_on(4, A_BACK, "Striking back: "))
+add("Melee Slayer", "As above: no bonus against small models.",
+    unit("Att", "Melee Slayer", blade()), SMALL, saves_on(4, A_CHARGE, "Charging 1-wound models: "), name="Melee_Slayer_vs_small")
+add("Disintegrate", "Ignores Regeneration, and when attacking units where most models have Tough(3) or higher, this weapon gets AP(+2).",
+    unit("Att", "", blade("Disintegrate")), unit("Def", "Regeneration", FIST),
+    saves_on(6, A_MELEE, "Against Tough(3)+: "), no_wound_rolls())
+add("Disintegrate", "As above: no AP bonus against small models.",
+    unit("Att", "", blade("Disintegrate")), SMALL, saves_on(4, A_MELEE, "Against 1-wound models: "), name="Disintegrate_vs_small")
+add("Puncture", "Ignores Regeneration, and when attacking units where most models have Defense 2+ to Defense 3+, this weapon gets AP(+2).",
+    unit("Att", "", blade("Puncture")), unit("Def", "Regeneration", FIST, d=3),
+    saves_on(5, A_MELEE, "Against Defense 3+: "), no_wound_rolls())
+add("Puncture", "As above: no AP bonus against Defense 4+.",
+    unit("Att", "", blade("Puncture")), DUMMY, saves_on(4, A_MELEE, "Against Defense 4+: "), name="Puncture_vs_D4")
+add("Purge", "When attacking units that are Shaken or Fatigued, this weapon gets AP(+2).",
+    unit("Att", "", blade("Purge")), DUMMY,
+    saves_on(6, A_MELEE + " AND fought_earlier = 1", "Target already fought this round (Fatigued): "),
+    Check("Fresh target: saves on 4+", A_MELEE + " AND enemy_fresh = 1 AND role = 'charge' AND total_hits > 0", "defense_target <> 4"))
+HALF = "defender_wounds_remaining + wounds_allocated"
+add("Destructive", "When attacking units with more than half of their total size or Tough value (for single-model units), those hits get AP(+1).",
+    unit("Att", "", blade("Destructive")), DUMMY,
+    saves_on(5, A_MELEE + f" AND {HALF} > 12", "Target above half its Tough(24): "),
+    saves_on(4, A_MELEE + f" AND {HALF} <= 12", "Target at half or below: "))
+add("Decimate", "When attacking units with more than half of their total size or Tough value (for single-model units), the target must re-roll unmodified Defense results of 6.",
+    unit("Att", "", blade("Decimate")), DUMMY,
+    *sixes_rerolled(A_DEFDICE + " AND defender_wounds_before > 12", "Target above half: "),
+    no_rerolls(A_DEFDICE + " AND defender_wounds_before <= 12", "Target at half or below: "))
+add("Hazardous", "Gets AP(4), but on unmodified results of 1 to hit this model takes one wound, or X wounds if this weapon has the Blast(X)/Deadly(X) rule.",
+    unit("Att", "", blade("Hazardous")), D2,
+    saves_on(6, A_MELEE, "AP(4) against Defense 2+: "),
+    Check("The attacker takes one wound per 1 rolled to hit", "trig WHERE {s} AND rule_name = 'Hazardous' AND owner = 'A'",
+          "value <> (SELECT COUNT(*) FROM roll r WHERE r.matchup_id = trig.matchup_id AND r.iteration = trig.iteration AND r.game = trig.game "
+          "AND r.round = trig.round AND r.attacker = trig.attacker AND r.attack_seq = trig.attack_seq AND r.phase = 'hit' AND r.roll_value = 1)"),
+    Check("Self-wounds are logged whenever a 1 is rolled", A_HITDICE + " AND roll_value = 1",
+          "NOT EXISTS (SELECT 1 FROM trig t WHERE t.matchup_id = roll.matchup_id AND t.iteration = roll.iteration AND t.game = roll.game "
+          "AND t.round = roll.round AND t.attacker = roll.attacker AND t.attack_seq = roll.attack_seq AND t.rule_name = 'Hazardous')"))
+
+# ------------------------------------------------------------ defender rules
+for r in ("Guardian", "Primeborn", "Fortified Aura"):
+    add(r, "When units where most models have this rule take hits, those hits count as having AP(-1), to a min. of AP(0).",
+        unit("Att", "", blade(ap=2)), unit("Def", r, FIST), saves_on(5, A_MELEE, "AP(2) counts as AP(1): "))
+add("Enhanced Guardian", "If most models in this unit have Guardian, hits they take count as having AP(-2) from Guardian (instead of only AP(-1)).",
+    unit("Att", "", blade(ap=2)), unit("Def", "Guardian, Enhanced Guardian", FIST), saves_on(4, A_MELEE, "AP(2) counts as AP(0): "))
+add("Shielded", "Units where most models have this rule get +1 to Defense rolls against hits that are not from spells.",
+    unit("Att", "", blade()), unit("Def", "Shielded", FIST), saves_on(3, A_MELEE))
+add("Shielded Aura", "This model and its unit get Shielded.",
+    unit("Att", "", blade()), unit("Def", "Shielded Aura", FIST), saves_on(3, A_MELEE))
+add("Sturdy", "If most models in this unit have this rule, they get +1 to Defense rolls, as long as during this round this unit hasn't activated yet or activated but didn't move during its activation.",
+    unit("Att", "", gun()), unit("Def", "Sturdy", FIST),
+    saves_on(3, A_SHOOT + " AND enemy_moved = 0", "Before it moved: "), saves_on(4, A_SHOOT + " AND enemy_moved = 1", "After it moved: "))
+add("Unstoppable", "This weapon ignores Regeneration, and ignores all negative modifiers which are not from this model's special rules.",
+    unit("Att", "", blade("Unstoppable", ap=2)), unit("Def", "Regeneration, Fortified, Evasive", FIST),
+    no_wound_rolls(), saves_on(6, A_MELEE, "Fortified does not reduce its AP(2): "), hits_on(4, A_MELEE, "Evasive is ignored: "))
+add("Ignores Regeneration", "This weapon ignores Regeneration.",
+    unit("Att", "", blade("Ignores Regeneration")), unit("Def", "Regeneration", FIST), no_wound_rolls())
+
+# ------------------------------------------------------------ defense re-rolls
+for r in ("Mischievous", "Scrapper"):
+    add(r, "When attacking, targets must re-roll unmodified Defense results of 6 when blocking hits from this model's weapons.",
+        unit("Att", r, blade()), DUMMY, *sixes_rerolled())
+add("Smash", "When attacking units over half of this weapon's range away, the target must re-roll unmodified Defense results of 6.",
+    unit("Att", "", gun("Smash")), DUMMY,
+    *sixes_rerolled(A_DEFDICE + " AND distance > 12", "Over 12\" with a 24\" gun: "),
+    no_rerolls(A_DEFDICE + " AND distance <= 12", "12\" or closer: "))
+add("Fragment", "When attacking units where most models have Defense 4+ to Defense 6+, the target must re-roll successful unmodified Defense results of 4-6.",
+    unit("Att", "", blade("Fragment")), DUMMY, *good_saves_rerolled(when="Against Defense 4+: "))
+add("Fragment", "As above: nothing against Defense 3+.",
+    unit("Att", "", blade("Fragment")), unit("Def", "", FIST, d=3), no_rerolls(when="Against Defense 3+: "), name="Fragment_vs_D3")
+add("Reap", "When attacking units that are Shaken or Fatigued, the target must re-roll successful unmodified Defense results of 4-6.",
+    unit("Att", "", blade("Reap")), DUMMY,
+    *good_saves_rerolled(A_DEFDICE + " AND fought_earlier = 1", "Fatigued target: "),
+    no_rerolls(A_DEFDICE + " AND enemy_fresh = 1 AND role = 'charge'", "Fresh target: "))
+add("Obliterate", "Ignores Regeneration, and when attacking units where most models have Tough(3) or higher, the target must re-roll successful unmodified Defense results of 4-6.",
+    unit("Att", "", blade("Obliterate")), unit("Def", "Regeneration", FIST),
+    *good_saves_rerolled(when="Against Tough(3)+: "), no_wound_rolls())
+add("Obliterate", "As above: no re-rolls against small models.",
+    unit("Att", "", blade("Obliterate")), SMALL, no_rerolls(when="Against 1-wound models: "), name="Obliterate_vs_small")
+
+# ------------------------------------------------------------ ignoring wounds
+for r, t in (("Self-Repair", 6), ("Protected", 6), ("Protected Aura", 6), ("Regeneration Aura", 5)):
+    add(r, f"When a unit where most models have this rule takes wounds, roll one die for each. On a {t}+ it is ignored.",
+        unit("Att", "", blade()), unit("Def", r, FIST), *ignores_wounds(t))
+add("Enhanced Plaguebound", "If most models in this unit have Plaguebound, they ignore wounds on rolls of 5-6 from Plaguebound (instead of only on 6+).",
+    unit("Att", "", blade()), unit("Def", "Plaguebound, Enhanced Plaguebound", FIST), *ignores_wounds(5))
+
+# ------------------------------------------------------------ movement
+def speed(rule, text, rush, extra_used, charge=None, tag=""):
+    charge = charge or rush
+    add(rule, text, unit("Att", rule + tag, blade()), DUMMY,
+        Check(f"Rush moves at most {rush}\"", MOVES + " AND move_type = 'rush'", f"ABS(distance_moved) > {rush}"),
+        Check(f"Charge moves at most {charge}\"", MOVES + " AND move_type = 'charge'", f"ABS(distance_moved) > {charge}"),
+        at_least_once("The bonus is actually used", MOVES + " AND move_type IN ('rush', 'charge')", "MAX(ABS(distance_moved))", extra_used))
+
+
+for r in ("Scurry", "Agile", "Lustbound"):
+    speed(r, "Moves +1\" when using Advance, and +2\" when using Rush/Charge.", 14, 13)
+speed("Fast Aura", "This model and its unit moves +2\" when using Advance actions and +4\" when using Rush/Charge actions.", 16, 13)

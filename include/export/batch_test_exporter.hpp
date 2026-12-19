@@ -662,7 +662,8 @@ private:
                                     std::string reroll_str;
 
                                     // If this roll was a 6 and we have rerolls, success is based on reroll
-                                    if (roll == 6 && reroll_idx < attack.defense_rolls.rerolls.size()) {
+                                    if (roll >= attack.defense_rolls.reroll_min && roll >= attack.defense_rolls.target &&
+                                        reroll_idx < attack.defense_rolls.rerolls.size()) {
                                         u8 reroll_value = attack.defense_rolls.rerolls[reroll_idx];
                                         reroll_str = std::to_string(static_cast<int>(reroll_value));
                                         success = reroll_value >= attack.defense_rolls.target;
