@@ -217,37 +217,51 @@ struct GameState {
         in_melee = false;
     }
 
+    static int enhanced_speed(const Unit& u, const UnitSimState& st) {
+        return (u.has_rule(RuleId::Lustbound) &&
+                (u.has_rule(RuleId::EnhancedLustbound) || st.modifiers.has_rule(RuleId::EnhancedLustbound))) ||
+               (u.has_rule(RuleId::Scurry) &&
+                (u.has_rule(RuleId::EnhancedScurry) || st.modifiers.has_rule(RuleId::EnhancedScurry)));
+    }
+
+    static int movement_limit(const Unit& unit, const UnitSimState& status, int amount) {
+        if (status.modifiers.has_rule(RuleId::DifficultTerrainDebuff) &&
+            !unit.has_rule(RuleId::Strider) && !unit.has_rule(RuleId::Flying) &&
+            !status.modifiers.has_rule(RuleId::Flying)) amount = std::min(amount,6);
+        return std::max(0,amount);
+    }
+
     u8 get_move_speed(const Unit& unit) const {
-        // Use registry-based movement calculation
-        return MovementCalculator::calculate_move_distance(
-            unit, nullptr, MovementContext::MoveType::ADVANCE);
+        const auto& status = &unit == unit_a_ptr ? state_a : state_b;
+        return movement_limit(unit,status, MovementCalculator::calculate_move_distance(
+            unit, nullptr, MovementContext::MoveType::ADVANCE) + status.speed_spell + status.advance_spell + enhanced_speed(unit,status));
     }
 
     static int adjusted_range(int base, bool charge, const Unit& source, const Unit& target,
-                              const UnitSimState& target_state) {
+                              const UnitSimState& target_state, const UnitSimState* shooter = nullptr) {
         if (!base) return 0;
-        if (source.has_rule(RuleId::Highborn)) base += (charge ? 2 : 4) * (source.has_rule(RuleId::EnhancedHighborn) ? 2 : 1);
+        if (source.has_rule(RuleId::Highborn)) base += (charge ? 2 : 4) * (source.has_rule(RuleId::EnhancedHighborn) || (shooter && shooter->modifiers.has_rule(RuleId::EnhancedHighborn)) ? 2 : 1);
         bool stationary = !target_state.activated || !target_state.moved;
-        if ((target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn))) ||
-            (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn))))
+        if ((target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn) || target_state.modifiers.has_rule(RuleId::EnhancedDarkborn))) ||
+            (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn) || target_state.modifiers.has_rule(RuleId::EnhancedShadowborn))))
             base = std::min(base, std::max(6, base - (charge ? 2 : 4)));
         return base;
     }
 
     u8 get_charge_distance(const Unit& unit) const {
         bool a = &unit == unit_a_ptr;
-        return adjusted_range(MovementCalculator::calculate_charge_range(unit, nullptr), true, unit,
-                              *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a);
+        return movement_limit(unit,a ? state_a : state_b, adjusted_range(std::max(0,MovementCalculator::calculate_charge_range(unit, nullptr) + 2*((a ? state_a : state_b).speed_spell + enhanced_speed(unit,a ? state_a : state_b))), true, unit,
+                              *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a, a ? &state_a : &state_b));
     }
 
     u8 get_effective_shooting_range(const Unit& unit) const {
         bool a = &unit == unit_a_ptr;
-        return adjusted_range(unit.max_range, false, unit, *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a);
+        return adjusted_range(unit.max_range ? unit.max_range + (a ? state_a : state_b).range_spell : 0, false, unit, *(a ? unit_b_ptr : unit_a_ptr), a ? state_b : state_a, a ? &state_a : &state_b);
     }
 
     bool cross(bool a, int allowance) {
         const auto& unit = *(a ? unit_a_ptr : unit_b_ptr);
-        if (!present(a) || !present(!a) || in_melee || !unit.has_rule(RuleId::Flying)
+        if (!present(a) || !present(!a) || in_melee || (!unit.has_rule(RuleId::Flying) && !(a ? state_a : state_b).modifiers.has_rule(RuleId::Flying))
             || distance_between() + 1 > allowance) return false;
         auto& pos = a ? pos_a : pos_b;
         int enemy = a ? pos_b : pos_a;

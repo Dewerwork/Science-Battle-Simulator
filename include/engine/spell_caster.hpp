@@ -55,7 +55,8 @@ public:
         i8 distance,
         bool is_caster_unit_a
     ) {
-        if (!caster.is_caster()) return 0;
+        if (!caster.is_caster() || caster.is_shaken() || caster.state->cast_window) return 0;
+        caster.state->cast_window = true;
         if (caster.spell_tokens() == 0) return 0;
         if (caster.is_out_of_action()) return 0;
 
@@ -70,7 +71,7 @@ public:
         // AI spell selection loop: keep casting until out of tokens or no valid spells
         while (caster.spell_tokens() > 0) {
             // Select best spell using AI priority
-            i8 selected_spell = select_spell_ai(caster, *spell_list, distance);
+            i8 selected_spell = select_spell_ai(caster, *spell_list, enemy.is_out_of_action() ? 127 : distance);
             if (selected_spell < 0) break;  // No valid spell found
 
             const SpellDef* spell = spell_list->get_spell(static_cast<u8>(selected_spell));
@@ -101,6 +102,7 @@ public:
     }
 
 private:
+    friend struct P1Scenarios;
     DiceRoller& dice_;
     MatchLogger* logger_;
 
@@ -127,7 +129,9 @@ private:
 
             // Unimplemented utility descriptions remain in the catalog, but must
             // never consume casting tokens or crowd out an executable spell.
-            if (!spell->is_direct_damage() && spell->grants_rule == RuleId::None &&
+            if (spell->prerequisite != RuleId::None && !caster.has_rule(spell->prerequisite)) continue;
+            if (!spell->ap_modifier && !spell->drain && !spell->extra_range && !spell->morale_modifier && spell->effect_type != SpellEffectType::Movement &&
+                !spell->is_direct_damage() && spell->grants_rule == RuleId::None &&
                 !spell->hit_modifier && !spell->defense_modifier &&
                 spell->effect_type != SpellEffectType::Morale) continue;
 
@@ -140,6 +144,8 @@ private:
             // Check range for enemy-targeting spells
             bool in_range = (spell->range >= static_cast<u8>(distance));
 
+            if (spell->targets_self() && (spell->speed > 0 || spell->advance || spell->rush)
+                && !caster.state->moved) return i;
             if (spell->is_direct_damage() && in_range) {
                 // Priority 1: Direct damage
                 if (spell->cost > best_direct_cost) {
@@ -211,7 +217,7 @@ private:
 
         // Enemy interference: AI spends 1 token if available
         i8 modifier = 0;
-        if (enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
+        if (!spell.drain && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
             // Enemy spends 1 token for -1 to the roll
             enemy.spend_spell_tokens(1);
             modifier = -1;
@@ -248,7 +254,7 @@ private:
         mod.source_unit_id = caster.unit->unit_id;
         std::string_view text(spell.wording);
         if (text.find("when shooting") != text.npos || text.find("when Shooting") != text.npos) mod.condition = ModifierCondition::SHOOTING_ONLY;
-        if (text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
+        if (spell.grants_rule == RuleId::Shred && text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
         return mod;
     }
 
@@ -278,13 +284,16 @@ private:
                     const bool reroll = rules.has_bane || (rules.has_smash && distance * 2 > spell.range);
                     auto ap = rules.ap;
                     if (text.find("Purge") != text.npos && (enemy.is_shaken() || enemy.is_fatigued())) ap += 2;
-                    if (text.find("Fragment") != text.npos && enemy.defense() <= 4) ++ap;
-                    if ((text.find("Decimate") != text.npos || text.find("Disintegrate") != text.npos)
-                        && enemy.defense() <= 3) ap += 2;
-                    auto saves = dice_.roll_defense_test_with_ones(hits, enemy.defense(), ap, 0, reroll);
+                    const bool fragment = text.find("Fragment") != text.npos && enemy.defense() >= 4;
+                    const bool disintegrate = text.find("Disintegrate") != text.npos;
+                    const bool decimate = text.find("Decimate") != text.npos && enemy.above_half_for_decimate();
+                    if (disintegrate && RegistryCombatResolver::tough_majority(enemy)) ap += 2;
+                    if (enemy.has_rule(RuleId::Fortified) && ap) --ap;
+                    auto saves = dice_.roll_defense_test_with_ones(hits, enemy.defense(), ap, 0, reroll || decimate, fragment ? 4 : 0);
                     RegistryCombatResolver resolver(get_default_registry(),dice_,logger_);
+                    auto target = spell.target_model ? resolver.select_model(enemy,false) : -1;
                     const auto outcome = resolver.apply_wounds(enemy,
-                        saves.wounds + (rules.has_shred ? saves.ones : 0),rules.has_bane,-1,
+                        saves.wounds + (rules.has_shred ? saves.ones : 0),rules.has_bane || disintegrate,target,
                         rules.has_deadly ? rules.deadly_value : 1,true,rules.has_rupture);
                     result.hits_dealt = static_cast<u8>(hits);
                     result.wounds_dealt = static_cast<u8>(outcome.wounds_dealt);
@@ -295,6 +304,7 @@ private:
 
             case SpellEffectType::Buff: {
                 effect_type = "buff";
+                if (spell.extra_range) caster.state->range_spell = spell.extra_range;
                 // Apply buff to caster's unit
                 if (spell.grants_rule != RuleId::None) {
                     auto mod = granted_effect(spell, caster);
@@ -324,6 +334,11 @@ private:
 
             case SpellEffectType::Debuff: {
                 effect_type = "debuff";
+                if (spell.ap_modifier > 0) caster.state->shooting_ap = 1;
+                if (spell.ap_modifier < 0) enemy.state->shooting_ap = -1;
+                if (spell.drain) enemy.state->spell_tokens = std::max(0,enemy.spell_tokens()-2);
+                if (spell.extra_range) caster.state->range_spell = spell.extra_range;
+                if (spell.morale_modifier < 0) enemy.state->morale_penalty = true;
                 if (spell.grants_rule != RuleId::None) {
                     auto mod = granted_effect(spell, caster);
                     mod.source = ModifierSource::DEBUFF;
@@ -345,7 +360,8 @@ private:
                 // Note: defense_modifier debuffs are not yet implemented
                 // They would require adding special rules to the combat resolver
                 if (spell.defense_modifier < 0) {
-                    buff_applied = "defense_debuff_pending";
+                    enemy.state->defense_penalty = true;
+                    buff_applied = "defense_debuff";
                 }
                 break;
             }
@@ -356,8 +372,9 @@ private:
                 if (!enemy.is_out_of_action() && !enemy.is_shaken()) {
                     u8 roll = dice_.roll_d6();
                     if (roll < enemy.quality()) {
-                        enemy.become_shaken();
-                        buff_applied = "enemy_shaken";
+                        if (spell.fatigue) enemy.set_fatigued(true);
+                        else enemy.become_shaken();
+                        buff_applied = spell.fatigue ? "enemy_fatigued" : "enemy_shaken";
                     }
                 }
                 break;
@@ -365,7 +382,15 @@ private:
 
             case SpellEffectType::Movement:
                 effect_type = "movement";
-                // Movement effects are handled during movement phase
+                if (spell.push) {
+                    if (!enemy.state->controlled && !dice_.roll_quality_test(1,enemy.quality()).hits)
+                        enemy.state->push_pending = true;
+                } else {
+                    auto* recipient = spell.targets_self() ? caster.state : enemy.state;
+                    if (spell.speed) recipient->speed_spell = spell.speed;
+                    if (spell.advance) recipient->advance_spell = spell.advance;
+                    if (spell.rush) recipient->rush_spell = spell.rush;
+                }
                 buff_applied = "movement_effect";
                 break;
         }

@@ -475,6 +475,10 @@ enum class RuleId : u16 {
     EnhancedDarkborn, EnhancedHighborn, EnhancedWolfborn, EnhancedRapidBlink, EnhancedWatchborn,
     PredatorShooter, Dodge, VersatileExpert, TakedownShot, SpellDrain, DefensiveFrenzy,
     EnhancedChangebound, EnhancedSturdy, EnhancedPlaguebound, EnhancedDevout, EnhancedHavocbound, EnhancedWarbound,
+    EnhancedHiveBond, EnhancedGuardian, EnhancedTargetingVisor, EnhancedLustbound,
+    EnhancedHarassing, EnhancedMischievous, EnhancedHoldTheLine, EnhancedScrapper,
+    EnhancedKnightborn, EnhancedFerocious, EnhancedScurry,
+    SpellResistance, PiercingMarksman,
     COUNT // Total number of rules
 };
 

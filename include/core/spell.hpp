@@ -67,6 +67,10 @@ struct SpellDef {
     SpellHitRules hit_rules;    // Rules applied to hits
 
     // For buff/debuff spells
+    RuleId prerequisite = RuleId::None;
+    i8 speed = 0;
+    u8 advance = 0, rush = 0, extra_range = 0;
+    bool push = false, fatigue = false, drain = false;
     RuleId grants_rule = RuleId::None;  // Rule granted to target
     i8 hit_modifier = 0;        // +/- to hit rolls
     i8 defense_modifier = 0;    // +/- to defense rolls

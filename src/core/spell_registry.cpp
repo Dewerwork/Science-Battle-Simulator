@@ -71,6 +71,74 @@ void SpellRegistry::initialize() {
             if (has("gets -1 to hit rolls when attacking")) spell.grants_rule = RuleId::BadShot;
             if (has("+1 to Morale Test rolls")) spell.grants_rule = RuleId::MoraleBoost;
             if (has("gets +1 to Defense rolls")) spell.grants_rule = RuleId::Shielded;
+            if (has("gets AP(1) on their weapons")) spell.ap_modifier = 1;
+            if (has("loses AP(1)")) spell.ap_modifier = -1;
+            spell.drain = has("loses 2 spell tokens");
+            if (has("Spell Resistance")) spell.grants_rule = RuleId::SpellResistance;
+            if (has("Piercing Marksman")) spell.grants_rule = RuleId::PiercingMarksman;
+            if (has("gets Furious against")) spell.grants_rule = RuleId::Furious;
+            if (has("gets Relentless against")) spell.grants_rule = RuleId::Relentless;
+            if (has("gets Unpredictable Fighter against")) spell.grants_rule = RuleId::UnpredictableFighter;
+            if (has("gets Unpredictable Shooter against")) spell.grants_rule = RuleId::UnpredictableShooter;
+            if (has("gets Quick Shot against")) spell.grants_rule = RuleId::QuickShotMark;
+            if (has("gets Slayer against")) spell.grants_rule = RuleId::SlayerMark;
+            if (has("Unwieldy on")) spell.grants_rule = RuleId::UnwieldyDebuff;
+            if (has("+1 to hit rolls in melee")) spell.grants_rule = RuleId::PrecisionTag;
+            if (has("Difficult Terrain")) spell.grants_rule = RuleId::DifficultTerrainDebuff;
+            if (has("Dangerous Terrain")) spell.grants_rule = RuleId::DangerousTerrainDebuff;
+            if (has("Shred on")) spell.grants_rule = RuleId::Shred;
+            if (has("Hit & Run Fighter")) spell.grants_rule = RuleId::HitAndRunFighter;
+            if (has("Counter in Melee")) spell.grants_rule = RuleId::CounterAttack;
+            if (has("moves +2")) spell.speed = 2;
+            if (has("moves -2")) spell.speed = -2;
+            if (has("Rapid Advance")) spell.advance = 4;
+            if (has("Rapid Rush")) spell.rush = 6;
+            if (has("+6\" range")) spell.extra_range = 6;
+            if (has("-1 to Defense rolls")) spell.defense_modifier = -1;
+            if (has("-1 to Morale Test rolls")) spell.morale_modifier = -1;
+            spell.push = has("move it by up to");
+            spell.fatigue = has("it becomes Fatigued");
+            if (spell.push || spell.advance || spell.rush || spell.speed)
+                spell.effect_type = SpellEffectType::Movement;
+            if (spell.fatigue) spell.effect_type = SpellEffectType::Morale;
+            struct Upgrade { const char* text; RuleId base, enhanced; };
+            static constexpr Upgrade upgrades[] = {
+                {"Enhanced Hive Bond", RuleId::HiveBond, RuleId::EnhancedHiveBond},
+                {"Enhanced Devout", RuleId::Devout, RuleId::EnhancedDevout},
+                {"Enhanced Bloodborn", RuleId::Bloodborn, RuleId::EnhancedBloodborn},
+                {"Enhanced Changebound", RuleId::Changebound, RuleId::EnhancedChangebound},
+                {"Enhanced Guardian", RuleId::Guardian, RuleId::EnhancedGuardian},
+                {"Enhanced Targeting Visor", RuleId::TargetingVisor, RuleId::EnhancedTargetingVisor},
+                {"Enhanced Lustbound", RuleId::Lustbound, RuleId::EnhancedLustbound},
+                {"Enhanced Plaguebound", RuleId::Plaguebound, RuleId::EnhancedPlaguebound},
+                {"Enhanced Warbound", RuleId::Warbound, RuleId::EnhancedWarbound},
+                {"Enhanced Darkborn", RuleId::Darkborn, RuleId::EnhancedDarkborn},
+                {"Enhanced Harassing", RuleId::Harassing, RuleId::EnhancedHarassing},
+                {"Enhanced Sturdy", RuleId::Sturdy, RuleId::EnhancedSturdy},
+                {"Enhanced Rapid Blink", RuleId::RapidBlink, RuleId::EnhancedRapidBlink},
+                {"Enhanced Clan Warrior", RuleId::Bloodborn, RuleId::EnhancedBloodborn},
+                {"Enhanced Mischievous", RuleId::Mischievous, RuleId::EnhancedMischievous},
+                {"Enhanced Havocbound", RuleId::Havocbound, RuleId::EnhancedHavocbound},
+                {"Enhanced Highborn", RuleId::Highborn, RuleId::EnhancedHighborn},
+                {"Enhanced Hold the Line", RuleId::HoldTheLine, RuleId::EnhancedHoldTheLine},
+                {"Enhanced Infected", RuleId::Warbound, RuleId::EnhancedWarbound},
+                {"Enhanced Scrapper", RuleId::Scrapper, RuleId::EnhancedScrapper},
+                {"Enhanced Knightborn", RuleId::Knightborn, RuleId::EnhancedKnightborn},
+                {"Enhanced Machine-Fog", RuleId::Changebound, RuleId::EnhancedChangebound},
+                {"Enhanced Ferocious", RuleId::Ferocious, RuleId::EnhancedFerocious},
+                {"Enhanced Scurry", RuleId::Scurry, RuleId::EnhancedScurry},
+                {"Enhanced Self-Repair", RuleId::Plaguebound, RuleId::EnhancedPlaguebound},
+                {"Enhanced Primal", RuleId::Bloodborn, RuleId::EnhancedBloodborn},
+                {"Enhanced Shadowborn", RuleId::Shadowborn, RuleId::EnhancedShadowborn},
+                {"Enhanced Watchborn", RuleId::Watchborn, RuleId::EnhancedWatchborn},
+                {"Enhanced Wolfborn", RuleId::Wolfborn, RuleId::EnhancedWolfborn},
+            };
+            if (has("Enhanced ")) for (const auto& upgrade : upgrades) {
+                if (!has(upgrade.text)) continue;
+                spell.prerequisite = upgrade.base;
+                spell.grants_rule = upgrade.enhanced;
+                break;
+            }
             register_spell(e.book, spell);
         }
     });

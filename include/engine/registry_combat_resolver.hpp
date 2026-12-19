@@ -753,6 +753,7 @@ private:
             if (uctx.attacking) {
                 // These use live state, distance or wound-level timing below.
                 switch (rule.id) {
+                    case RuleId::Guardian: case RuleId::Ferocious:
                     case RuleId::Bloodborn: case RuleId::PredatorFighter: case RuleId::TargetingVisor:
                     case RuleId::Watchborn: case RuleId::Instinctive: case RuleId::Devout:
                     case RuleId::Havocbound: case RuleId::Warbound: case RuleId::Changebound:
@@ -1208,13 +1209,14 @@ private:
         const bool offensive = shooting || is_charge;
         const bool stationary = !defender.state->activated || !defender.state->moved;
         const bool choice = attacker.has_rule(RuleId::VersatileExpert) ||
-            (attacker.has_rule(RuleId::Watchborn) && (offensive || attacker.has_rule(RuleId::EnhancedWatchborn)));
+            (attacker.has_rule(RuleId::Watchborn) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedWatchborn)));
         if (choice && !attacker.state->choose_ap) ++ctx.hit_modifier;
+        if (!shooting && attacker.modifiers().use(RuleId::PrecisionTag)) ++ctx.hit_modifier;
         if (attacker.state->instinct && offensive) ++ctx.hit_modifier;
         if (attacker.has_rule(RuleId::PrecisionGrowth)) ctx.hit_modifier += attacker.state->growth/2;
         if (!weapon.has_rule(RuleId::Lock_On) && !weapon.has_rule(RuleId::Unstoppable)) {
             if (defender.has_rule(RuleId::Changebound) &&
-                ((offensive && stationary) || defender.has_rule(RuleId::EnhancedChangebound))) --ctx.hit_modifier;
+                ((offensive && stationary) || defender.has_rule_with_modifiers(RuleId::EnhancedChangebound))) --ctx.hit_modifier;
             if (!shooting && defender.has_rule(RuleId::Dodge) && !defender.is_fatigued()) --ctx.hit_modifier;
         }
         if (combat_type == CombatType::SHOOTING && moved &&
@@ -1259,8 +1261,9 @@ private:
         // Note: Phase effects (Surge, Furious, etc.) update ctx.hits directly
         apply_all_phase_effects(CombatSubPhase::HIT_BONUSES, ctx);
         // Only original rolls trigger further effects. Fresh attacks can miss.
-        if ((shooting && attacker.has_rule(RuleId::TargetingVisor)) ||
-            (attacker.has_rule(RuleId::Devout) && (offensive || attacker.has_rule(RuleId::EnhancedDevout))))
+        if ((attacker.has_rule(RuleId::TargetingVisor) && (shooting || attacker.has_rule_with_modifiers(RuleId::EnhancedTargetingVisor))) ||
+            (attacker.has_rule(RuleId::Ferocious) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedFerocious))) ||
+            (attacker.has_rule(RuleId::Devout) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedDevout))))
             ctx.hits += hit_result.sixes;
         u32 extra = 0;
         if (attacker.has_rule(RuleId::Bloodborn)) {
@@ -1271,6 +1274,8 @@ private:
         if (attacker.has_rule(RuleId::Predator) ||
             attacker.has_rule(shooting ? RuleId::PredatorShooter : RuleId::PredatorFighter))
             extra += hit_result.sixes;
+        if (attacker.has_rule(RuleId::Bloodborn) && hit_result.fives)
+            attacker.modifiers().use(RuleId::EnhancedBloodborn);
         if (extra) ctx.hits += dice_.roll_quality_test(extra,ctx.quality_used,ctx.hit_modifier).hits;
 
 
@@ -1307,25 +1312,39 @@ private:
         }
 
         const bool fragment = weapon.has_rule(RuleId::Fragment) && defender.defense() >= 4;
+        const bool trick = (attacker.has_rule(RuleId::Mischievous) && attacker.has_rule_with_modifiers(RuleId::EnhancedMischievous)) ||
+            (attacker.has_rule(RuleId::Scrapper) && attacker.has_rule_with_modifiers(RuleId::EnhancedScrapper));
+        const u8 reroll_min = fragment ? 4 : trick ? 5 : 0;
+        if (attacker.has_rule(RuleId::Mischievous) || attacker.has_rule(RuleId::Scrapper)) ctx.forces_defense_reroll = true;
         const bool disintegrate = weapon.has_rule(RuleId::Disintegrate);
+        if (shooting && distance > 9 && (attacker.has_rule(RuleId::PiercingMarksman) ||
+            attacker.modifiers().use(RuleId::PiercingMarksman))) ++ctx.effective_ap;
+        if (((shooting && !moved) || is_charge) && tough_majority(defender) &&
+            attacker.modifiers().use(RuleId::SlayerMark)) ctx.effective_ap += 2;
         if (disintegrate && tough_majority(defender)) ctx.effective_ap += 2;
-        if (weapon.has_rule(RuleId::Decimate) && !defender.is_at_half_strength()) ctx.forces_defense_reroll = true;
+        if (weapon.has_rule(RuleId::Decimate) && defender.above_half_for_decimate()) ctx.forces_defense_reroll = true;
         if (attacker.has_rule(RuleId::PiercingGrowth)) ctx.effective_ap += attacker.state->growth/2;
-        if (attacker.has_rule(RuleId::Havocbound) && (offensive || attacker.has_rule(RuleId::EnhancedHavocbound)))
+        if (attacker.has_rule(RuleId::Havocbound) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedHavocbound)))
             ++ctx.effective_ap;
         if (choice && attacker.state->choose_ap) ++ctx.effective_ap;
+        if (shooting) ctx.effective_ap = std::max(0,ctx.effective_ap+attacker.state->shooting_ap);
         const int reduction = defender.has_rule(RuleId::Fortified) +
+            (defender.has_rule(RuleId::Guardian) ? 1 + defender.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +
             (defender.has_rule(RuleId::FortifiedGrowth) ? defender.state->growth/2 : 0);
         ctx.effective_ap = std::max(0, int(ctx.effective_ap)-reduction);
-        if (defender.has_rule(RuleId::Sturdy) && (stationary || defender.has_rule(RuleId::EnhancedSturdy)))
+        if (defender.has_rule(RuleId::Sturdy) && (stationary || defender.has_rule_with_modifiers(RuleId::EnhancedSturdy)))
             ++ctx.defense_modifier;
         ctx.defense_modifier += defender.state->frenzy;
+        if (defender.state->defense_penalty && ctx.hits) {
+            --ctx.defense_modifier;
+            defender.state->defense_penalty = false;
+        }
 
         // Check if attacker has Warbound/Infected (extra wound on defense 1s)
         const bool bane = weapon.has_rule(RuleId::Bane) || weapon.has_rule(RuleId::Poison);
         ctx.forces_defense_reroll |= bane || (weapon.has_rule(RuleId::Smash)
             && weapon.is_ranged() && 2 * distance > weapon.range);
-        bool warbound_active = (attacker.has_rule(RuleId::Warbound) && (offensive || attacker.has_rule(RuleId::EnhancedWarbound))) || weapon.has_rule(RuleId::Shred);
+        bool warbound_active = (attacker.has_rule(RuleId::Warbound) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedWarbound))) || weapon.has_rule(RuleId::Shred);
         u32 extra_wounds_from_ones = 0;
 
         // Roll defense for normal hits
@@ -1335,7 +1354,7 @@ private:
 
         if (warbound_active) {
             auto def_result = dice_.roll_defense_test_with_ones(
-                ctx.normal_hits, defense_target, ctx.effective_ap, ctx.defense_modifier, ctx.forces_defense_reroll, fragment);
+                ctx.normal_hits, defense_target, ctx.effective_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
             wounds_from_normal = def_result.wounds;
             extra_wounds_from_ones = def_result.ones;
             if (def_result.ones > 0 && logger_) {
@@ -1343,7 +1362,7 @@ private:
             }
         } else {
             wounds_from_normal = dice_.roll_defense_test(
-                ctx.normal_hits, defense_target, ctx.effective_ap, ctx.defense_modifier, ctx.forces_defense_reroll, fragment);
+                ctx.normal_hits, defense_target, ctx.effective_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
         }
 
         // Log defense rolls
@@ -1388,7 +1407,7 @@ private:
 
             if (warbound_active) {
                 auto def_result = dice_.roll_defense_test_with_ones(
-                    ctx.rending_hits, defense_target, rending_ap, ctx.defense_modifier, ctx.forces_defense_reroll, fragment);
+                    ctx.rending_hits, defense_target, rending_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
                 wounds_from_rending = def_result.wounds;
                 extra_wounds_from_ones += def_result.ones;
                 if (def_result.ones > 0 && logger_) {
@@ -1396,7 +1415,7 @@ private:
                 }
             } else {
                 wounds_from_rending = dice_.roll_defense_test(
-                    ctx.rending_hits, defense_target, rending_ap, ctx.defense_modifier, ctx.forces_defense_reroll, fragment);
+                    ctx.rending_hits, defense_target, rending_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
             }
 
             if (logger_) {
@@ -1413,6 +1432,14 @@ private:
 
         u32 total_wounds = wounds_from_normal + wounds_from_rending + extra_wounds_from_ones;
         ctx.wounds = total_wounds;
+        for (auto id : {RuleId::EnhancedMischievous,RuleId::EnhancedScrapper,RuleId::EnhancedDevout,
+                        RuleId::EnhancedTargetingVisor,RuleId::EnhancedHavocbound,RuleId::EnhancedWarbound,
+                        RuleId::EnhancedWatchborn,RuleId::EnhancedFerocious,RuleId::EnhancedHighborn})
+            attacker.modifiers().use(id);
+        for (auto id : {RuleId::EnhancedGuardian,RuleId::EnhancedChangebound,RuleId::EnhancedSturdy,
+                        RuleId::EnhancedDarkborn,RuleId::EnhancedShadowborn})
+            defender.modifiers().use(id);
+
 
         // ============================================
         // Phase 8: WOUND_ALLOCATION
@@ -1466,7 +1493,7 @@ public:
         if (models_shooting == 0) return result;
 
         auto range_of = [&](const Weapon& w) {
-            return GameState::adjusted_range(w.range,false,*attacker.unit,*defender.unit,*defender.state);
+            return GameState::adjusted_range(w.range + attacker.state->range_spell,false,*attacker.unit,*defender.unit,*defender.state,attacker.state);
         };
 
         // Check if any ranged weapons are in range
@@ -2119,7 +2146,7 @@ public:
         if (models_shooting == 0) return result;
 
         auto range_of = [&](const Weapon& w) {
-            return GameState::adjusted_range(w.range,false,*attacker.unit,*defender.unit,*defender.state);
+            return GameState::adjusted_range(w.range + attacker.state->range_spell,false,*attacker.unit,*defender.unit,*defender.state,attacker.state);
         };
 
         // Check if any ranged weapons are in range
@@ -2172,7 +2199,11 @@ public:
             return std::tie(a.deadly,a.bypass_regen,a.bypass_protected) >
                    std::tie(b.deadly,b.bypass_regen,b.bypass_protected);
         });
-        if (!crossing) special_strike(attacker,defender,true,result);
+        if (!crossing) {
+            attacker.state->shooting_ap = 0;
+            attacker.state->range_spell = 0;
+            special_strike(attacker,defender,true,result);
+        }
         for (size_t i=0; i<packet_count; ++i) {
             const auto& packet = packets[i];
             if (!packet.wounds) continue;
@@ -2338,13 +2369,15 @@ public:
         const bool resist = unit.has_rule_with_modifiers(RuleId::Resistance);
         const bool plague = unit.has_rule(RuleId::Plaguebound);
         if (protect || regen || resist || plague) {
+            const bool better_plague = plague && (unit.has_rule(RuleId::EnhancedPlaguebound) ||
+                unit.modifiers().use(RuleId::EnhancedPlaguebound));
             u32 through = 0;
             for (u32 i = 0; i < wounds; ++i) {
                 auto prevent = [&](RuleId id, u8 target) {
                     const bool granted = unit.modifiers().use(id);
                     return (granted || unit.has_rule(id)) && dice_.roll_d6() >= target;
                 };
-                if (plague && dice_.roll_d6() >= (unit.has_rule(RuleId::EnhancedPlaguebound) ? 5 : 6)) continue;
+                if (plague && dice_.roll_d6() >= (better_plague ? 5 : 6)) continue;
                 if (protect && prevent(RuleId::Protected,6)) continue;
                 if (regen && prevent(RuleId::Regeneration,5)) continue;
                 if (resist && prevent(RuleId::Resistance,6)) continue;
@@ -2354,7 +2387,9 @@ public:
                 unit.state->ignored = std::min<u32>(255,unit.state->ignored+wounds-through);
             wounds = through;
         }
-        if (unit.has_rule(RuleId::Knightborn) && wounds > 0) {
+        if (wounds && ((unit.has_rule(RuleId::Knightborn) && (from_spell || !unit.state->activated ||
+            !unit.state->moved || unit.has_rule_with_modifiers(RuleId::EnhancedKnightborn))) ||
+            unit.has_rule(RuleId::SpellResistance) || unit.modifiers().use(RuleId::SpellResistance))) {
             u32 original_wounds = wounds;
             u8 target = from_spell ? 2 : 6;
             wounds = dice_.roll_regeneration(wounds, target);
@@ -2501,6 +2536,10 @@ public:
         u8 roll = dice_.roll_d6();
         u8 target = unit.quality();
 
+        if (unit.state->morale_penalty) {
+            unit.state->morale_penalty = false;
+            --roll;
+        }
         // MoraleBoost: +1 to morale tests
         if (unit.modifiers().use(RuleId::MoraleBoost) || unit.has_rule(RuleId::MoraleBoost)) {
             roll += 1;
@@ -2509,8 +2548,8 @@ public:
 
         // Hive Bond: +1 to morale tests (faction rule)
         const bool stationary = !unit.state->activated || !unit.state->moved;
-        if (stationary && unit.has_rule_with_modifiers(RuleId::HoldTheLine)) ++roll;
-        if (stationary && unit.has_rule_with_modifiers(RuleId::HiveBond)) {
+        if (unit.has_rule_with_modifiers(RuleId::HoldTheLine) && (stationary || unit.has_rule(RuleId::EnhancedHoldTheLine) || unit.modifiers().use(RuleId::EnhancedHoldTheLine))) ++roll;
+        if (unit.has_rule_with_modifiers(RuleId::HiveBond) && (stationary || unit.has_rule(RuleId::EnhancedHiveBond) || unit.modifiers().use(RuleId::EnhancedHiveBond))) {
             roll += 1;
             if (logger_) logger_->on_rule_triggered("HiveBond", "morale_bonus", 1);
         }

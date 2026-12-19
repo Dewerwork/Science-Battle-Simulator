@@ -29,8 +29,14 @@ struct P1Scenarios {
         CHECK(!state.cross(true,2));
         CHECK(state.cross(true,3));
         CHECK(state.pos_a == 1 && state.distance_between() == 1);
+        dice.prescribe({6});
         game.execute_charge(true);
         CHECK(state.pos_a == 1 && !state.state_b.is_fatigued);
+        CHECK(state.state_b.declined);
+        dice.prescribe({4,1});
+        game.activate_unit(false);
+        CHECK(state.pos_b == -6 && state.view(true).model_wounds_taken(0) == 1);
+        state.pos_b = 0;
         state.state_b.activated = true;
         game.execute_charge(true);
         CHECK(state.state_b.is_fatigued);
@@ -116,10 +122,139 @@ struct P1Scenarios {
         CHECK(!game.combat_.resolve_shooting_phased(state.view(true),state.view(false),1,true).wounds_dealt);
     }
 
+    void spells() {
+        auto& registry = SpellRegistry::instance();
+        registry.initialize();
+        int damage = 0, utility = 0, disabled = 0;
+        for (auto& name : registry.get_factions_with_spells()) {
+            auto book = registry.get_faction_spells(name);
+            for (int i=0; i<book->spell_count; ++i) {
+                const auto& spell = *book->get_spell(i);
+                a = make_unit("Casting(3)");
+                b = make_unit("Tough(30)");
+                b.models[0].tough = 30;
+                state.init(a,b);
+                auto self = state.view(true), target = state.view(false);
+                self.state->spell_tokens = 3;
+                target.state->spell_tokens = 3;
+                FactionSpellList one;
+                one.add_spell(spell);
+                auto& caster = game.spell_caster_;
+                if (spell.prerequisite != RuleId::None) {
+                    CHECK(caster.select_spell_ai(self,one,spell.range) == -1);
+                    a.add_rule(spell.prerequisite);
+                }
+                if (caster.select_spell_ai(self,one,spell.range) < 0) {
+                    if (std::string_view(spell.wording).find("Grounded Defense") == std::string_view::npos)
+                        throw std::runtime_error(spell.wording);
+                    ++disabled;
+                    continue;
+                }
+                CHECK(caster.select_spell_ai(self,one,spell.range+1) == (spell.targets_enemy() ? -1 : 0));
+                dice.prescribe(std::vector<u8>(90,1));
+                SpellCastResult result{};
+                caster.apply_spell_effect(self,target,spell,result,true,spell.range);
+                if (spell.is_direct_damage()) {
+                    ++damage;
+                    CHECK(result.hits_dealt == spell.hits);
+                    CHECK(result.wounds_dealt > 0 && result.wounds_dealt == 30-target.total_wounds_remaining());
+                    CHECK(!target.state->pending_morale);
+                    continue;
+                }
+                ++utility;
+                if (spell.grants_rule != RuleId::None) {
+                    bool marked = std::string_view(spell.wording).find("friendly units") != std::string_view::npos;
+                    auto recipient = spell.targets_self() || marked ? self : target;
+                    CHECK(recipient.modifiers().has_rule(spell.grants_rule));
+                } else {
+                    CHECK(self.state->shooting_ap || target.state->shooting_ap || self.state->range_spell || self.state->speed_spell || self.state->advance_spell ||
+                          self.state->rush_spell || target.state->push_pending || target.state->speed_spell ||
+                          target.state->defense_penalty || target.state->morale_penalty || target.is_fatigued() ||
+                          target.spell_tokens() == 1);
+                }
+            }
+        }
+        CHECK(damage == 144 && utility == 143 && disabled == 1);
+        std::cout << damage << " damage, " << utility << " utility, " << disabled << " terrain-only\n";
+        a = make_unit("Casting(1)");
+        b = make_unit();
+        state.init(a,b);
+        state.pos_a = -12;
+        state.pos_b = 12;
+        state.state_a.spell_tokens = 1;
+        dice.prescribe({6,1,1});
+        game.execute_rush(true);
+        CHECK(state.view(false).total_wounds_remaining() == 7);
+        state.state_a.spell_tokens = 1;
+        game.cast(state.view(true),state.view(false),12,true);
+        CHECK(state.state_a.spell_tokens == 1);
+        a = UnitParser::parse_string("Agent [1] Q4+ D4+ | 100pts | Casting(1)\nKnife (A1)\n","Human Inquisition").units.at(0);
+        state.init(a,b);
+        state.pos_a = -7;
+        state.pos_b = 7;
+        state.state_a.spell_tokens = 1;
+        dice.prescribe({6,1,1,1});
+        CHECK(!state.can_charge(true));
+        game.activate_unit(true);
+        CHECK(state.distance_between() == 1 && !state.state_a.spell_tokens && !state.state_a.speed_spell);
+        state.init(a,b);
+        state.state_a.spell_tokens = 1;
+        state.view(true).become_shaken();
+        game.activate_unit(true);
+        CHECK(!state.state_a.cast_window && state.state_a.spell_tokens == 1);
+    }
+
+    void resources() {
+        dice.prescribe({});
+        a = make_unit("Caster Group, Tough(1)");
+        a.models[1] = a.models[0];
+        a.model_count = 2;
+        b = make_unit();
+        state.init(a,b);
+        auto u = state.view(true);
+        u.grant_spell_tokens();
+        CHECK(u.spell_tokens() == 2 && u.apply_wound_to_model(0));
+        CHECK(u.caster_value() == 1 && u.spell_tokens() == 2);
+        game.run_round();
+        CHECK(!u.spell_tokens());
+        a = make_unit("Immobile, Piercing Growth, Spell Accumulator(2), Inquisitorial Agent");
+        b = make_unit("Immobile");
+        a.max_range = b.max_range = a.weapon_count = b.weapon_count = 0;
+        state.init(a,b);
+        state.state_a.is_fatigued = true;
+        game.run_round();
+        CHECK(state.state_a.extra_used && !state.state_a.is_fatigued && state.state_a.growth == 1);
+        for(int i=0;i<4;i++) {
+            state.next_round();
+            game.run_round();
+        }
+        CHECK(state.state_a.growth == 4 && state.state_a.accumulator == 6);
+        a = make_unit("Immobile, Mind Control, Spell Drain");
+        a.max_range = a.weapon_count = 0;
+        state.init(a,b);
+        state.pos_a = -8;
+        state.pos_b = 3;
+        state.owner = GameState::Owner::B;
+        state.state_b.spell_tokens = 3;
+        dice.prescribe({1,1});
+        game.activate_unit(true);
+        CHECK(state.pos_b == 9 && state.owner == GameState::Owner::B && state.state_b.spell_tokens == 1);
+        a = make_unit("Immobile, Ambush Re-Deployment");
+        a.max_range = a.weapon_count = 0;
+        state.init(a,b);
+        state.owner = GameState::Owner::A;
+        game.activate_unit(true);
+        CHECK(!state.present(true) && state.owner == GameState::Owner::None);
+        state.next_round();
+        game.deploy_ambush_units();
+        CHECK(state.present(true) && !state.eligible(true));
+    }
+
     void decisions() {
         a = make_unit();
         b = make_unit("Darkborn");
         state.init(a,b);
+        CHECK(state.get_charge_distance(b) == 12);
         CHECK(state.get_effective_shooting_range(a) == 20 && state.get_charge_distance(a) == 10);
         b.add_rule(RuleId::Shadowborn);
         CHECK(GameState::adjusted_range(8,false,a,b,state.state_b) == 6);
@@ -127,6 +262,10 @@ struct P1Scenarios {
         CHECK(state.get_effective_shooting_range(a) == 24);
         a.add_rule(RuleId::Highborn);
         CHECK(state.get_effective_shooting_range(a) == 28 && state.get_charge_distance(a) == 14);
+        a = make_unit("Enhanced Scurry");
+        CHECK(state.get_move_speed(a) == 6);
+        a = make_unit("Scurry, Enhanced Scurry");
+        CHECK(state.get_move_speed(a) == 8 && state.get_charge_distance(a) == 16);
         a = make_unit("Lustbound");
         CHECK(state.get_move_speed(a) == 7 && state.get_charge_distance(a) == 14);
         a = make_unit("Cumbersome");
@@ -145,6 +284,7 @@ struct P1Scenarios {
         a.compute_ai_type();
         CHECK(a.charging_damage == 1.5);
         a.weapons[1].attacks = 10;
+        dice.prescribe({});
         game.run_match(a,b);
         CHECK(a.charging_damage == 1.5);
     }
@@ -157,6 +297,8 @@ int main() try {
     scenarios.movement();
     scenarios.decisions();
     scenarios.combat();
+    scenarios.spells();
+    scenarios.resources();
     std::cout << "P1 scenarios passed\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
