@@ -1,4 +1,5 @@
 #pragma once
+#include "core/ruleset.hpp"
 
 #include "core/types.hpp"
 #include "core/unit.hpp"
@@ -717,6 +718,7 @@ public:
         ProgressCallback progress = nullptr,
         bool try_resume = false
     ) {
+        validate_batch(units_a, units_b, config_.output_file, try_resume);
         // Handle aggregated format separately (no resume support for aggregated)
         if (config_.format == ResultFormat::Aggregated) {
             simulate_all_aggregated(units_a, units_b, progress);

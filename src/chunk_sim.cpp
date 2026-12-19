@@ -175,6 +175,14 @@ int cmd_plan(int argc, char* argv[]) {
     std::cout << "Loading units from: " << units_file << "\n";
     auto parse_result = UnitParser::parse_file(units_file);
 
+    fs::create_directories(output_dir);
+    std::ofstream exclusions(output_dir + "/excluded.tsv");
+    if (!exclusions || !parse_result.errors.empty()) {
+        for (const auto& e : parse_result.errors) std::cerr << e << '\n';
+        return 1;
+    }
+    filter_ranked(parse_result.units, exclusions);
+    if (!(std::ofstream(manifest_file + ".ruleset") << ruleset_revision << std::endl)) return 1;
     if (parse_result.units.empty()) {
         std::cerr << "Error: Failed to load units from " << units_file << "\n";
         return 1;
@@ -359,6 +367,14 @@ int cmd_run(int argc, char* argv[]) {
     // Load units
     if (!quiet) std::cout << "Loading units from: " << manifest.units_file << std::endl;
     auto parse_result = UnitParser::parse_file(manifest.units_file);
+    std::string revision;
+    if (!std::getline(std::ifstream(manifest_file + ".ruleset"), revision) ||
+        revision != ruleset_revision || !parse_result.errors.empty()) {
+        std::cerr << "Incompatible ruleset or invalid input. Replan chunks.\n";
+        return 1;
+    }
+    std::ostringstream exclusions;
+    filter_ranked(parse_result.units, exclusions);
     if (parse_result.units.empty()) {
         std::cout << "Error: Failed to load units from " << manifest.units_file << std::endl;
         return 1;

@@ -51,6 +51,9 @@ struct SpellHitRules {
 
 // Spell definition
 struct SpellDef {
+    // Static catalog storage preserves conditions and scope for complex effects.
+    const char* wording = "";
+
     FixedString<48> name;       // Spell name (e.g., "Psychic Blast")
     FixedString<64> faction;    // Faction this spell belongs to
     u8 cost = 1;                // Token cost (1-3)

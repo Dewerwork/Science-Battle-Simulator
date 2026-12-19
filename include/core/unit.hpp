@@ -13,6 +13,22 @@ namespace battle {
 // ==============================================================================
 
 struct Unit {
+    // Keep the first issue for ranked diagnostics. Debug replays remain readable.
+    Name input_issue{};
+    void reject_input(std::string_view token) {
+        if (input_issue.view().empty()) input_issue = Name(token);
+    }
+    std::string_view ranking_issue() const {
+        if (!input_issue.view().empty()) return input_issue.view();
+        if (has_rule(RuleId::Hero) && model_count > 1) return "attached Hero";
+        if (has_rule(RuleId::Spawn)) return "Spawn";
+        if (has_rule(RuleId::Split)) return "Split";
+        for (u8 i = 0; i < weapon_count; ++i)
+            if (weapons[i].has_rule(RuleId::Spawn) || weapons[i].has_rule(RuleId::Split))
+                return "multi-unit weapon";
+        return {};
+    }
+
     Name name;
     Name faction;
     std::array<Model, MAX_MODELS_PER_UNIT> models{};

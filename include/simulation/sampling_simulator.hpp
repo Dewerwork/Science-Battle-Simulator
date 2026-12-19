@@ -1,4 +1,5 @@
 #pragma once
+#include "core/ruleset.hpp"
 
 #include "core/types.hpp"
 #include "core/unit.hpp"
@@ -52,6 +53,7 @@ public:
         const std::vector<Unit>& units_b,
         ProgressCallback progress = nullptr
     ) {
+        validate_batch(units_a, units_b, batch_config_.output_file);
         const size_t num_units_a = units_a.size();
         const size_t num_units_b = units_b.size();
         const u64 total_matchups = static_cast<u64>(num_units_a) * num_units_b;

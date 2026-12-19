@@ -67,7 +67,7 @@ private:
     static std::optional<Unit> parse_unit_from_json(const std::string& json_obj, std::string_view faction_name);
 
     // Parse a weapon from JSON object string
-    static std::optional<Weapon> parse_weapon_from_json(const std::string& json_obj);
+    static std::optional<Weapon> parse_weapon_from_json(const std::string& json_obj, Unit& owner);
 
 
     // Parse the header line: "UnitName [count] QX+ DX+ | Xpts | Rules..."
@@ -77,7 +77,7 @@ private:
     static bool parse_weapons(std::string_view line, Unit& unit);
 
     // Parse a single weapon: "WeaponName (A3, AP(1), Rending)"
-    static std::optional<Weapon> parse_weapon(std::string_view weapon_str);
+    static std::optional<Weapon> parse_weapon(std::string_view weapon_str, Unit& owner);
 
     // Parse special rules from comma-separated string
     static void parse_rules(std::string_view rules_str, Unit& unit);
@@ -190,8 +190,6 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"noretreat", RuleId::NoRetreat},
         {"morale boost", RuleId::MoraleBoost},
         {"moraleboost", RuleId::MoraleBoost},
-        {"hive bond", RuleId::MoraleBoost},  // Alias for Hive Bond
-        {"hivebond", RuleId::MoraleBoost},
         {"rupture", RuleId::Rupture},
         {"agile", RuleId::Agile},
         {"hit & run", RuleId::HitAndRun},
@@ -927,7 +925,13 @@ inline std::optional<CompactRule> UnitParser::parse_rule(std::string_view rule_s
 inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
     auto rules = split_respecting_parens(rules_str, ',');
     for (auto rule_sv : rules) {
-        if (auto rule = parse_rule(rule_sv)) {
+        if (trim(rule_sv).empty() || trim(rule_sv) == "-") continue;
+        auto rule = parse_rule(rule_sv);
+        if (!rule || unit.rule_count >= unit.rules.size()) {
+            unit.reject_input(rule_sv);
+            continue;
+        }
+        {
             unit.add_rule(rule->id, rule->value);
 
             // Handle special cases
@@ -946,7 +950,7 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
     }
 }
 
-inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_str) {
+inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_str, Unit& owner) {
     auto trimmed = trim(weapon_str);
     if (trimmed.empty()) return std::nullopt;
 
@@ -960,7 +964,12 @@ inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_st
     std::string remaining_str(remaining);
     std::smatch count_match;
     if (std::regex_search(remaining_str, count_match, count_re)) {
-        weapon_count = static_cast<u8>(std::stoi(count_match[1].str()));
+        const int count = std::stoi(count_match[1].str());
+        if (count < 1 || count > 255) {
+            owner.reject_input("weapon count overflow");
+            return std::nullopt;
+        }
+        weapon_count = static_cast<u8>(count);
         remaining = remaining.substr(count_match[0].length());
     }
 
@@ -1041,7 +1050,12 @@ inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_st
         }
 
         // Otherwise, treat as a special rule
-        if (auto rule = parse_rule(stat_trimmed)) {
+        auto rule = parse_rule(stat_trimmed);
+        if (!rule || weapon.rule_count >= weapon.rules.size()) {
+            owner.reject_input(stat_trimmed);
+        } else if (rule->id == RuleId::AP) {
+            weapon.ap = std::max(weapon.ap, rule->value);
+        } else {
             weapon.add_rule(rule->id, rule->value);
         }
     }
@@ -1067,7 +1081,9 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit) {
         unit.name = Name(trim(match[1].str()));
         unit.set_faction_id(match[2].str());
         unit.set_bucket_hash(match[3].str());
-        unit.model_count = static_cast<u8>(std::stoi(match[4].str()));
+        const int size = std::stoi(match[4].str());
+        if (size < 1 || size > int(MAX_MODELS_PER_UNIT)) return false;
+        unit.model_count = static_cast<u8>(size);
         unit.quality = static_cast<u8>(std::stoi(match[5].str()));
         unit.defense = static_cast<u8>(std::stoi(match[6].str()));
         unit.points_cost = static_cast<u16>(std::stoi(match[7].str()));
@@ -1089,7 +1105,9 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit) {
     if (std::regex_match(line_str, match, fid_re)) {
         unit.name = Name(trim(match[1].str()));
         unit.set_faction_id(match[2].str());
-        unit.model_count = static_cast<u8>(std::stoi(match[3].str()));
+        const int size = std::stoi(match[3].str());
+        if (size < 1 || size > int(MAX_MODELS_PER_UNIT)) return false;
+        unit.model_count = static_cast<u8>(size);
         unit.quality = static_cast<u8>(std::stoi(match[4].str()));
         unit.defense = static_cast<u8>(std::stoi(match[5].str()));
         unit.points_cost = static_cast<u16>(std::stoi(match[6].str()));
@@ -1111,7 +1129,9 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit) {
     if (std::regex_match(line_str, match, reduced_re)) {
         unit.name = Name(trim(match[1].str()));
         unit.set_bucket_hash(match[2].str());
-        unit.model_count = static_cast<u8>(std::stoi(match[3].str()));
+        const int size = std::stoi(match[3].str());
+        if (size < 1 || size > int(MAX_MODELS_PER_UNIT)) return false;
+        unit.model_count = static_cast<u8>(size);
         unit.quality = static_cast<u8>(std::stoi(match[4].str()));
         unit.defense = static_cast<u8>(std::stoi(match[5].str()));
         unit.points_cost = static_cast<u16>(std::stoi(match[6].str()));
@@ -1135,7 +1155,9 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit) {
     }
 
     unit.name = Name(trim(match[1].str()));
-    unit.model_count = static_cast<u8>(std::stoi(match[2].str()));
+    const int size = std::stoi(match[2].str());
+        if (size < 1 || size > int(MAX_MODELS_PER_UNIT)) return false;
+        unit.model_count = static_cast<u8>(size);
     unit.quality = static_cast<u8>(std::stoi(match[3].str()));
     unit.defense = static_cast<u8>(std::stoi(match[4].str()));
     unit.points_cost = static_cast<u16>(std::stoi(match[5].str()));
@@ -1157,7 +1179,11 @@ inline bool UnitParser::parse_weapons(std::string_view line, Unit& unit) {
     auto weapons = split_respecting_parens(line, ',');
 
     for (auto weapon_sv : weapons) {
-        if (auto weapon = parse_weapon(weapon_sv)) {
+        if (auto weapon = parse_weapon(weapon_sv, unit)) {
+            if (unit.weapon_count >= unit.weapons.size()) {
+                unit.reject_input("weapon profile capacity");
+                continue;
+            }
             u8 idx = unit.add_weapon(*weapon);
             // Add weapon reference to first model (simplified - all models share weapons)
             if (unit.model_count > 0) {
@@ -1463,7 +1489,7 @@ inline std::vector<std::string> UnitParser::json_get_object_array(const std::str
     return result;
 }
 
-inline std::optional<Weapon> UnitParser::parse_weapon_from_json(const std::string& json_obj) {
+inline std::optional<Weapon> UnitParser::parse_weapon_from_json(const std::string& json_obj, Unit& owner) {
     Weapon weapon;
 
     std::string name = json_get_string(json_obj, "name");
@@ -1477,7 +1503,12 @@ inline std::optional<Weapon> UnitParser::parse_weapon_from_json(const std::strin
     // Parse special rules
     auto specials = json_get_string_array(json_obj, "special");
     for (const auto& special : specials) {
-        if (auto rule = parse_rule(special)) {
+        auto rule = parse_rule(special);
+        if (!rule || weapon.rule_count >= weapon.rules.size()) {
+            owner.reject_input(special);
+        } else if (rule->id == RuleId::AP) {
+            weapon.ap = std::max(weapon.ap, rule->value);
+        } else {
             weapon.add_rule(rule->id, rule->value);
         }
     }
@@ -1508,7 +1539,9 @@ inline std::optional<Unit> UnitParser::parse_unit_from_json(const std::string& j
         unit.set_bucket_hash(bucket_hash);
     }
 
-    unit.model_count = static_cast<u8>(json_get_int(json_obj, "size", 1));
+    const int size = json_get_int(json_obj, "size", 1);
+    if (size < 1 || size > int(MAX_MODELS_PER_UNIT)) return std::nullopt;
+    unit.model_count = static_cast<u8>(size);
     unit.quality = static_cast<u8>(json_get_int(json_obj, "quality", 4));
     unit.defense = static_cast<u8>(json_get_int(json_obj, "defense", 4));
     unit.points_cost = static_cast<u16>(json_get_int(json_obj, "points", 0));
@@ -1526,7 +1559,13 @@ inline std::optional<Unit> UnitParser::parse_unit_from_json(const std::string& j
     // Parse rules
     auto rules = json_get_string_array(json_obj, "rules");
     for (const auto& rule_str : rules) {
-        if (auto rule = parse_rule(rule_str)) {
+        if (trim(rule_str).empty() || trim(rule_str) == "-") continue;
+        auto rule = parse_rule(rule_str);
+        if (!rule || unit.rule_count >= unit.rules.size()) {
+            unit.reject_input(rule_str);
+            continue;
+        }
+        {
             unit.add_rule(rule->id, rule->value);
 
             if (rule->id == RuleId::Tough) {
@@ -1544,15 +1583,14 @@ inline std::optional<Unit> UnitParser::parse_unit_from_json(const std::string& j
     // Parse weapons
     auto weapons = json_get_object_array(json_obj, "weapons");
     for (const auto& weapon_json : weapons) {
-        if (auto weapon = parse_weapon_from_json(weapon_json)) {
-            // Handle weapon count (multiple of same weapon)
-            int count = json_get_int(weapon_json, "count", 1);
-            for (int i = 0; i < count; ++i) {
-                u8 idx = unit.add_weapon(*weapon);
-                if (unit.model_count > 0) {
-                    unit.models[0].add_weapon(idx);
-                }
+        if (auto weapon = parse_weapon_from_json(weapon_json, unit)) {
+            const int count = json_get_int(weapon_json, "count", 1);
+            if (count < 1 || count > 255 || unit.weapon_count >= unit.weapons.size()) {
+                unit.reject_input("weapon count or profile capacity");
+                continue;
             }
+            weapon->count = static_cast<u8>(count);
+            unit.models[0].add_weapon(unit.add_weapon(*weapon));
         }
     }
 

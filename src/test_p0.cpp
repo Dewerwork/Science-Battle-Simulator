@@ -160,6 +160,58 @@ void rounds() {
     speed("Agile",7,14,14);
     speed("Agile, Rapid Charge",7,14,18);
 }
+void catalog() {
+    auto& registry = SpellRegistry::instance();
+    registry.initialize();
+    CHECK(registry.get_factions_with_spells().size() == 48);
+    for (auto& name : registry.get_factions_with_spells()) {
+        auto book = registry.get_faction_spells(name);
+        CHECK(book && book->spell_count == 6);
+        for (u8 i = 0; i < 6; ++i) {
+            auto spell = book->get_spell(i);
+            CHECK(spell && spell->cost == 1+i/2 && spell->range && *spell->wording);
+        }
+    }
+    CHECK(registry.get_faction_spells("Machine Cult") == registry.get_faction_spells("Machine Cults"));
+    auto hive = registry.get_faction_spells("Alien Hives")->get_spell(1);
+    CHECK(hive->hits == 2 && hive->range == 18 && hive->hit_rules.ap == 1);
+    auto txt = UnitParser::parse_unit("Test [5] Q4+ D4+ | 100pts | Hive Bond",
+        "5x Rifle (24\", A1, AP(1)), 5x Bow (12\", A1), 3x Gun (18\", A1)");
+    auto json = UnitParser::parse_json_string(R"json({"units":[{"name":"Test","size":5,
+        "rules":["Hive Bond"],"weapons":[{"name":"Rifle","count":5,"range":24,"ap":1,"special":["AP(1)"]},
+        {"name":"Bow","count":5,"range":12},{"name":"Gun","count":3,"range":18}]}]})json");
+    CHECK(txt && json.units.size() == 1);
+    for (const auto& unit : {*txt,json.units.front()}) {
+        CHECK(unit.has_rule(RuleId::HiveBond) && !unit.has_rule(RuleId::MoraleBoost));
+        CHECK(unit.weapon_count == 3 && unit.weapons[0].ap == 1);
+        CHECK(!unit.weapons[0].has_rule(RuleId::AP));
+        for (auto alive : {5,3,1}) {
+            GameState s;
+            s.init(unit,unit);
+            s.state_a.alive_count = alive;
+            DiceRoller dice(42);
+            int expected = alive == 5 ? 13 : alive == 3 ? 9 : 3;
+            dice.prescribe(std::vector<u8>(expected,1));
+            RegistryCombatResolver resolver(get_default_registry(),dice);
+            resolver.resolve_shooting_phased(s.view(true),s.view(false),6,false);
+            CHECK(dice.peek_recorded_rolls().size() == size_t(expected));
+        }
+    }
+    auto attached = UnitParser::parse_unit("Guard [3] Q4+ D4+ | 20pts | Hero","Knife (A1)");
+    CHECK(attached);
+    std::vector<Unit> units{fixture("Hero"), *attached, fixture("Spawn(2)"),
+        fixture("Split"), fixture("unmapped token"),fixture("Reinforcement")};
+    std::ostringstream log;
+    filter_ranked(units,log);
+    CHECK(units.size() == 2 && log.str().find("unmapped token") != std::string::npos);
+    CHECK(log.str().find("excluded\t4") != std::string::npos);
+    auto bad = UnitParser::parse_json_string(R"({"units":[{"name":"Bad","weapons":[{"name":"Gun","count":256}]}]})");
+    CHECK(!bad.units.at(0).ranking_issue().empty());
+    bool rejected = false;
+    try { validate_batch(bad.units,units,"bad"); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    CHECK(rejected);
+}
 int main(int argc, char**) try {
     initialize_faction_rules();
     DiceRoller dice(12);
@@ -177,6 +229,7 @@ int main(int argc, char**) try {
     }
     paths();
     rounds();
+    catalog();
     std::cout << "P0 checks passed\n";
     return 0;
 } catch (const std::exception& e) {
