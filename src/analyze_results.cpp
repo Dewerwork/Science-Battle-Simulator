@@ -2,6 +2,7 @@
 #include "analysis/result_analyzer.hpp"
 #include <iostream>
 #include <iomanip>
+#include <fstream>
 
 using namespace battle;
 
@@ -15,6 +16,8 @@ void print_usage(const char* prog) {
     std::cout << "  csv-stats <results.bin> <units.txt> <out.csv>  - Export stats to CSV\n";
     std::cout << "  csv-matchups <results.bin> <out.csv>     - Export matchups to CSV\n";
     std::cout << "  json <results.bin> <units.txt>           - Export stats to JSON (stdout)\n";
+    std::cout << "  unit-traits <units.txt> <out.tsv>        - Export parsed unit traits (used by\n";
+    std::cout << "                                             scripts/analysis_suite.py)\n";
     std::cout << "\nFull Game Statistics Commands (requires extended format results):\n";
     std::cout << "  game-stats <results.bin> <units.txt> [N] - Show game stats report (top N=10)\n";
     std::cout << "  ext-matchup <results.bin> <units.txt> <id_a> <id_b> - Extended matchup report\n";
@@ -237,6 +240,34 @@ int main(int argc, char* argv[]) {
             std::cout << "Draws: " << stats.draws << "\n";
             std::cout << "Games won - A: " << (int)stats.games_a << ", B: " << (int)stats.games_b << "\n";
         }
+        return 0;
+    }
+
+    // Parsed unit traits, one row per unit in the file (unit_id = results unit_id)
+    if (command == "unit-traits" && argc >= 4) {
+        auto parse_result = UnitParser::parse_file(argv[2]);
+        if (parse_result.units.empty()) {
+            std::cerr << "Failed to load units from: " << argv[2] << "\n";
+            return 1;
+        }
+        std::ofstream out(argv[3]);
+        if (!out) {
+            std::cerr << "Cannot write: " << argv[3] << "\n";
+            return 1;
+        }
+        static const char* ai_names[] = {"Melee", "Shooting", "Hybrid"};
+        out << "unit_id\tname\tfaction_id\tpoints\tquality\tdefense\tmodels\twounds\t"
+               "ai_type\tmax_range\tshooting_damage\tmelee_damage\tranking_issue\n";
+        for (auto& u : parse_result.units) {
+            u.compute_ai_type();
+            out << u.unit_id << '\t' << u.name.view() << '\t' << u.faction_id.data() << '\t'
+                << u.points_cost << '\t' << int(u.quality) << '\t' << int(u.defense) << '\t'
+                << int(u.model_count) << '\t' << u.total_wounds() << '\t'
+                << ai_names[static_cast<int>(u.ai_type) % 3] << '\t' << int(u.max_range) << '\t'
+                << u.shooting_damage << '\t' << u.charging_damage << '\t'
+                << u.ranking_issue() << '\n';
+        }
+        std::cout << "Wrote traits for " << parse_result.units.size() << " units to: " << argv[3] << "\n";
         return 0;
     }
 
