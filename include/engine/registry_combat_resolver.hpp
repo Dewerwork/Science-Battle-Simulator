@@ -770,6 +770,8 @@ private:
                     case RuleId::Sturdy: case RuleId::Fortified: case RuleId::Plaguebound:
                     case RuleId::Fragment: case RuleId::Decimate: case RuleId::Disintegrate:
                     case RuleId::PiercingGrowth: case RuleId::PrecisionGrowth: case RuleId::FortifiedGrowth:
+                    case RuleId::DefensiveGrowthAura:
+                    case RuleId::UnwieldyDebuff:  // strike order only (game_runner); not a hit modifier
                     case RuleId::CrossingAttack: case RuleId::CrossingStrike: case RuleId::SurpriseAttack:
                     case RuleId::Ravage: case RuleId::TakedownStrike: case RuleId::RegenerativeStrength:
                     case RuleId::Indirect: case RuleId::Lock_On: case RuleId::Unstoppable:
@@ -1513,6 +1515,10 @@ private:
         }
         ctx.defense_modifier += defender.state->frenzy;
         defense_bonus += defender.state->frenzy;
+        if (defender.has_rule(RuleId::DefensiveGrowthAura)) {  // +1 Defense for every two growth tokens
+            ctx.defense_modifier += defender.state->growth/2;
+            defense_bonus += defender.state->growth/2;
+        }
         if (logger_ && defender.state->frenzy)
             logger_->on_defense_modifier("Defensive Frenzy",defender.state->frenzy,"defense_roll");
         if (defender.state->defense_penalty && ctx.hits) {

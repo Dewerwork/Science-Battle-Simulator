@@ -829,9 +829,7 @@ add("Speed Buff", "Pick one friendly unit, which moves +2\" when using Advance a
 add("Speed Debuff", "Pick one enemy model, which moves -2\" when using Advance actions and -4\" when using Rush/Charge actions." + ONCE,
     unit("Att", "Speed Debuff", gun()), DUMMY,
     Check("After the bearer has acted, the enemy's Rush and Charge move at most 8\"",
-          "mv WHERE {s} AND who = 'B' AND round = 1 AND first_act = 0 AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 8",
-          known_issue="The 18\" reach is measured when the bearer's activation starts, not after it moves ('before attacking'). "
-                      "Starting 24\" apart, advancing to 18\" should put the enemy in reach. Same code handles Morale Debuff and Fatigue Debuff."))
+          "mv WHERE {s} AND who = 'B' AND round = 1 AND first_act = 0 AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 8"))
 add("Rapid Advance Buff", "Pick one friendly unit, which gets Rapid Advance." + ONCE,
     unit("Att", "Rapid Advance Buff", gun(rng=12)), STATUE,
     Check("Advance moves at most 10\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 10"),
@@ -1134,8 +1132,7 @@ for base, enh in (("Harassing", "Enhanced Harassing Aura"), ("Guerrilla", "Enhan
         unit("Att", f"{base}, {enh}", blade()), DUMMY,
         Check("Moves 6\" at most", HR_ANY, "ABS(distance_moved) > 6"),
         once_per("round", HR_ANY),
-        Check("A move longer than 3\" happens", f"(SELECT MAX(ABS(distance_moved)) AS v FROM {HR_ANY}) WHERE 1", "v IS NULL OR v < 4", min_rows=1,
-              known_issue="" if base == "Harassing" else "Enhanced Guerrilla Aura is read as Enhanced Harassing, which only works on units with Harassing. A Guerrilla unit still moves 3\"."))
+        Check("A move longer than 3\" happens", f"(SELECT MAX(ABS(distance_moved)) AS v FROM {HR_ANY}) WHERE 1", "v IS NULL OR v < 4", min_rows=1))
 for base, enh in (("Bloodborn", "Enhanced Bloodborn Aura"), ("Clan Warrior", "Enhanced Clan Warrior Aura"), ("Primal", "Enhanced Primal Buff")):
     add(enh, f"Gets Enhanced {base}: extra attacks on successful unmodified hit results of 5-6 from {base} (instead of only on 6)."
         + (ONCE if enh.endswith("Buff") else ""),
@@ -1278,19 +1275,19 @@ add("Fortified Growth", "If most models in this unit have this rule, place one t
 add("Defensive Growth Aura", "This model and its unit get Defensive Growth: place one token on it " + GROWTH + "this unit gets +1 to Defense rolls.",
     unit("Att", "", blade(a=4)), unit("Def", "Defensive Growth Aura, Fearless", "FistB (A10)", tough=60),
     saves_on(4, A_MELEE + " AND enemy_fresh = 1 AND round = 1", "Round 1 (1 token): "),
-    Check("Rounds 2-3 (2-3 tokens): target saves on 3+", A_MELEE + " AND enemy_fresh = 1 AND round IN (2, 3)", "defense_target <> 3", known_issue=NO_GROWTH),
-    Check("Round 4 (4 tokens): target saves on 2+", A_MELEE + " AND enemy_fresh = 1 AND round = 4", "defense_target <> 2", known_issue=NO_GROWTH))
+    Check("Rounds 2-3 (2-3 tokens): target saves on 3+", A_MELEE + " AND enemy_fresh = 1 AND round IN (2, 3)", "defense_target <> 3"),
+    Check("Round 4 (4 tokens): target saves on 2+", A_MELEE + " AND enemy_fresh = 1 AND round = 4", "defense_target <> 2"))
 EARLY_REACH = ("The 18\" reach is measured when the bearer's activation starts, not after it moves. A unit that starts 24\" away and rushes to 12\" "
                "places no token in round 1, so its strike-back early in round 2 has no bonus. Same cause as the Speed Debuff finding.")
 TARGET = "Once per game, during this model's activation, before attacking, pick X enemy units within 18\" and in line of sight of it, and place one token on them. "
 add("Precision Target(1)", TARGET + "Friendly units get +1 to hit rolls when attacking them.",
     unit("Att", "Precision Target(1)", blade()), DUMMY,
     hits_on(3, A_CHARGE + " AND fresh = 1", "From its first activation on: "),
-    Check("Striking back in later rounds: hits on 3+", A_BACK + " AND fresh = 1 AND round > 1", "hit_target <> 3", known_issue=EARLY_REACH))
+    Check("Striking back in later rounds: hits on 3+", A_BACK + " AND fresh = 1 AND round > 1", "hit_target <> 3"))
 add("Piercing Target(1)", TARGET + "Friendly units get AP(+1) on their weapons when attacking them.",
     unit("Att", "Piercing Target(1)", blade()), DUMMY,
     saves_on(5, A_CHARGE, "From its first activation on: "),
-    Check("Striking back in later rounds: target saves on 5+", A_BACK + " AND round > 1", "defense_target <> 5", known_issue=EARLY_REACH))
+    Check("Striking back in later rounds: target saves on 5+", A_BACK + " AND round > 1", "defense_target <> 5"))
 TAG = "Once per game, during this model's activation, before attacking, place X tokens on one enemy unit within 24\" and in line of sight. When attacking, friendly units may remove one token from their target "
 add("Precision Tag(2)", TAG + "before rolling to hit to get +1 to hit rolls.",
     unit("Att", "Precision Tag(2)", blade()), DUMMY,
@@ -1347,19 +1344,23 @@ add("Mend", "Once per activation, before attacking, pick one friendly model with
 SCOUT_CASTER = "Scout, Immobile, {}"
 add("Difficult Terrain Debuff", "Once per activation, before attacking, pick one enemy unit within 18\" in line of sight, which counts as being in Difficult terrain once (next time the effect would apply)." + " [Difficult terrain: may not move more than 6\"]",
     unit("Att", "Scout, Immobile, Difficult Terrain Debuff", gun(rng=30)), DUMMY,
-    Check("After the bearer has activated, the enemy's next move is 6\" at most",
-          "mv WHERE {s} AND who = 'B' AND move_type IN ('advance', 'rush', 'charge') AND (round > 1 OR first_act = 0)", "ABS(distance_moved) > 6", known_issue="As a unit rule this does nothing: the effect is only applied when it comes from a spell."),
+    Check("The enemy's move right after the bearer's activation is 6\" at most",
+          "mv WHERE {s} AND who = 'B' AND move_type IN ('advance', 'rush', 'charge') AND first_act = 0", "ABS(distance_moved) > 6"),
+    at_least_once("Without the debuff in place it still rushes 12\"", "mv WHERE {s} AND who = 'B' AND move_type = 'rush' AND first_act = 1", "MAX(ABS(distance_moved))", 12),
     at_least_once("The enemy does move", "mv WHERE {s} AND who = 'B' AND move_type IN ('advance', 'rush', 'charge')", "COUNT(*)", 20))
 add("Dangerous Terrain Debuff", "Once per activation, before attacking, pick one enemy unit within 18\" in line of sight, which counts as being in Dangerous terrain once (next time the effect would apply)." + " [Dangerous terrain: roll one die per model (or per Tough value), each 1 is a wound]",
     unit("Att", "Scout, Immobile, Dangerous Terrain Debuff", gun(rng=30)), unit("Def", "", FIST, models=10, tough=0),
-    Check("The enemy takes the test when it moves", "(SELECT COUNT(*) AS v FROM " + trg("Dangerous Terrain Debuff", "dice") + ") WHERE 1", "v < 20", min_rows=1,
-          known_issue="As a unit rule this does nothing: the effect is only applied when it comes from a spell."),
-    Check("Never more wounds than dice", trg("Dangerous Terrain Debuff", "wounds_on_1"), "value > " + PAIR.format("dice"), min_rows=0))
+    Check("The enemy takes the test when it moves", "(SELECT COUNT(*) AS v FROM " + trg("Dangerous Terrain Debuff", "dice") + ") WHERE 1", "v < 20", min_rows=1),
+    once_per("round", trg("Dangerous Terrain Debuff", "dice")),
+    Check("Never more dice than the unit has models", trg("Dangerous Terrain Debuff", "dice"), "value > 10"),
+    Check("Never more wounds than dice", trg("Dangerous Terrain Debuff", "wounds_on_1"), "value > " + PAIR.format("dice")),
+    rate("About 1 die in 6 wounds", "trig WHERE {s} AND rule_name = 'Dangerous Terrain Debuff'",
+         "SUM(CASE WHEN effect = 'wounds_on_1' THEN value END)", "SUM(CASE WHEN effect = 'dice' THEN value END)", 1.0 / 6, 0.05))
 add("Unwieldy Debuff", "Once per activation, before attacking, pick one enemy unit within 18\" in line of sight, which gets Unwieldy on its weapons in melee once (next time the effect would apply)." + " [Unwieldy: strikes last when charging]",
     unit("Att", "Unwieldy Debuff", blade()), DUMMY,
-    Check("After the bearer has activated, a charging enemy strikes after the bearer",
-          "att WHERE {s} AND weapon = 'FistB' AND role = 'charge' AND round > 1 AND fought_earlier = 0",
-          "NOT EXISTS (SELECT 1 FROM att i WHERE " + SAME_ACT + " AND i.weapon = 'BladeA' AND i.attack_order < att.attack_order)", known_issue="As a unit rule this does nothing: the effect is only applied when it comes from a spell."))
+    Check("An enemy that charges right after the bearer's activation strikes after the bearer",
+          "att WHERE {s} AND weapon = 'FistB' AND role = 'charge' AND first_act = 0",
+          "NOT EXISTS (SELECT 1 FROM att i WHERE " + SAME_ACT + " AND i.weapon = 'BladeA' AND i.attack_order < att.attack_order)"))
 add("Crossing Attack(6)", "Once per activation, when this model moves through enemy units, pick one of them and roll X dice. For each 6+ the target takes one wound.",
     unit("Att", "Flying, Crossing Attack(6)", gun(rng=12)), DUMMY,
     once_per("round", trg("Crossing Attack", "dice")),

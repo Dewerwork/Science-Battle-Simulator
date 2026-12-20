@@ -137,6 +137,8 @@ public:
 
 private:
     int approach = -1;
+    bool reach_effects_done_ = false;      // 18" debuffs already applied in this activation
+    bool spotted_this_activation_ = false; // Spotter token roll already made in this activation
     DiceRoller& dice_;
     const RuleRegistry& registry_;  // Reference to shared singleton (was value - caused stack overflow)
     RegistryCombatResolver combat_;
@@ -209,7 +211,7 @@ private:
             if (!state_.present(a)) continue;
             u.state->accumulator = std::min(6,u.state->accumulator + u.get_rule_value(RuleId::SpellAccumulator));
             if (u.has_rule(RuleId::CasterGroup)) u.state->caster_value = u.alive_count();
-            if (!u.is_shaken() && (u.has_rule(RuleId::PiercingGrowth) ||
+            if (!u.is_shaken() && (u.has_rule(RuleId::PiercingGrowth) || u.has_rule(RuleId::DefensiveGrowthAura) ||
                 u.has_rule(RuleId::FortifiedGrowth) || u.has_rule(RuleId::PrecisionGrowth)))
                 u.state->growth = std::min(4, u.state->growth + 1);
         }
@@ -325,9 +327,36 @@ private:
         if (logger_ && successes) logger_->on_rule_triggered("Reanimation", "restored", successes - restored);
     }
 
-    void prepare_faction(bool a) {
+    // Once per activation, before attacking: effects on an enemy within 18".
+    void reach_debuffs(bool is_unit_a) {
+        UnitView unit = state_.view(is_unit_a);
+        UnitView enemy = state_.view(!is_unit_a);
+        if (reach_effects_done_ || unit.is_shaken() || !state_.present(is_unit_a) || !state_.present(!is_unit_a) ||
+            state_.distance_between() > 18) return;
+        reach_effects_done_ = true;
+        if (unit.has_rule(RuleId::FatigueDebuff) && !enemy.is_fatigued()) {
+            const bool passed = morale_test_passes(enemy);
+            if (logger_) logger_->on_rule_triggered("Fatigue Debuff", "enemy_test_passed", passed);
+            if (!passed) enemy.set_fatigued(true);
+        }
+        if (unit.has_rule(RuleId::MoraleDebuff)) enemy.state->morale_penalty = true;
+        if (unit.has_rule(RuleId::SpeedDebuff) && enemy.state->speed_spell > -2) enemy.state->speed_spell -= 2;
+        // Unit versions of the debuffs that spells also grant: the enemy gets them once.
+        for (RuleId id : {RuleId::UnwieldyDebuff, RuleId::DifficultTerrainDebuff, RuleId::DangerousTerrainDebuff}) {
+            if (!unit.has_rule(id) || enemy.modifiers().has_rule(id)) continue;
+            ActiveModifier mod(id,1);
+            mod.source = ModifierSource::DEBUFF;
+            mod.duration = ModifierDuration::ONE_USE;
+            enemy.modifiers().add_modifier(mod);
+        }
+    }
+
+    // Checked at the start of the action and again after moving ("before attacking").
+    void prepare_faction(bool a, bool after_move = false) {
         auto u = state_.view(a);
-        if (u.has_rule(RuleId::Mend)) {
+        if (after_move) reach_debuffs(a);
+        else spotted_this_activation_ = false;
+        if (!after_move && u.has_rule(RuleId::Mend)) {
             for (u8 i=0; i<u.unit->model_count; ++i) {
                 if (!u.model_is_alive(i) || !u.model_wounds_taken(i) || u.unit->models[i].tough < 2) continue;
                 auto& wounds = u.state->models[i].wounds_taken;
@@ -359,7 +388,8 @@ private:
                 r.piercing_used = true;
             }
         }
-        if (d <= 30) {
+        if (d <= 30 && !spotted_this_activation_) {
+            spotted_this_activation_ = true;
             if (u.has_rule(RuleId::PrecisionSpotter)) {
                 const bool spotted = dice_.roll_d6() >= 4;
                 r.precision_spots += spotted;
@@ -477,15 +507,9 @@ private:
             else unit.state->range_spell = std::max<u8>(unit.state->range_spell, 4);
         }
         // Once-per-activation debuffs on the enemy apply to its next Morale Test / move.
-        if (!unit.is_shaken() && state_.present(!is_unit_a) && state_.distance_between() <= 18) {
-            if (unit.has_rule(RuleId::FatigueDebuff) && !enemy.is_fatigued()) {
-                const bool passed = morale_test_passes(enemy);
-                if (logger_) logger_->on_rule_triggered("Fatigue Debuff", "enemy_test_passed", passed);
-                if (!passed) enemy.set_fatigued(true);
-            }
-            if (unit.has_rule(RuleId::MoraleDebuff)) enemy.state->morale_penalty = true;
-            if (unit.has_rule(RuleId::SpeedDebuff) && enemy.state->speed_spell > -2) enemy.state->speed_spell -= 2;
-        }
+        // "Before attacking": checked now and, if the enemy is not in reach yet, again after moving.
+        reach_effects_done_ = false;
+        reach_debuffs(is_unit_a);
         // Speed Feat: once per game, +2" Advance and +4" Rush/Charge, used on the first move.
         if (unit.has_rule(RuleId::SpeedFeatAura) && !unit.state->resources.speed_feat_used &&
             !unit.is_shaken() && !state_.in_melee) {
@@ -711,6 +735,7 @@ private:
             logger_->on_movement(is_unit_a, "advance", from_pos, my_pos,
                                  static_cast<i8>(std::abs(my_pos - from_pos)), "advancing_toward_enemy");
         }
+        prepare_faction(is_unit_a, true);
 
         // Spell phase: Cast spells after movement, before shooting
         if (!state_.present(!is_unit_a)) {
@@ -754,6 +779,7 @@ private:
             *unit.unit, nullptr, MovementContext::MoveType::RUSH);
         travel(is_unit_a, GameState::movement_limit(*unit.unit,*unit.state, move_speed+2*(unit.state->speed_spell+GameState::enhanced_speed(*unit.unit,*unit.state))+unit.state->rush_spell));
         unit.state->speed_spell = unit.state->rush_spell = 0;
+        prepare_faction(is_unit_a, true);
         auto enemy = state_.view(!is_unit_a);
         if (state_.present(!is_unit_a)) cast(unit,enemy,state_.distance_between(),is_unit_a);
         else cast_without_opponent(unit,enemy,is_unit_a);
@@ -791,6 +817,7 @@ private:
 
         // Calculate charge distance for rules like Reinforced/Guardian
         u8 charge_dist = static_cast<u8>(std::abs(my_pos - from_pos));
+        prepare_faction(is_unit_a, true);
 
         if (logger_) {
             logger_->on_movement(is_unit_a, "charge", from_pos, my_pos,
@@ -1134,7 +1161,8 @@ private:
         u.state->escaped = true;
         u.modifiers().use(melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter);
         const i8 from = a ? state_.pos_a : state_.pos_b;
-        const int reach = u.has_rule(RuleId::Harassing) && u.has_rule_with_modifiers(RuleId::EnhancedHarassing) ? 6 : 3;
+        const int reach = (u.has_rule(RuleId::Harassing) || u.has_rule(RuleId::Guerrilla)) &&
+            u.has_rule_with_modifiers(RuleId::EnhancedHarassing) ? 6 : 3;  // Enhanced Guerrilla parses as Enhanced Harassing
         state_.withdraw(a,reach);
         log_rule_move(a, melee ? "Hit & Run (after melee)" : "Hit & Run (after shooting)", from, reach);
         u.modifiers().use(RuleId::EnhancedHarassing);
