@@ -1,4 +1,3 @@
-#include <mutex>
 #include "rules/movement_rules.hpp"
 #include "core/unit.hpp"
 #include "simulation/sim_state.hpp"
@@ -136,10 +135,9 @@ void effect_lustbound(MovementContext& ctx) {
 namespace {
 
 std::unordered_map<u16, MovementRuleDefinition> g_movement_rules;
-bool g_movement_rules_initialized = false;
-
-void build_movement_rules() {
-    if (g_movement_rules_initialized) return;
+// Filled once. Worker threads call init_movement_rules() concurrently, so the
+// fill must not race (it corrupted the heap on MSVC builds).
+void fill_movement_rules() {
 
     // Fast - +2" Advance, +4" Rush/Charge
     g_movement_rules[static_cast<u16>(RuleId::Fast)] = {
@@ -232,14 +230,11 @@ void build_movement_rules() {
         RuleId::RapidAdvance, MovementSubPhase::CALCULATE_DISTANCE, effect_rapid_advance,
         {0.6f,0.3f,true,false}
     };
-    g_movement_rules_initialized = true;
 }
 
-// Worker threads all reach this on their first activation, so the table must be
-// filled exactly once before any of them reads it.
 void init_movement_rules() {
-    static std::once_flag once;
-    std::call_once(once, build_movement_rules);
+    static const bool filled = (fill_movement_rules(), true);
+    (void)filled;
 }
 
 }  // anonymous namespace

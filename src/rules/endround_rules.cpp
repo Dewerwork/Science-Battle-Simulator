@@ -1,4 +1,3 @@
-#include <mutex>
 #include "rules/endround_rules.hpp"
 #include "core/unit.hpp"
 #include "simulation/sim_state.hpp"
@@ -64,10 +63,9 @@ void effect_fear(EndRoundRuleContext& ctx) {
 namespace {
 
 std::unordered_map<u16, EndRoundRuleDefinition> g_endround_rules;
-bool g_endround_rules_initialized = false;
-
-void build_endround_rules() {
-    if (g_endround_rules_initialized) return;
+// Filled once. Worker threads call init_endround_rules() concurrently, so the
+// fill must not race (it corrupted the heap on MSVC builds).
+void fill_endround_rules() {
 
     // Battleborn - 4+ to rally (part of MORALE phase)
     g_endround_rules[static_cast<u16>(RuleId::Battleborn)] = {
@@ -124,15 +122,11 @@ void build_endround_rules() {
         effect_fear,
         {0.2f, true, false}
     };
-
-    g_endround_rules_initialized = true;
 }
 
-// Worker threads all reach this on their first activation, so the table must be
-// filled exactly once before any of them reads it.
 void init_endround_rules() {
-    static std::once_flag once;
-    std::call_once(once, build_endround_rules);
+    static const bool filled = (fill_endround_rules(), true);
+    (void)filled;
 }
 
 }  // anonymous namespace

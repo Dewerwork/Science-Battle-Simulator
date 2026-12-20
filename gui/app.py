@@ -49,8 +49,11 @@ class Settings:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
+        # Run from the folder the GUI was started from. A saved folder only wins if it
+        # was chosen in Settings: otherwise a fresh download would keep running the
+        # scripts of an older copy that was used first.
         root = data.get("repo_root")
-        if root and Path(root).is_dir():
+        if data.get("repo_root_custom") and root and Path(root).is_dir():
             self.repo_root = root
         self.build_dir = data.get("build_dir", self.build_dir)
         py = data.get("python")
@@ -59,7 +62,9 @@ class Settings:
         self.forms = data.get("forms", {})
 
     def save(self) -> None:
-        data = {"repo_root": self.repo_root, "build_dir": self.build_dir,
+        custom = Path(self.repo_root).resolve() != REPO_ROOT
+        data = {"repo_root": self.repo_root, "repo_root_custom": custom,
+                "build_dir": self.build_dir,
                 "python": self.python, "forms": self.forms}
         try:
             self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")

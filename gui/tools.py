@@ -159,6 +159,7 @@ def format_command(argv: Sequence[str]) -> str:
 
 TXT = [("Text files", "*.txt"), ("All files", "*.*")]
 JSON = [("JSON files", "*.json"), ("All files", "*.*")]
+TXT_JSON = [("Units files", "*.txt *.json"), ("All files", "*.*")]
 BIN = [("Result files", "*.bin"), ("All files", "*.*")]
 CSV = [("CSV files", "*.csv"), ("All files", "*.*")]
 XLSX = [("Excel files", "*.xlsx"), ("All files", "*.*")]
@@ -528,15 +529,13 @@ TOOLS: List[Tool] = [
              Field("self_test", "Check the checks instead (remove each rule)", FLAG, "--self-test"),
          ]),
     Tool("missing_rules", RULES, "Find missing rules", "scripts/find_missing_rules.py", SCRIPT,
-         "List special rules in a units file that the review matrix does not cover.",
+         "List special rules in a units file (.txt or .json, e.g. default_loadouts.json) "
+         "that the simulator does not handle. Checks each rule with the simulator's own "
+         "parser (batch_sim --check-rules), so build the simulator first.",
          fields=[
              Field("units", "Units file", FILE, "--units", True, "docs/MERGED_ALL_TXT.txt",
-                   filetypes=TXT),
-             Field("matrix", "Review matrix", FILE, "--matrix",
-                   default="docs/special_rules_review_matrix.xlsx", filetypes=XLSX),
+                   filetypes=TXT_JSON),
              Field("out", "Report", SAVE, "-o", default="docs/missing_rules_report.txt"),
-             Field("unused", "Unused rules report", SAVE, "--unused-output",
-                   default="docs/unused_rules_report.txt"),
          ]),
     Tool("match_rules", RULES, "Match rules to units", "scripts/match_special_rules.py",
          SCRIPT, "Find the first unit using each special rule.",
