@@ -63,10 +63,9 @@ void effect_fear(EndRoundRuleContext& ctx) {
 namespace {
 
 std::unordered_map<u16, EndRoundRuleDefinition> g_endround_rules;
-bool g_endround_rules_initialized = false;
-
-void init_endround_rules() {
-    if (g_endround_rules_initialized) return;
+// Filled once. Worker threads call init_endround_rules() concurrently, so the
+// fill must not race (it corrupted the heap on MSVC builds).
+void fill_endround_rules() {
 
     // Battleborn - 4+ to rally (part of MORALE phase)
     g_endround_rules[static_cast<u16>(RuleId::Battleborn)] = {
@@ -123,8 +122,11 @@ void init_endround_rules() {
         effect_fear,
         {0.2f, true, false}
     };
+}
 
-    g_endround_rules_initialized = true;
+void init_endround_rules() {
+    static const bool filled = (fill_endround_rules(), true);
+    (void)filled;
 }
 
 }  // anonymous namespace

@@ -15,10 +15,9 @@ constexpr i8 AMBUSH_MIN_DISTANCE = 10;  // "over 9\""
 namespace {
 
 std::unordered_map<u16, DeploymentRuleDefinition> g_deployment_rules;
-bool g_deployment_rules_initialized = false;
-
-void init_deployment_rules() {
-    if (g_deployment_rules_initialized) return;
+// Filled once. Worker threads call init_deployment_rules() concurrently, so the
+// fill must not race (it corrupted the heap on MSVC builds).
+void fill_deployment_rules() {
 
     // Scout - Forward deploy 6" closer to center (Deploy 12" ahead)
     g_deployment_rules[static_cast<u16>(RuleId::Scout)] = {
@@ -39,8 +38,11 @@ void init_deployment_rules() {
 
     // Note: DeepStrike and Infiltrate are placeholders for future expansion
     // They would require more complex game state tracking
+}
 
-    g_deployment_rules_initialized = true;
+void init_deployment_rules() {
+    static const bool filled = (fill_deployment_rules(), true);
+    (void)filled;
 }
 
 }  // anonymous namespace
