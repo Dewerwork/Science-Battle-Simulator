@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -361,10 +362,40 @@ def parse_weapons_line(weapons_str: str) -> List[Weapon]:
     return weapons
 
 
+def read_loadout_lines(filepath: Path) -> List[str]:
+    """Return the plain loadout lines of a .txt file or a merged factions JSON.
+
+    all_factions_merged.json (from merge_all_factions.py) holds the lines as
+    JSON strings. Reading it as text keeps the JSON quoting: names start with
+    '"', 18\" ranges stay escaped (so every ranged weapon parses as melee) and
+    the closing '",' makes the last weapon of each line fail to parse.
+    """
+    content = filepath.read_text(encoding="utf-8-sig")
+    if filepath.suffix.lower() == ".json" or content.lstrip().startswith("{"):
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError as e:
+            if content.lstrip().startswith("{"):
+                raise SystemExit(f"Error: {filepath} looks like JSON but does not parse: {e}")
+            data = None  # a text file that happens to be named .json
+        if isinstance(data, dict) and "factions" in data:
+            lines: List[str] = []
+            for faction in data["factions"]:
+                lines.extend(faction.get("units", []))
+                lines.append("")
+            return lines
+        if isinstance(data, dict) and "units" in data:
+            return list(data["units"])
+        if data is not None:
+            raise SystemExit(f"Error: {filepath}: unsupported JSON layout "
+                             "(expected a 'factions' list from merge_all_factions.py)")
+    return content.splitlines()
+
+
 def parse_loadout_file(filepath: Path) -> List[UnitLoadout]:
-    """Parse a .txt file containing unit loadouts."""
+    """Parse a .txt or merged factions .json file containing unit loadouts."""
     loadouts = []
-    lines = filepath.read_text(encoding="utf-8").splitlines()
+    lines = read_loadout_lines(filepath)
 
     i = 0
     while i < len(lines):
@@ -475,10 +506,18 @@ def reduce_loadouts(input_path: Path, output_path: Path) -> Dict[str, Any]:
     output_lines = []
     bucket_stats = []
 
+    used_hashes: set = set()
     for key in sorted(buckets.keys()):
         bucket = buckets[key]
         rep = select_representative(bucket)
         bucket_hash = rep.bucket_hash()
+        # 8 hex digits = 32 bits; with millions of buckets a few collide.
+        # Re-salt so every bucket in the file gets its own tag.
+        salt = 0
+        while bucket_hash in used_hashes:
+            salt += 1
+            bucket_hash = hashlib.sha1(f"{key}#{salt}".encode()).hexdigest()[:8].upper()
+        used_hashes.add(bucket_hash)
 
         # Track stats
         points_range = (min(lo.points for lo in bucket), max(lo.points for lo in bucket))
@@ -555,7 +594,8 @@ def main():
     parser.add_argument(
         "input",
         type=Path,
-        help="Input .txt file with unit loadouts (e.g., faction.final.merged.txt)"
+        help="Input .txt file with unit loadouts (e.g., faction.final.merged.txt) "
+             "or all_factions_merged.json"
     )
     parser.add_argument(
         "-o", "--output",

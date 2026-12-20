@@ -184,6 +184,10 @@ def parse_header(header: str, line_number: int) -> Optional[UnitEntry]:
     )
 
 
+JSON_QUOTED_ERROR = ("Line is still JSON-quoted: a JSON file was read as plain text upstream "
+                     "(weapons and ranges in this file are unreliable; re-run the reducer)")
+
+
 def parse_lines_to_entries(lines: List[str], start_line: int = 1) -> List[UnitEntry]:
     """Parse a list of lines into UnitEntry objects."""
     entries = []
@@ -192,6 +196,13 @@ def parse_lines_to_entries(lines: List[str], start_line: int = 1) -> List[UnitEn
 
     for line in lines:
         stripped = line.strip()
+
+        # A JSON file read as text (e.g. a reducer given all_factions_merged.json)
+        # leaves lines like  "Name [1] Q3+ D2+ | 140pts | Hero",  and 18\" ranges.
+        # Strip the quoting so names still match, but flag the entry.
+        json_quoted = stripped.startswith('"')
+        if json_quoted:
+            stripped = stripped.rstrip(',').strip('"').replace('\\"', '"').strip()
 
         # Skip empty lines - they separate entries
         if not stripped:
@@ -206,9 +217,13 @@ def parse_lines_to_entries(lines: List[str], start_line: int = 1) -> List[UnitEn
             if current_entry:
                 entries.append(current_entry)
             current_entry = parse_header(stripped, line_number)
+            if json_quoted:
+                current_entry.parse_errors.append(JSON_QUOTED_ERROR)
         elif current_entry:
             # This is a weapon line
             current_entry.weapon_lines.append(stripped)
+            if json_quoted and JSON_QUOTED_ERROR not in current_entry.parse_errors:
+                current_entry.parse_errors.append(JSON_QUOTED_ERROR)
 
         line_number += 1
 
@@ -236,10 +251,11 @@ def parse_merged_file(filepath: str) -> List[UnitEntry]:
     with open(path, 'r', encoding='utf-8-sig') as f:
         content = f.read()
 
-    # Detect JSON by extension OR by content starting with '{'
-    is_json = path.suffix.lower() == '.json' or content.lstrip().startswith('{')
+    looks_like_json = content.lstrip().startswith('{')
+    if path.suffix.lower() == '.json' and not looks_like_json:
+        print("  Note: file is named .json but holds plain text loadouts; reading it as text.")
 
-    if is_json:
+    if looks_like_json:
         try:
             data = json.loads(content)
 
@@ -395,8 +411,10 @@ def validate_weapon_format(entries: List[UnitEntry], file_label: str) -> Validat
     """Validate weapon line format."""
     failures = []
 
-    # Known special rules that should NOT be weapon names
+    # Known special rules that should NOT be weapon names on their own
+    # ("Sniper Rifle" is a fine weapon name; a weapon called just "Sniper" is not)
     rule_names = {'blast', 'deadly', 'rending', 'poison', 'reliable', 'sniper', 'impact', 'furious'}
+    weapon_name_re = re.compile(r'(?:^|,)\s*(?:\d+x\s+)?(?:\d+"\s*)?([^(,]+?)\s*\(')
 
     for entry in entries:
         for weapon_line in entry.weapon_lines:
@@ -417,12 +435,13 @@ def validate_weapon_format(entries: List[UnitEntry], file_label: str) -> Validat
             if open_count != close_count:
                 issues.append(f'Unbalanced parentheses ({open_count} open, {close_count} close)')
 
-            # Check for rule names used as weapon names (first word before parentheses)
-            first_word_match = re.match(r'^(\d+x\s+)?(\d+")?\s*(\w+)', line_stripped)
-            if first_word_match:
-                potential_name = first_word_match.group(3).lower() if first_word_match.group(3) else ''
+            # Check for rule names used as whole weapon names
+            depth0 = re.sub(r'\([^()]*(\([^()]*\)[^()]*)*\)', '()', line_stripped)
+            for m in weapon_name_re.finditer(depth0):
+                potential_name = m.group(1).strip().lower()
                 if potential_name in rule_names:
                     issues.append(f'Rule name "{potential_name}" used as weapon name')
+                    break
 
             # Check for missing weapon profile parentheses (only if not already flagged)
             if not issues and not re.search(r'\([^)]+\)', weapon_line):
@@ -525,7 +544,8 @@ def validate_rules(entries: List[UnitEntry], file_label: str) -> ValidationResul
     # Patterns for suspicious rules
     cost_pattern = re.compile(r'[+-]\d+pts?', re.IGNORECASE)
     truncated_patterns = [
-        (re.compile(r'^casting\s+\w{1,4}$', re.IGNORECASE), 'Truncated Casting rule'),
+        # "Casting Buff" is a real v3.6.1 rule, not a cut-off "Casting(X)"
+        (re.compile(r'^casting\s+(?!buff$)\w{1,4}$', re.IGNORECASE), 'Truncated Casting rule'),
         (re.compile(r'^tough\s*$', re.IGNORECASE), 'Incomplete Tough rule'),
         (re.compile(r'^\w+\(\s*$'), 'Incomplete rule with open paren'),
     ]
