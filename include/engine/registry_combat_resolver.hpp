@@ -2635,7 +2635,12 @@ public:
         if (!wounds) return result;
         if (unit.has_rule(RuleId::ProtectionFeat) && !unit.state->resources.protection_used) {
             unit.state->resources.protection_used = true;
-            wounds -= dice_.roll_d6_target(wounds,5);
+            const u32 feat_ignored = dice_.roll_d6_target(wounds,5);
+            if (logger_) {
+                logger_->on_rule_triggered("Protection Feat", "wounds", wounds);
+                logger_->on_rule_triggered("Protection Feat", "ignored_on_5", feat_ignored);
+            }
+            wounds -= feat_ignored;
         }
         const bool protect = !bypass_protected && unit.has_rule_with_modifiers(RuleId::Protected);
         const bool regen = !bypass_regeneration && unit.has_rule_with_modifiers(RuleId::Regeneration);

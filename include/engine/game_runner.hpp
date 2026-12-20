@@ -239,6 +239,8 @@ private:
             auto u = state_.view(a);
             if (state_.present(a) && (u.has_rule(RuleId::InquisitorialAgent) || u.has_rule(RuleId::MartialProwess)) && !u.state->extra_used) {
                 u.state->extra_used = true;
+                if (logger_) logger_->on_rule_triggered(u.has_rule(RuleId::MartialProwess) ? "Martial Prowess" : "Inquisitorial Agent",
+                                                        "extra_activation", u.is_fatigued());
                 u.set_fatigued(false);
                 activate_unit(a);
             }
@@ -316,6 +318,10 @@ private:
             while (restored && m.wounds_taken) { --m.wounds_taken; --restored; }
             if (!m.wounds_taken) m.state = ModelState::Healthy;
         }
+        if (logger_ && lost) {
+            logger_->on_rule_triggered("Reanimation", "dice", lost);
+            logger_->on_rule_triggered("Reanimation", "passed_on_5", successes);
+        }
         if (logger_ && successes) logger_->on_rule_triggered("Reanimation", "restored", successes - restored);
     }
 
@@ -325,7 +331,13 @@ private:
             for (u8 i=0; i<u.unit->model_count; ++i) {
                 if (!u.model_is_alive(i) || !u.model_wounds_taken(i) || u.unit->models[i].tough < 2) continue;
                 auto& wounds = u.state->models[i].wounds_taken;
-                wounds = std::max(0,wounds-(dice_.roll_d6()+1)/2);
+                const int mend_roll = (dice_.roll_d6()+1)/2;
+                if (logger_) {
+                    logger_->on_rule_triggered("Mend", "wounds_before", wounds);
+                    logger_->on_rule_triggered("Mend", "d3_roll", static_cast<u32>(mend_roll));
+                    logger_->on_rule_triggered("Mend", "wounds_removed", static_cast<u32>(std::min<int>(wounds,mend_roll)));
+                }
+                wounds = std::max(0,wounds-mend_roll);
                 if (!wounds) u.state->models[i].state = ModelState::Healthy;
                 break;
             }
@@ -348,8 +360,16 @@ private:
             }
         }
         if (d <= 30) {
-            if (u.has_rule(RuleId::PrecisionSpotter) && dice_.roll_d6() >= 4) ++r.precision_spots;
-            if (u.has_rule(RuleId::PiercingSpotter) && dice_.roll_d6() >= 4) ++r.piercing_spots;
+            if (u.has_rule(RuleId::PrecisionSpotter)) {
+                const bool spotted = dice_.roll_d6() >= 4;
+                r.precision_spots += spotted;
+                if (logger_) logger_->on_rule_triggered("Precision Spotter", "token_roll_passed", spotted);
+            }
+            if (u.has_rule(RuleId::PiercingSpotter)) {
+                const bool spotted = dice_.roll_d6() >= 4;
+                r.piercing_spots += spotted;
+                if (logger_) logger_->on_rule_triggered("Piercing Spotter", "token_roll_passed", spotted);
+            }
         }
     }
 
@@ -391,7 +411,14 @@ private:
         if (!unit.is_shaken() && !state_.in_melee) {
             if (unit.state->first_activation && unit.has_rule(RuleId::SurpriseAttack)
                 && state_.present(!is_unit_a) && state_.distance_between() <= 6) {
-                auto failed = dice_.roll_defense_test(dice_.roll_d6_target(unit.get_rule_value(RuleId::SurpriseAttack),2),enemy.defense(),1);
+                const u32 surprise_hits = dice_.roll_d6_target(unit.get_rule_value(RuleId::SurpriseAttack),2);
+                auto failed = dice_.roll_defense_test(surprise_hits,enemy.defense(),1);
+                if (logger_) {
+                    logger_->on_rule_triggered("Surprise Attack", "dice", unit.get_rule_value(RuleId::SurpriseAttack));
+                    logger_->on_rule_triggered("Surprise Attack", "hits_on_2", surprise_hits);
+                    logger_->on_rule_triggered("Surprise Attack", "unsaved_vs_ap1", failed);
+                    logger_->on_rule_triggered("Surprise Attack", "distance", static_cast<u32>(state_.distance_between()));
+                }
                 inflict(is_unit_a, failed);
             }
             if (unit.has_rule(RuleId::Wolfborn) || unit.has_rule(RuleId::RapidBlink) || unit.has_rule(RuleId::Bounding)) {
@@ -406,18 +433,29 @@ private:
                     unit.has_rule(RuleId::RapidBlink) ? "Rapid Blink" : "Bounding", from, d);
             }
             if (unit.has_rule(RuleId::MindControl) && state_.present(!is_unit_a) &&
-                state_.distance_between() <= 18 && !enemy.state->controlled &&
-                !dice_.roll_quality_test(1,enemy.quality()).hits) {
-                state_.withdraw(!is_unit_a,6);
-                enemy.state->controlled = true;
+                state_.distance_between() <= 18 && !enemy.state->controlled) {
+                const bool passed = dice_.roll_quality_test(1,enemy.quality()).hits;
+                if (logger_) logger_->on_rule_triggered("Mind Control", "enemy_test_passed", passed);
+                if (!passed) {
+                    const i8 from = is_unit_a ? state_.pos_b : state_.pos_a;
+                    state_.withdraw(!is_unit_a,6);
+                    enemy.state->controlled = true;
+                    log_rule_move(!is_unit_a, "Mind Control", from, 6);
+                }
             }
             unit.state->instinct = unit.has_rule(RuleId::Instinctive) &&
                 (state_.can_charge(is_unit_a) || state_.can_shoot(is_unit_a));
         }
         if (!unit.is_shaken() && state_.present(!is_unit_a) && state_.distance_between() <= 18 &&
-            unit.has_rule(RuleId::SpellDrain) && enemy.spell_tokens() &&
-            !dice_.roll_quality_test(1,enemy.quality()).hits)
-            enemy.state->spell_tokens = std::max(0,enemy.spell_tokens()-2);
+            unit.has_rule(RuleId::SpellDrain) && enemy.spell_tokens()) {
+            const bool passed = dice_.roll_quality_test(1,enemy.quality()).hits;
+            if (logger_) {
+                logger_->on_rule_triggered("Spell Drain", "enemy_test_passed", passed);
+                logger_->on_rule_triggered("Spell Drain", "enemy_tokens_before", static_cast<u32>(enemy.spell_tokens()));
+                logger_->on_rule_triggered("Spell Drain", "tokens_lost", passed ? 0u : static_cast<u32>(std::min<int>(2,enemy.spell_tokens())));
+            }
+            if (!passed) enemy.state->spell_tokens = std::max(0,enemy.spell_tokens()-2);
+        }
         // Open a pre-move window only if a movement grant can change the action.
         if (unit.is_caster() && !unit.is_shaken() && state_.present(!is_unit_a)) {
             auto book = SpellRegistry::instance().get_faction_spells(unit.unit->faction.view());
@@ -440,8 +478,11 @@ private:
         }
         // Once-per-activation debuffs on the enemy apply to its next Morale Test / move.
         if (!unit.is_shaken() && state_.present(!is_unit_a) && state_.distance_between() <= 18) {
-            if (unit.has_rule(RuleId::FatigueDebuff) && !enemy.is_fatigued() && !morale_test_passes(enemy))
-                enemy.set_fatigued(true);
+            if (unit.has_rule(RuleId::FatigueDebuff) && !enemy.is_fatigued()) {
+                const bool passed = morale_test_passes(enemy);
+                if (logger_) logger_->on_rule_triggered("Fatigue Debuff", "enemy_test_passed", passed);
+                if (!passed) enemy.set_fatigued(true);
+            }
             if (unit.has_rule(RuleId::MoraleDebuff)) enemy.state->morale_penalty = true;
             if (unit.has_rule(RuleId::SpeedDebuff) && enemy.state->speed_spell > -2) enemy.state->speed_spell -= 2;
         }
@@ -450,6 +491,7 @@ private:
             !unit.is_shaken() && !state_.in_melee) {
             unit.state->speed_spell += 2;
             unit.state->resources.speed_feat_used = true;
+            if (logger_) logger_->on_rule_triggered("Speed Feat", "used", state_.current_round);
         }
         unit.state->first_activation = false;
         unit.state->choose_ap = enemy.defense() <= unit.quality();
@@ -498,7 +540,12 @@ private:
             for (u8 i=0; i<unit.unit->model_count; ++i)
                 if (unit.model_is_alive(i)) dice_count += unit.unit->models[i].tough;
             u32 wounds = 0;
+            const u32 terrain_dice = dice_count;
             while (dice_count--) wounds += dice_.roll_d6() == 1;
+            if (logger_) {
+                logger_->on_rule_triggered("Dangerous Terrain Debuff", "dice", terrain_dice);
+                logger_->on_rule_triggered("Dangerous Terrain Debuff", "wounds_on_1", wounds);
+            }
             inflict(!is_unit_a,wounds);
             if (!state_.present(is_unit_a)) return;
         }
@@ -561,6 +608,7 @@ private:
             state_.current_round < 4 && state_.present(is_unit_a) && !state_.in_melee &&
             state_.distance_between() > 12) {
             unit.state->redeployed = true;
+            if (logger_) logger_->on_rule_triggered("Ambush Re-Deployment", "removed_from_table", state_.current_round);
             (is_unit_a ? state_.unit_a_in_reserve : state_.unit_b_in_reserve) = true;
             if (state_.owner == (is_unit_a ? GameState::Owner::A : GameState::Owner::B))
                 state_.owner = GameState::Owner::None;
@@ -1114,7 +1162,12 @@ private:
         for (int i=0; i<u.weapon_count(); ++i)
             strike |= u.get_weapon(i).has_rule(RuleId::CrossingStrike);
         if ((strike || u.has_rule(RuleId::CrossingAttack)) && state_.cross(a,speed)) {
-            inflict(a,dice_.roll_d6_target(u.get_rule_value(RuleId::CrossingAttack),6));
+            const u32 crossing_wounds = dice_.roll_d6_target(u.get_rule_value(RuleId::CrossingAttack),6);
+            if (logger_ && u.has_rule(RuleId::CrossingAttack)) {
+                logger_->on_rule_triggered("Crossing Attack", "dice", u.get_rule_value(RuleId::CrossingAttack));
+                logger_->on_rule_triggered("Crossing Attack", "wounds_on_6", crossing_wounds);
+            }
+            inflict(a,crossing_wounds);
             if (strike && state_.present(!a)) {
                 auto result = combat_.resolve_shooting_phased(u,state_.view(!a),1,true,true);
                 state_.stats.record_wounds(a,result.wounds_dealt,result.models_killed);

@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scenarios as S  # noqa: E402
 
 TABLES = ["matchups", "iterations", "games", "rounds", "movements", "morale",
-          "attacks", "rule_triggers", "rolls"]
+          "attacks", "rule_triggers", "rolls", "spells"]
 KEY = "matchup_id, iteration, game"
 
 # Views give every row the scenario name and the real unit ("A" or "B" as
@@ -163,6 +163,17 @@ SELECT m.matchup_name, r.matchup_id, r.iteration, r.game, r.round,
        r.unit_b_wounds_remaining, r.unit_a_wounds_remaining
 FROM rounds r JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
 CREATE INDEX ix_rnd ON rnd(scenario, who);
+CREATE INDEX ix_rnd_k ON rnd(matchup_id, iteration, game, round, who);
+CREATE INDEX ix_mv_k ON mv(matchup_id, iteration, game, round, who);
+CREATE INDEX ix_mv_s ON mv(scenario, who);
+
+-- One row per casting attempt; who = the caster as written in the scenario.
+CREATE TABLE spl AS
+SELECT m.matchup_name AS scenario, p.*,
+       CASE WHEN g.positions_swapped = 1 THEN (CASE p.caster WHEN 'A' THEN 'B' ELSE 'A' END)
+            ELSE p.caster END AS who
+FROM spells p JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY});
+CREATE INDEX ix_spl ON spl(scenario, who);
 """
 
 
@@ -170,7 +181,8 @@ def write_matchups(scens, path, iterations):
     with open(path, "w", encoding="utf-8") as f:
         for i, s in enumerate(scens):
             f.write(f"Matchup_name: {s.name}\niterations: {iterations or s.iterations}\n"
-                    f"seed: {1000 + i}\n\n{s.a}\n\n{s.b}\n\n\n")
+                    f"seed: {1000 + i}\n" + "".join(f"faction_{k}: {v}\n" for k, v in (("a", s.faction_a), ("b", s.faction_b)) if v)
+                    + f"\n{s.a}\n\n{s.b}\n\n\n")
 
 
 def num(v):

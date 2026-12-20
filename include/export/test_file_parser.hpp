@@ -21,6 +21,8 @@ struct TestMatchup {
     std::string unit_b_weapons;  // Second line of unit B definition
     int iterations = 100;        // Default iterations
     std::optional<uint64_t> seed; // Optional fixed seed
+    std::string faction_a;       // Optional army book name (spells and faction-dependent rules)
+    std::string faction_b;
 };
 
 // ==============================================================================
@@ -31,6 +33,7 @@ struct TestMatchup {
 //   Matchup_name: <name>
 //   [iterations: N]      (optional, defaults to 100)
 //   [seed: N]            (optional)
+//   [faction: Name]      (optional army book for both units; faction_a: / faction_b: set one side)
 //
 //   <Unit A header line>
 //   <Unit A weapons line>
@@ -157,6 +160,17 @@ public:
                                                std::to_string(result.lines_processed));
                     }
                 }
+                continue;
+            }
+
+            // Optional army book: needed for spells and faction-dependent rules
+            if (starts_with_ignore_case(trimmed, "faction:") || starts_with_ignore_case(trimmed, "faction_a:") ||
+                starts_with_ignore_case(trimmed, "faction_b:")) {
+                const auto colon_pos = trimmed.find(':');
+                const std::string value(trim(trimmed.substr(colon_pos + 1)));
+                const char side = colon_pos == 7 ? '*' : static_cast<char>(std::tolower(static_cast<unsigned char>(trimmed[8])));
+                if (side != 'b') current_matchup.faction_a = value;
+                if (side != 'a') current_matchup.faction_b = value;
                 continue;
             }
 

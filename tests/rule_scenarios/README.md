@@ -21,4 +21,18 @@ ctest and from the GUI (Rules, "Check special rules").
 
 Unit A's weapons must end in `A` and unit B's in `B`; that is how an attack is
 tied to its owner. The raw CSV files label board sides, which swap in game 2 of
-a match, so use the `att`, `roll`, `trig`, `mv` and `mor` tables instead.
+a match, so use the `att`, `roll`, `trig`, `mv`, `mor`, `rnd` and `spl` (casting attempts) tables instead.
+
+## Army books (spells and faction-dependent rules)
+
+A scenario can name an army book with `faction_a=` / `faction_b=` in `add(...)`.
+The runner writes it as a `faction_a:` / `faction_b:` line in the matchup file
+(`faction:` sets both sides), which `batch_test` passes to the unit parser. A
+caster only has spells when its unit has an army book.
+
+## Rules without a scenario
+
+33 of the 340 rule names have no scenario because a 1v1 on an empty table
+cannot show them: cover, terrain, line of sight and transports (17), rules that
+need a second friendly unit (9), rules that only matter after the enemy unit
+is destroyed (4), and Spawn / Split (2).
