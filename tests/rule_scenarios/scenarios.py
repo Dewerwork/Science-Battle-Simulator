@@ -864,8 +864,8 @@ add("Enhanced Changebound", "If most models in this unit have Machine-Fog, enemi
     unit("Att", "", gun()), unit("Def", "Machine-Fog, Enhanced Changebound", FIST),
     hits_on(5, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "))
 add("Enhanced Shadowborn", "If most models in this unit have Darkborn, enemy units shooting/charging it always get -4\"/-2\" range when targeting it from Darkborn.",
-    unit("Att", "", gun(rng=20)), unit("Def", "Shadowborn, Enhanced Shadowborn", FIST),
-    Check("A 20\" gun cannot shoot it from beyond 16\", even after it moved", A_SHOOT, "distance > 16"))
+    unit("Att", "", gun(rng=24)), unit("Def", "Slow, Shadowborn, Enhanced Shadowborn", FIST),
+    Check("A 24\" gun cannot shoot it from beyond 20\", even after it moved", A_SHOOT, "distance > 20"))
 
 
 # =====================================================================
@@ -908,8 +908,8 @@ add("Enhanced Lustbound Aura", "This model and its unit get Enhanced Lustbound: 
     at_least_once("A rush longer than 14\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 15))
 for base, enh in (("Darkborn", "Enhanced Darkborn Aura"), ("Shadowborn", "Enhanced Shadowborn Aura"), ("Shadowborn", "Enhanced Shadowborn Buff")):
     add(enh, f"Gets Enhanced {base}: enemies always get -4\" range when shooting at it.",
-        unit("Att", "", gun(rng=20)), unit("Def", f"{base}, {enh}", FIST),
-        Check("A 20\" gun cannot shoot it from beyond 16\", even after it moved", A_SHOOT, "distance > 16"))
+        unit("Att", "", gun(rng=24)), unit("Def", f"Slow, {base}, {enh}", FIST),
+        Check("A 24\" gun cannot shoot it from beyond 20\", even after it moved", A_SHOOT, "distance > 20"))
 for base, enh in (("Hold the Line", "Enhanced Hold the Line Aura"), ("Hive Bond", "Enhanced Hive Bond Aura")):
     add(enh, f"This model and its unit get Enhanced {base}: +1 to Morale Test rolls always." + ALWAYS,
         BIGGUN, unit("Def", f"{base}, {enh}", FIST, **HORDE), MOD_ROLL,
@@ -1149,8 +1149,8 @@ for base, enh in (("Mischievous", "Enhanced Mischievous Aura"), ("Scrapper", "En
         Check("Every defense 5 or 6 is re-rolled", A_DEFDICE + " AND roll_value >= 5", "reroll_value IS NULL"),
         Check("Nothing else is re-rolled", A_DEFDICE + " AND roll_value < 5", "reroll_value IS NOT NULL"))
 add("Enhanced Highborn Aura", "This model and its unit get Enhanced Highborn: +8\"/+4\" range when shooting/charging from Highborn (instead of only +4\"/+2\").",
-    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=22)), OUTPOST,
-    at_least_once("A 22\" gun reaches a target 30\" away", A_SHOOT + " AND distance = 30", "COUNT(*)", 20))
+    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=24)), OUTPOST,
+    at_least_once("A 24\" gun reaches a target 30\" away", A_SHOOT + " AND distance = 30", "COUNT(*)", 20))
 add("Enhanced Knightborn Aura", "This model and its unit get Enhanced Knightborn: they always ignore shooting/charging wounds on rolls of 6+ from Knightborn (instead of only as long as this unit hasn't moved).",
     unit("Att", "", gun(a=20)), unit("Def", "Knightborn, Enhanced Knightborn Aura", FIST, tough=60),
     rate("After it moved: still ignores roughly 1 wound in 6 (between 12% and 22%)",
