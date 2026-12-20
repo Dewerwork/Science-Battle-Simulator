@@ -124,14 +124,18 @@ def extract_rules(path):
 
 
 def find_batch_sim(explicit=None):
+    """Find batch_sim in build/ or, for builds configured in the repository
+    folder itself (cmake -S . -B .), next to the sources."""
     if explicit:
         return Path(explicit)
-    for sub in ('', 'Release', 'RelWithDebInfo', 'Debug', 'MinSizeRel'):
-        for name in ('batch_sim.exe', 'batch_sim'):
-            p = ROOT / 'build' / sub / name if sub else ROOT / 'build' / name
-            if p.is_file():
-                return p
-    sys.exit("batch_sim not found in build/. Build the simulator first or pass --batch-sim.")
+    for base in (ROOT / 'build', ROOT):
+        for sub in ('', 'Release', 'RelWithDebInfo', 'Debug', 'MinSizeRel'):
+            for name in ('batch_sim.exe', 'batch_sim'):
+                p = base / sub / name if sub else base / name
+                if p.is_file():
+                    return p
+    sys.exit("batch_sim not found in build/ or the repository folder. "
+             "Build the simulator first or pass --batch-sim.")
 
 
 def check(batch_sim, units_file, out_prefix):
