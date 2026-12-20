@@ -35,6 +35,9 @@ void print_usage(const char* prog) {
     std::cout << "                Massive file size reduction: ~5MB vs ~5GB for extended\n";
     std::cout << "                Default compact format uses 8 bytes/result\n";
     std::cout << "  -t <threads>  Number of threads (default: auto-detect)\n";
+    std::cout << "  -n <count>    Matches per matchup (default: 1). Each match is a best of 3.\n";
+    std::cout << "                More matches average out dice luck; time and per-matchup\n";
+    std::cout << "                file size grow by the same factor.\n";
     std::cout << "  -r            Resume from checkpoint if available\n";
     std::cout << "  -q            Quiet mode (no progress output)\n";
     std::cout << "  -h            Show this help\n\n";
@@ -86,6 +89,14 @@ int main(int argc, char* argv[]) {
             config.format = ResultFormat::Aggregated;
         } else if (arg == "-t" && i + 1 < argc) {
             config.num_threads = std::stoul(argv[++i]);
+        } else if (arg == "-n" && i + 1 < argc) {
+            const std::string value = argv[++i];
+            if (value.empty() || value.size() > 9 ||
+                value.find_first_not_of("0123456789") != std::string::npos || std::stoul(value) == 0) {
+                std::cerr << "Error: -n needs a whole number of 1 or more, got '" << value << "'\n";
+                return 1;
+            }
+            config.matches_per_matchup = static_cast<u32>(std::stoul(value));
         } else if (arg == "-r") {
             try_resume = true;
         } else if (arg == "-q") {
@@ -123,7 +134,8 @@ int main(int argc, char* argv[]) {
 
 
     // Calculate simulation size
-    u64 total_matchups = static_cast<u64>(parse_result.units.size()) * parse_result.units.size();
+    u64 total_matchups = static_cast<u64>(parse_result.units.size()) * parse_result.units.size()
+        * config.repeats();
     f64 bytes_per_result = static_cast<f64>(config.result_size());
     f64 estimated_bytes;
 
@@ -155,6 +167,12 @@ int main(int argc, char* argv[]) {
     std::cout << "Simulation Mode: Full Game (movement, AI, objectives, 4 rounds max)\n";
     std::cout << "Result Format: " << format_name << "\n";
     std::cout << "Units: " << parse_result.units.size() << "\n";
+    std::cout << "Matches per matchup: " << config.repeats() << " (best of 3 each)\n";
+    if (config.format == ResultFormat::Aggregated &&
+        parse_result.units.size() * config.repeats() > 65535) {
+        std::cout << "Note: aggregated cost-bracket, underdog and objective counters hold at most\n"
+                  << "      65535 matchups per unit and will wrap. Wins, losses, wounds and kills are exact.\n";
+    }
     std::cout << "Total matchups: " << total_matchups;
     if (total_matchups >= 1e9) {
         std::cout << " (" << (total_matchups / 1e9) << " billion)";

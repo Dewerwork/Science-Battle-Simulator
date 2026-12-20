@@ -1,3 +1,4 @@
+#include <mutex>
 #include "rules/deployment_rules.hpp"
 #include "core/unit.hpp"
 #include <unordered_map>
@@ -17,7 +18,7 @@ namespace {
 std::unordered_map<u16, DeploymentRuleDefinition> g_deployment_rules;
 bool g_deployment_rules_initialized = false;
 
-void init_deployment_rules() {
+void build_deployment_rules() {
     if (g_deployment_rules_initialized) return;
 
     // Scout - Forward deploy 6" closer to center (Deploy 12" ahead)
@@ -41,6 +42,13 @@ void init_deployment_rules() {
     // They would require more complex game state tracking
 
     g_deployment_rules_initialized = true;
+}
+
+// Worker threads all reach this on their first activation, so the table must be
+// filled exactly once before any of them reads it.
+void init_deployment_rules() {
+    static std::once_flag once;
+    std::call_once(once, build_deployment_rules);
 }
 
 }  // anonymous namespace

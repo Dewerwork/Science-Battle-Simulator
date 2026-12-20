@@ -1,3 +1,4 @@
+#include <mutex>
 #include "rules/movement_rules.hpp"
 #include "core/unit.hpp"
 #include "simulation/sim_state.hpp"
@@ -137,7 +138,7 @@ namespace {
 std::unordered_map<u16, MovementRuleDefinition> g_movement_rules;
 bool g_movement_rules_initialized = false;
 
-void init_movement_rules() {
+void build_movement_rules() {
     if (g_movement_rules_initialized) return;
 
     // Fast - +2" Advance, +4" Rush/Charge
@@ -232,6 +233,13 @@ void init_movement_rules() {
         {0.6f,0.3f,true,false}
     };
     g_movement_rules_initialized = true;
+}
+
+// Worker threads all reach this on their first activation, so the table must be
+// filled exactly once before any of them reads it.
+void init_movement_rules() {
+    static std::once_flag once;
+    std::call_once(once, build_movement_rules);
 }
 
 }  // anonymous namespace

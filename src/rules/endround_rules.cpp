@@ -1,3 +1,4 @@
+#include <mutex>
 #include "rules/endround_rules.hpp"
 #include "core/unit.hpp"
 #include "simulation/sim_state.hpp"
@@ -65,7 +66,7 @@ namespace {
 std::unordered_map<u16, EndRoundRuleDefinition> g_endround_rules;
 bool g_endround_rules_initialized = false;
 
-void init_endround_rules() {
+void build_endround_rules() {
     if (g_endround_rules_initialized) return;
 
     // Battleborn - 4+ to rally (part of MORALE phase)
@@ -125,6 +126,13 @@ void init_endround_rules() {
     };
 
     g_endround_rules_initialized = true;
+}
+
+// Worker threads all reach this on their first activation, so the table must be
+// filled exactly once before any of them reads it.
+void init_endround_rules() {
+    static std::once_flag once;
+    std::call_once(once, build_endround_rules);
 }
 
 }  // anonymous namespace
