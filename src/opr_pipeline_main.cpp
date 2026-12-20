@@ -116,9 +116,7 @@ int main(int argc, char* argv[]) {
     for (const auto& faction_result : results) {
         total_units += faction_result.total_units_processed;
         for (const auto& unit_result : faction_result.unit_results) {
-            total_loadouts += config.raw_loadout_mode
-                ? unit_result.raw_loadouts.size()
-                : unit_result.total_groups;
+            total_loadouts += unit_result.total_groups;
         }
     }
 
