@@ -219,10 +219,11 @@ private:
         if (!state_.state_a.is_out_of_action()) spell_caster_.grant_round_tokens(state_.state_a, true);
         if (!state_.state_b.is_out_of_action()) spell_caster_.grant_round_tokens(state_.state_b, false);
 
-        // Determine activation order (random for round 1, alternating after)
-        const bool a_goes_first = state_.current_round % 2 == 1;
+        // The side that finished activating first goes first next round; with one unit
+        // each that is always the same side. run_match swaps sides between games.
+        const bool a_goes_first = true;
         const u8 initiative_roll = 0;
-        const char* initiative_reason = "alternating";
+        const char* initiative_reason = "first_player";
 
         if (logger_) {
             logger_->on_initiative(state_.current_round, initiative_roll, a_goes_first, initiative_reason);
@@ -521,9 +522,6 @@ private:
         unit.state->choose_ap = enemy.defense() <= unit.quality();
         // Get AI decision using rule-aware AI
         ActionType action = RuleAwareAI::decide_action(state_, is_unit_a);
-        if (unit.state->declined && !unit.is_shaken() && !unit.state->instinct &&
-            !unit.has_rule(RuleId::Cumbersome) && state_.can_shoot(is_unit_a))
-            action = ActionType::Advance;
 
         // Log AI decision with context
         if (logger_) {
@@ -724,11 +722,7 @@ private:
         // Move toward center/enemy
         i8 from_pos = my_pos;
         u8 move_speed = state_.get_move_speed(*unit.unit,is_unit_a);
-        if (unit.state->declined && state_.present(!is_unit_a)) {
-            int room = state_.get_effective_shooting_range(*unit.unit,is_unit_a) - state_.distance_between();
-            state_.withdraw(is_unit_a,std::max(0,std::min(int(move_speed),room)));
-            unit.state->declined = false;
-        } else travel(is_unit_a, move_speed);
+        travel(is_unit_a, move_speed);
         unit.state->speed_spell = unit.state->advance_spell = 0;
 
         if (logger_) {
@@ -869,15 +863,12 @@ private:
         // Brace(X): the charger gets -X total Impact rolls, unless the defender is Fatigued.
         u8 brace_dice = defender.is_fatigued() ? 0 : defender.get_rule_value(RuleId::Brace);
 
-        const bool decline = !defender.state->activated && !defender.is_shaken() &&
-            defender.unit->ai_type != AIType::Melee && defender.unit->max_range &&
-            !defender.has_rule(RuleId::Immobile);
-        defender.state->declined = decline;
+        // A charged unit always strikes back, whether or not it has activated yet.
         // Determine strike order:
         // - Counter-Attack (unit rule): ALL defender weapons strike first when charged
         // - Counter (weapon rule): Only Counter weapons strike first when charged
-        bool use_counter_attack_order = !decline && is_charging && (defender_has_counter_attack || attacker.modifiers().use(RuleId::UnwieldyDebuff));
-        bool use_counter_weapon_order = !decline && is_charging && defender_has_counter_weapon && !use_counter_attack_order;
+        bool use_counter_attack_order = is_charging && (defender_has_counter_attack || attacker.modifiers().use(RuleId::UnwieldyDebuff));
+        bool use_counter_weapon_order = is_charging && defender_has_counter_weapon && !use_counter_attack_order;
 
         if (logger_) {
             const char* strike_reason = use_counter_attack_order ? "counter_attack_all_weapons_first" :
@@ -989,8 +980,7 @@ private:
 
             // Defender may strike back if not destroyed
             // Shaken units CAN strike back, but count as fatigued (only hit on 6s)
-            if (!defender.is_out_of_action() && !attacker.is_out_of_action() &&
-                !decline) {
+            if (!defender.is_out_of_action() && !attacker.is_out_of_action()) {
                 // Shaken units strike back counting as fatigued
                 if (defender.is_shaken()) {
                     defender.set_fatigued(true);
@@ -1078,7 +1068,7 @@ private:
 
         // Morale checks for melee loser (compare effective wounds with Fear)
         // The unit that took more effective damage is the LOSER and must take morale
-        if ((decline || defender_effective_wounds > attacker_effective_wounds) && !defender.is_out_of_action()) {
+        if (defender_effective_wounds > attacker_effective_wounds && !defender.is_out_of_action()) {
             // Defender took more damage = defender lost = defender takes morale
             melee_morale(defender,!is_unit_a,defender_wounds,attacker_wounds);
         } else if (attacker_effective_wounds > defender_effective_wounds && !attacker.is_out_of_action()) {

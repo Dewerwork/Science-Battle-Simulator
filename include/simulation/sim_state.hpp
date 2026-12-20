@@ -49,7 +49,7 @@ struct UnitSimState {
         u8 precision_tags = 0, piercing_tags = 0, precision_spots = 0, piercing_spots = 0;
         u8 kills = 0, vengeance = 0;
     } resources;
-    bool declined = false, dashed = false, ambushed = false;
+    bool dashed = false, ambushed = false;
     u8 advance_spell = 0, rush_spell = 0, range_spell = 0;
     bool defense_penalty = false, morale_penalty = false;
     bool choose_ap = false, instinct = false;
@@ -71,7 +71,7 @@ struct UnitSimState {
         status = UnitStatus::Normal;
         is_fatigued = false;
         pending_morale = activated = moved = false;
-        ambushed = dashed = declined = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
+        ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
         extra_used = redeployed = takedown_used = false;
         first_activation = true;
@@ -98,7 +98,7 @@ struct UnitSimState {
         status = UnitStatus::Normal;
         is_fatigued = false;
         pending_morale = activated = moved = false;
-        ambushed = dashed = declined = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
+        ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
         // Note: caster_value is preserved from init_from, tokens reset at round start
         spell_tokens = 0;
@@ -182,7 +182,7 @@ struct UnitSimState {
         modifiers.expire_modifiers(true,true);
         is_fatigued = false;
         pending_morale = activated = moved = false;
-        ambushed = dashed = declined = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
+        ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         reset_spell_attempts();  // Spells can be attempted again each round
     }
 

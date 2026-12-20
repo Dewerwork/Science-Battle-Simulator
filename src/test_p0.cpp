@@ -79,7 +79,7 @@ void rounds() {
     auto fixed = fixture("Immobile, Tough(9)");
     auto mobile = fixture("Tough(9)");
     runner.run_match(fixed,fixed);
-    CHECK(trace.order == "ABABABABABAB");
+    CHECK(trace.order == "AAAAAAAAAAAA");  // same side first every round
     runner.run_game(fixed,fixture("Ambush, Tough(9)"));
     GameState s;
     s.init(mobile,mobile);

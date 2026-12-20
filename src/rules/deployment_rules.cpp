@@ -85,6 +85,13 @@ i8 DeploymentProcessor::calculate_starting_position(
         return is_unit_a ? -24 : 24;
     }
 
+    // Shooting units choose the back of the deployment zone to get more turns of fire
+    // before melee reaches them. Scout and Vanguard/Fanatic units deploy forward as usual.
+    if (unit.ai_type == AIType::Shooting && !unit.has_rule(RuleId::Scout) &&
+        !unit.has_rule(RuleId::Fanatic)) {
+        return is_unit_a ? -BACK_DEPLOY_DISTANCE : BACK_DEPLOY_DISTANCE;
+    }
+
     // Check for Scout rule - deploy 6" closer to center
     if (unit.has_rule(RuleId::Scout)) {
         // Move 6" closer to center
