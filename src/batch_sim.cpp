@@ -37,6 +37,8 @@ void print_usage(const char* prog) {
     std::cout << "  -t <threads>  Number of threads (default: auto-detect)\n";
     std::cout << "  -r            Resume from checkpoint if available\n";
     std::cout << "  -q            Quiet mode (no progress output)\n";
+    std::cout << "  --check-rules Parse only: write <output>.excluded.tsv (units the\n";
+    std::cout << "                simulator can't rank, with the reason) and exit\n";
     std::cout << "  -h            Show this help\n\n";
     std::cout << "Output Formats:\n";
     std::cout << "  (default)     8 bytes/result  - win/loss only\n";
@@ -67,6 +69,7 @@ int main(int argc, char* argv[]) {
     config.checkpoint_interval = 1000000;
     bool quiet = false;
     bool try_resume = false;
+    bool check_rules = false;
 
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
@@ -88,6 +91,8 @@ int main(int argc, char* argv[]) {
             config.num_threads = std::stoul(argv[++i]);
         } else if (arg == "-r") {
             try_resume = true;
+        } else if (arg == "--check-rules") {
+            check_rules = true;
         } else if (arg == "-q") {
             quiet = true;
             config.enable_progress = false;
@@ -112,7 +117,14 @@ int main(int argc, char* argv[]) {
     }
     std::ofstream exclusions(config.output_file + ".excluded.tsv");
     if (!exclusions) return 1;
+    const auto parsed_count = parse_result.units.size();
     filter_ranked(parse_result.units,exclusions);
+    if (check_rules) {
+        std::cout << "Parsed " << parsed_count << " units: " << parse_result.units.size()
+                  << " can be ranked, " << parsed_count - parse_result.units.size()
+                  << " excluded (see " << config.output_file << ".excluded.tsv)\n";
+        return 0;
+    }
     if (parse_result.units.empty()) {
         std::cerr << "Error: Failed to load units from " << unit_file << "\n";
         return 1;
