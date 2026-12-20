@@ -533,7 +533,7 @@ def never(what, table_where):
     return Check(what, f"(SELECT COUNT(*) AS v FROM {table_where}) WHERE 1", "v > 0", min_rows=1)
 
 
-STATUE = unit("Def", "Immobile", "RockB (30\", A1)")   # never moves, sits 24" away
+STATUE = unit("Def", "Immobile", "RockB (A1)")   # never moves; 24" from a melee unit, 36" from a shooting unit (those deploy 24" back)
 CRAWLER = unit("Def", "Slow", FIST)                    # rushes only 8", leaving a 16" gap
 SAME_ACT = ("i.matchup_id = att.matchup_id AND i.iteration = att.iteration AND i.game = att.game "
             "AND i.round = att.round AND i.attacker = att.attacker")
@@ -550,7 +550,7 @@ add("Rapid Charge Aura", "This model and its unit moves +4\" when using Charge a
     at_least_once("A charge longer than 12\" happens", MOVES + " AND move_type = 'charge'", "MAX(ABS(distance_moved))", 13))
 for r in ("Rapid Advance", "Rapid Advance Aura"):
     add(r, "This model moves +4\" when using Advance actions.",
-        unit("Att", r, gun(rng=12)), STATUE,
+        unit("Att", r, gun(rng=28)), STATUE,
         Check("Advance moves at most 10\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 10"),
         at_least_once("An advance longer than 6\" happens", MOVES + " AND move_type = 'advance'", "MAX(ABS(distance_moved))", 7))
 add("Musician", "This model and its unit moves +1\" when using move actions.",
@@ -575,17 +575,17 @@ add("Immobile", "May not move or be moved, and may only use Hold actions.",
 
 # ------------------------------------------------------------ weapon range
 RANGE_TEXT = "This model gets +{}\" range when shooting."
-OUTPOST = unit("Def", "Immobile, Scout", "RockB (30\", A1)")   # deploys 6" forward: 18" from an Immobile shooter
-for r, bonus, base in (("Highborn", 4, 14), ("Increased Shooting Range", 6, 12), ("Increased Shooting Range Aura", 6, 12)):
+OUTPOST = unit("Def", "Immobile, Scout", "RockB (30\", A1)")   # deploys 6" forward: 30" from an Immobile shooter (shooters deploy 24" back)
+for r, bonus, base in (("Highborn", 4, 26), ("Increased Shooting Range", 6, 24), ("Increased Shooting Range Aura", 6, 24)):
     add(r, RANGE_TEXT.format(bonus), unit("Att", "Immobile, " + r, gun(rng=base)), OUTPOST,
-        at_least_once(f"A {base}\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
-add("(no rule)", "Baseline range: a 14\" gun cannot shoot a target 18\" away.",
-    unit("Att", "Immobile", gun(rng=14)), OUTPOST,
+        at_least_once(f"A {base}\" gun reaches a target 30\" away", A_SHOOT + " AND distance = 30", "COUNT(*)", 20))
+add("(no rule)", "Baseline range: a 26\" gun cannot shoot a target 30\" away.",
+    unit("Att", "Immobile", gun(rng=26)), OUTPOST,
     never("No shots at all", A_SHOOT), name="Baseline_range")
 DARK = "If most models in this unit have this rule, when they are targeted by an enemy unit for shooting/charging, that unit gets -4\"/-2\" range to a min. of 6\", as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
 for r in ("Darkborn", "Shadowborn"):
-    add(r, DARK, unit("Att", "Immobile", gun(rng=20)), unit("Def", "Immobile, Scout, " + r, "RockB (30\", A1)"),
-        never("A 20\" gun cannot shoot it from 18\" (range counts as 16\")", A_SHOOT))
+    add(r, DARK, unit("Att", "Immobile", gun(rng=32)), unit("Def", "Immobile, Scout, " + r, "RockB (30\", A1)"),
+        never("A 32\" gun cannot shoot it from 30\" (range counts as 28\")", A_SHOOT))
 add("Pierce", "Ignores all positive Defense modifiers on the target, and when attacking units over half of this weapon's range away, this weapon gets AP(+1).",
     unit("Att", "", gun("Pierce")), unit("Def", "Shielded", FIST),
     saves_on(5, A_SHOOT + " AND distance > 12", "Over 12\" with a 24\" gun: Shielded ignored and AP(+1), "),
@@ -829,17 +829,18 @@ add("Speed Buff", "Pick one friendly unit, which moves +2\" when using Advance a
 add("Speed Debuff", "Pick one enemy model, which moves -2\" when using Advance actions and -4\" when using Rush/Charge actions." + ONCE,
     unit("Att", "Speed Debuff", gun()), DUMMY,
     Check("After the bearer has acted, the enemy's Rush and Charge move at most 8\"",
-          "mv WHERE {s} AND who = 'B' AND round = 1 AND first_act = 0 AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 8"))
+          "mv WHERE {s} AND who = 'B' AND round = 2 AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 8"),
+    at_least_once("Before the bearer is within 18\" the enemy still rushes 12\"", "mv WHERE {s} AND who = 'B' AND round = 1 AND move_type = 'rush'", "MAX(ABS(distance_moved))", 12))
 add("Rapid Advance Buff", "Pick one friendly unit, which gets Rapid Advance." + ONCE,
-    unit("Att", "Rapid Advance Buff", gun(rng=12)), STATUE,
+    unit("Att", "Rapid Advance Buff", gun(rng=28)), STATUE,
     Check("Advance moves at most 10\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 10"),
     at_least_once("An advance longer than 6\" happens", MOVES + " AND move_type = 'advance'", "MAX(ABS(distance_moved))", 7))
 add("Swift Buff", "Pick one friendly unit, which gets Swift." + ONCE,
     unit("Att", "Slow, Swift Buff", blade()), STATUE,
     at_least_once("A rush longer than Slow's 8\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 9))
 for r in ("Increased Shooting Range Buff", "Increased Shooting Range Mark"):
-    add(r, "Gets +6\" range on its weapons when shooting." + ONCE, unit("Att", "Immobile, " + r, gun(rng=12)), OUTPOST,
-        at_least_once("A 12\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    add(r, "Gets +6\" range on its weapons when shooting." + ONCE, unit("Att", "Immobile, " + r, gun(rng=24)), OUTPOST,
+        at_least_once("A 24\" gun reaches a target 30\" away", A_SHOOT + " AND distance = 30", "COUNT(*)", 20))
 add("Scout Aura", "This model and its unit get Scout.", unit("Att", "Scout Aura", blade()), DUMMY,
     Check("Starts ahead of the normal line but within 9\" of it", ARRIVE + " AND round = 1", "ABS(start_pos) >= 12 OR ABS(start_pos) < 3"))
 add("Infiltrate Aura", "This model and its unit get Infiltrate.", unit("Att", "Infiltrate Aura", blade()), DUMMY,
@@ -863,8 +864,8 @@ add("Enhanced Changebound", "If most models in this unit have Machine-Fog, enemi
     unit("Att", "", gun()), unit("Def", "Machine-Fog, Enhanced Changebound", FIST),
     hits_on(5, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "))
 add("Enhanced Shadowborn", "If most models in this unit have Darkborn, enemy units shooting/charging it always get -4\"/-2\" range when targeting it from Darkborn.",
-    unit("Att", "", gun(rng=8)), unit("Def", "Shadowborn, Enhanced Shadowborn", FIST),
-    Check("An 8\" gun cannot shoot it from beyond 6\", even after it moved", A_SHOOT, "distance > 6"))
+    unit("Att", "", gun(rng=20)), unit("Def", "Shadowborn, Enhanced Shadowborn", FIST),
+    Check("A 20\" gun cannot shoot it from beyond 16\", even after it moved", A_SHOOT, "distance > 16"))
 
 
 # =====================================================================
@@ -907,8 +908,8 @@ add("Enhanced Lustbound Aura", "This model and its unit get Enhanced Lustbound: 
     at_least_once("A rush longer than 14\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 15))
 for base, enh in (("Darkborn", "Enhanced Darkborn Aura"), ("Shadowborn", "Enhanced Shadowborn Aura"), ("Shadowborn", "Enhanced Shadowborn Buff")):
     add(enh, f"Gets Enhanced {base}: enemies always get -4\" range when shooting at it.",
-        unit("Att", "", gun(rng=8)), unit("Def", f"{base}, {enh}", FIST),
-        Check("An 8\" gun cannot shoot it from beyond 6\", even after it moved", A_SHOOT, "distance > 6"))
+        unit("Att", "", gun(rng=20)), unit("Def", f"{base}, {enh}", FIST),
+        Check("A 20\" gun cannot shoot it from beyond 16\", even after it moved", A_SHOOT, "distance > 16"))
 for base, enh in (("Hold the Line", "Enhanced Hold the Line Aura"), ("Hive Bond", "Enhanced Hive Bond Aura")):
     add(enh, f"This model and its unit get Enhanced {base}: +1 to Morale Test rolls always." + ALWAYS,
         BIGGUN, unit("Def", f"{base}, {enh}", FIST, **HORDE), MOD_ROLL,
@@ -954,7 +955,7 @@ add("Tough(3)", "This model must take X wounds before being killed.",
     Check("Every wound is applied", A_MELEE + " AND defender_wounds_remaining > 0", "wounds_allocated <> wounds"),
     Check("The unit starts with 30 wounds", "att WHERE {s} AND owner = 'A'", "defender_wounds_remaining + wounds_allocated > 30"))
 add("Assault", "Counts as both a ranged weapon and a melee weapon.",
-    unit("Att", "", gun("Assault", rng=12)), DUMMY,
+    unit("Att", "Immobile", gun("Assault", rng=30)), DUMMY,
     at_least_once("The weapon is used for shooting", "att WHERE {s} AND weapon LIKE 'GunA%' AND is_melee = 0", "COUNT(*)", 20),
     at_least_once("The same weapon is used in melee", "att WHERE {s} AND weapon LIKE 'GunA%' AND is_melee = 1", "COUNT(*)", 20))
 
@@ -1148,8 +1149,8 @@ for base, enh in (("Mischievous", "Enhanced Mischievous Aura"), ("Scrapper", "En
         Check("Every defense 5 or 6 is re-rolled", A_DEFDICE + " AND roll_value >= 5", "reroll_value IS NULL"),
         Check("Nothing else is re-rolled", A_DEFDICE + " AND roll_value < 5", "reroll_value IS NOT NULL"))
 add("Enhanced Highborn Aura", "This model and its unit get Enhanced Highborn: +8\"/+4\" range when shooting/charging from Highborn (instead of only +4\"/+2\").",
-    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=10)), OUTPOST,
-    at_least_once("A 10\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=22)), OUTPOST,
+    at_least_once("A 22\" gun reaches a target 30\" away", A_SHOOT + " AND distance = 30", "COUNT(*)", 20))
 add("Enhanced Knightborn Aura", "This model and its unit get Enhanced Knightborn: they always ignore shooting/charging wounds on rolls of 6+ from Knightborn (instead of only as long as this unit hasn't moved).",
     unit("Att", "", gun(a=20)), unit("Def", "Knightborn, Enhanced Knightborn Aura", FIST, tough=60),
     rate("After it moved: still ignores roughly 1 wound in 6 (between 12% and 22%)",
@@ -1176,8 +1177,8 @@ add("Melee Evasion Aura", "This model and its unit get Melee Evasion: enemies ge
 add("Melee Evasion Aura", "As above: melee only.", unit("Att", "", gun()), unit("Def", "Melee Evasion Aura", FIST),
     hits_on(4, A_SHOOT, "Shooting: "), name="Melee_Evasion_Aura_shooting")
 add("Ranged Shrouding Aura", "This model and its unit get Ranged Shrouding: enemies shooting at them get -4\" range to a min. of 6\", as long as the unit hasn't activated yet or didn't move during its activation.",
-    unit("Att", "Immobile", gun(rng=20)), unit("Def", "Immobile, Scout, Ranged Shrouding Aura", "RockB (30\", A1)"),
-    never("A 20\" gun cannot shoot it from 18\" (range counts as 16\")", A_SHOOT))
+    unit("Att", "Immobile", gun(rng=32)), unit("Def", "Immobile, Scout, Ranged Shrouding Aura", "RockB (30\", A1)"),
+    never("A 32\" gun cannot shoot it from 30\" (range counts as 28\")", A_SHOOT))
 add("Piercing Marksman Aura", "This model and its unit get Piercing Marksman: when shooting at enemies over 9\" away, weapons get AP(+1).",
     unit("Att", "Piercing Marksman Aura", gun()), DUMMY,
     saves_on(5, A_SHOOT + " AND distance > 9", "Over 9\": "), saves_on(4, A_SHOOT + " AND distance <= 9", "9\" or closer: "))
@@ -1203,8 +1204,8 @@ add("Versatile Defense Aura", "This model and its unit get Versatile Defense: wh
     Check("Target has not moved: exactly one of -1 to hit or +1 Defense", A_SHOOT + " AND enemy_moved = 0", "(hit_target = 5) + (defense_target = 3) <> 1"),
     Check("Target moved: no bonus", A_SHOOT + " AND enemy_moved = 1", "hit_target <> 4 OR defense_target <> 4"))
 add("Versatile Reach Aura", "This model and its unit get Versatile Reach: when activated, pick one effect: +4\" range when shooting or +2\" move when charging.",
-    unit("Att", "Immobile, Versatile Reach Aura", gun(rng=14)), OUTPOST,
-    at_least_once("A 14\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    unit("Att", "Immobile, Versatile Reach Aura", gun(rng=26)), OUTPOST,
+    at_least_once("A 26\" gun reaches a target 30\" away", A_SHOOT + " AND distance = 30", "COUNT(*)", 20))
 add("Defense(2)", "Counts as having Defense X+.", unit("Att", "", blade()), unit("Def", "Defense(2)", FIST),
     saves_on(2, A_MELEE, "Defense(2) on a Defense 4+ unit: "))
 add("Sergeant", "This model gets AP(+1) when attacking.",
@@ -1359,7 +1360,7 @@ add("Dangerous Terrain Debuff", "Once per activation, before attacking, pick one
 add("Unwieldy Debuff", "Once per activation, before attacking, pick one enemy unit within 18\" in line of sight, which gets Unwieldy on its weapons in melee once (next time the effect would apply)." + " [Unwieldy: strikes last when charging]",
     unit("Att", "Unwieldy Debuff", blade()), DUMMY,
     Check("An enemy that charges right after the bearer's activation strikes after the bearer",
-          "att WHERE {s} AND weapon = 'FistB' AND role = 'charge' AND first_act = 0",
+          "att WHERE {s} AND weapon = 'FistB' AND role = 'charge' AND first_act = 0 AND enemy_fresh = 1",
           "NOT EXISTS (SELECT 1 FROM att i WHERE " + SAME_ACT + " AND i.weapon = 'BladeA' AND i.attack_order < att.attack_order)"))
 add("Crossing Attack(6)", "Once per activation, when this model moves through enemy units, pick one of them and roll X dice. For each 6+ the target takes one wound.",
     unit("Att", "Flying, Crossing Attack(6)", gun(rng=12)), DUMMY,
@@ -1486,17 +1487,15 @@ for r in ("Spell Resistance", "Spell Resistance Aura", "Knightborn"):
              "blocked", "(blocked + through)", 5.0 / 6, 0.06),
         name=r.replace(" ", "_") + "_vs_spells", faction_a=BOOK)
 SHROUD = "If most models in this unit have this rule, when they are targeted by an enemy unit for charging, that unit gets -2\" range to a min. of 6\", as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
-OTHER_BOOKS = ("Outside the DAO Union book the simulator gives -1 to hit in melee instead of -2\" charge range. "
-               "All 15 army books that have this rule use the same charge-range text.")
 for r in ("Melee Shrouding", "Melee Shrouding Aura"):
     add(r, SHROUD, unit("Att", "", blade()), unit("Def", "Immobile, " + r, "RockB (A2)"),
         never("A unit with a 12\" charge cannot charge it from over 10\" away", MOVES + " AND move_type = 'charge' AND ABS(distance_moved) > 10"),
         at_least_once("It still gets charged from closer", MOVES + " AND move_type = 'charge'", "COUNT(*)", 20),
         hits_on(4, A_MELEE + " AND fresh = 1", "No effect on hit rolls: "), faction_b="DAO Union")
     add(r, SHROUD, unit("Att", "", blade()), unit("Def", "Immobile, " + r, "RockB (A2)"),
-        Check("Other army books: a unit with a 12\" charge cannot charge it from over 10\" away",
-              "(SELECT COUNT(*) AS v FROM " + MOVES + " AND move_type = 'charge' AND ABS(distance_moved) > 10) WHERE 1", "v > 0", min_rows=1, known_issue=OTHER_BOOKS),
-        Check("Other army books: no effect on hit rolls", A_MELEE + " AND fresh = 1", "hit_target <> 4", known_issue=OTHER_BOOKS),
+        never("Other army books too: no charge from over 10\" away", MOVES + " AND move_type = 'charge' AND ABS(distance_moved) > 10"),
+        at_least_once("It still gets charged from closer", MOVES + " AND move_type = 'charge'", "COUNT(*)", 20),
+        hits_on(4, A_MELEE + " AND fresh = 1", "Other army books too: no effect on hit rolls: "),
         name=r.replace(" ", "_") + "_other_book", faction_b="Battle Brothers")
 ZAP = "att WHERE {s} AND weapon = 'ZapA'"
 add("Crossing Strike", "Once per activation, when this model moves through enemy units, pick one of them and attack it with this weapon as if it was shooting. This weapon may only be used in this way.",

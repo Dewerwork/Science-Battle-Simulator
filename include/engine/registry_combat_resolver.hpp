@@ -755,8 +755,8 @@ private:
             }
             if (uctx.attacking) {
                 // These use live state, distance or wound-level timing below.
-                if (rule.id == RuleId::MeleeShrouding && uctx.defender->faction.view() == "DAO Union")
-                    continue; // This book modifies charge range instead.
+                if (rule.id == RuleId::MeleeShrouding)
+                    continue; // -2" charge range in every v3.6.1 army book (game_state), not a hit modifier.
                 switch (rule.id) {
                     case RuleId::PiercingAssault: case RuleId::MeleeSlayer: case RuleId::Unpredictable:
                     case RuleId::UnpredictableFighter: case RuleId::UnpredictableShooter:

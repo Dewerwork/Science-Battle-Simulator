@@ -249,7 +249,7 @@ struct GameState {
         if (!charge && source.has_rule(RuleId::IncreasedShootingRange)) base += 6;
         if (source.has_rule(RuleId::Highborn)) base += (charge ? 2 : 4) * (source.has_rule(RuleId::EnhancedHighborn) || (shooter && shooter->modifiers.has_rule(RuleId::EnhancedHighborn)) ? 2 : 1);
         bool stationary = !target_state.activated || !target_state.moved;
-        if ((charge && stationary && target.faction.view() == "DAO Union" && target.has_rule(RuleId::MeleeShrouding)) ||
+        if ((charge && stationary && target.has_rule(RuleId::MeleeShrouding)) ||
             (target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn) || target_state.modifiers.has_rule(RuleId::EnhancedDarkborn))) ||
             (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn) || target_state.modifiers.has_rule(RuleId::EnhancedShadowborn))) ||
             (!charge && stationary && target.has_rule(RuleId::RangedShrouding)))
