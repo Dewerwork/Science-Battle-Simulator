@@ -143,7 +143,7 @@ int main(int argc, char* argv[]) {
         }
 
         // Parse units
-        auto unit_a_opt = UnitParser::parse_unit(matchup.unit_a_header, matchup.unit_a_weapons);
+        auto unit_a_opt = UnitParser::parse_unit(matchup.unit_a_header, matchup.unit_a_weapons, matchup.faction_a);
         if (!unit_a_opt) {
             std::cerr << "Error parsing Unit A for matchup '" << matchup.name << "'\n";
             std::cerr << "  Header: " << matchup.unit_a_header << "\n";
@@ -151,7 +151,7 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        auto unit_b_opt = UnitParser::parse_unit(matchup.unit_b_header, matchup.unit_b_weapons);
+        auto unit_b_opt = UnitParser::parse_unit(matchup.unit_b_header, matchup.unit_b_weapons, matchup.faction_b);
         if (!unit_b_opt) {
             std::cerr << "Error parsing Unit B for matchup '" << matchup.name << "'\n";
             std::cerr << "  Header: " << matchup.unit_b_header << "\n";

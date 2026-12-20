@@ -770,6 +770,8 @@ private:
                     case RuleId::Sturdy: case RuleId::Fortified: case RuleId::Plaguebound:
                     case RuleId::Fragment: case RuleId::Decimate: case RuleId::Disintegrate:
                     case RuleId::PiercingGrowth: case RuleId::PrecisionGrowth: case RuleId::FortifiedGrowth:
+                    case RuleId::DefensiveGrowthAura:
+                    case RuleId::UnwieldyDebuff:  // strike order only (game_runner); not a hit modifier
                     case RuleId::CrossingAttack: case RuleId::CrossingStrike: case RuleId::SurpriseAttack:
                     case RuleId::Ravage: case RuleId::TakedownStrike: case RuleId::RegenerativeStrength:
                     case RuleId::Indirect: case RuleId::Lock_On: case RuleId::Unstoppable:
@@ -1164,6 +1166,8 @@ private:
         bool bypass_regen;
         bool bypass_protected;
         i8 target = -1;
+        u8 log_slot = 0;   // which attack of this shooting the packet came from (logging only)
+        bool logged = false;
     };
     struct WeaponAttackResult {
         u32 wounds_dealt = 0;
@@ -1231,6 +1235,7 @@ private:
             bool is_melee = (combat_type == CombatType::MELEE);
             logger_->on_weapon_attack_start(weapon.name.c_str(), is_melee,
                 is_melee ? 0 : weapon.range, distance, weapon.attacks, weapon.ap, rules_str.c_str());
+            ++attack_log_seq_;
             logger_->on_attack_count(models_attacking, weapon.attacks, ctx.attacks);
         }
 
@@ -1376,7 +1381,14 @@ private:
             extra += hit_result.sixes;
         if (attacker.has_rule(RuleId::Bloodborn) && hit_result.fives)
             attacker.modifiers().use(RuleId::EnhancedBloodborn);
-        if (extra) ctx.hits += dice_.roll_quality_test(extra,ctx.quality_used,ctx.hit_modifier).hits;
+        if (extra) {
+            const u32 extra_hits = dice_.roll_quality_test(extra,ctx.quality_used,ctx.hit_modifier).hits;
+            ctx.hits += extra_hits;
+            if (logger_) {
+                logger_->on_rule_triggered("ExtraAttacks", "attacks_rolled", extra);
+                logger_->on_rule_triggered("ExtraAttacks", "hits", extra_hits);
+            }
+        }
 
 
         // ============================================
@@ -1503,6 +1515,10 @@ private:
         }
         ctx.defense_modifier += defender.state->frenzy;
         defense_bonus += defender.state->frenzy;
+        if (defender.has_rule(RuleId::DefensiveGrowthAura)) {  // +1 Defense for every two growth tokens
+            ctx.defense_modifier += defender.state->growth/2;
+            defense_bonus += defender.state->growth/2;
+        }
         if (logger_ && defender.state->frenzy)
             logger_->on_defense_modifier("Defensive Frenzy",defender.state->frenzy,"defense_roll");
         if (defender.state->defense_penalty && ctx.hits) {
@@ -1572,6 +1588,7 @@ private:
                 logger_->on_rule_triggered(fragment ? "Fragment" : reap ? "Reap" : obliterate ? "Obliterate" :
                     attacker.has_rule(RuleId::Scrapper) ? "Scrapper" : "Mischievous",
                     "successful_saves_rerolled",sixes_count);
+                logger_->on_rule_triggered("Defense", "successful_saves_rerolled_from", reroll_min);
             } else if (ctx.forces_defense_reroll && all_rolls.size() > ctx.normal_hits) {
                 def_rolls.assign(all_rolls.begin(), all_rolls.begin() + ctx.normal_hits);
                 rerolls.assign(all_rolls.begin() + ctx.normal_hits, all_rolls.end());
@@ -1652,6 +1669,8 @@ private:
             const bool rupture = weapon.has_rule(RuleId::Rupture);
             if (pending) {
                 *pending = {total_wounds, deadly_value, bypass, rupture, target};
+                pending->log_slot = static_cast<u8>(attack_log_seq_ ? attack_log_seq_ - 1 : 0);
+                pending->logged = logger_ != nullptr;
                 return result;
             }
             auto wound_result = apply_wounds(defender, total_wounds, bypass, target, deadly_value, false, rupture);
@@ -2320,11 +2339,22 @@ public:
         if (!shot && !attacker.is_fatigued()) {
             if (attacker.has_rule(RuleId::Ravage) && !attacker.state->ravaged) {
                 attacker.state->ravaged = true;
-                deal(dice_.roll_d6_target(attacker.alive_count()*attacker.get_rule_value(RuleId::Ravage),6));
+                const u32 dice = attacker.alive_count()*attacker.get_rule_value(RuleId::Ravage);
+                const u32 wounds = dice_.roll_d6_target(dice,6);
+                if (logger_) {
+                    logger_->on_rule_triggered("Ravage", "dice", dice);
+                    logger_->on_rule_triggered("Ravage", "wounds_on_6", wounds);
+                }
+                deal(wounds);
             }
             if (!attacker.state->strength_used && attacker.state->ignored && !defender.is_out_of_action()) {
                 attacker.state->strength_used = true;
-                deal(dice_.roll_d6_target(attacker.state->ignored,4));
+                const u32 wounds = dice_.roll_d6_target(attacker.state->ignored,4);
+                if (logger_) {
+                    logger_->on_rule_triggered("Regenerative Strength", "dice", attacker.state->ignored);
+                    logger_->on_rule_triggered("Regenerative Strength", "wounds_on_4", wounds);
+                }
+                deal(wounds);
             }
         }
         auto& used = shot ? attacker.state->shot_used : attacker.state->takedown_used;
@@ -2332,7 +2362,16 @@ public:
         if (!used && attacks && !defender.is_out_of_action()) {
             used = true;
             auto hits = dice_.roll_quality_test(attacks,2).hits;
-            deal(dice_.roll_defense_test(hits,defender.defense(),2),select_model(defender,true),3);
+            const u32 unsaved = dice_.roll_defense_test(hits,defender.defense(),2);
+            const u32 before = result.wounds_dealt;
+            deal(unsaved,select_model(defender,true),3);
+            if (logger_) {
+                const char* name = shot ? "Takedown Shot" : "Takedown Strike";
+                logger_->on_rule_triggered(name, "attacks", attacks);
+                logger_->on_rule_triggered(name, "hits_on_2", hits);
+                logger_->on_rule_triggered(name, "unsaved_vs_ap2", unsaved);
+                logger_->on_rule_triggered(name, "wounds_dealt", result.wounds_dealt - before);
+            }
         }
     }
 
@@ -2365,6 +2404,7 @@ public:
         // Roll against a single defender snapshot. Commit casualties only
         // after every profile has resolved, in a stable damage order.
         defender.state->scourge = 0;
+        attack_log_seq_ = 0;
         std::array<DamagePacket, MAX_WEAPONS_PER_MODEL * 2 + 1> packets{};
         size_t packet_count = 0;
         const int sergeant_idx = sergeant_weapon(attacker, false);
@@ -2416,10 +2456,16 @@ public:
         for (size_t i=0; i<packet_count; ++i) {
             const auto& packet = packets[i];
             if (!packet.wounds) continue;
+            // Shooting wounds are applied after every weapon has rolled; point the
+            // logger back at the attack they belong to so its row gets the outcome.
+            if (logger_ && packet.logged) logger_->on_deferred_wounds_start(packet.log_slot);
             auto w = apply_wounds(defender, packet.wounds, packet.bypass_regen, packet.target,
                                   packet.deadly, false, packet.bypass_protected);
             result.wounds_dealt += w.wounds_dealt;
             result.models_killed += w.models_killed;
+            if (logger_ && packet.logged)
+                logger_->on_weapon_attack_end("", w.wounds_dealt, w.models_killed,
+                                              attacker.total_wounds_remaining(), defender.total_wounds_remaining());
         }
 
         result.target_destroyed = defender.is_destroyed();
@@ -2475,6 +2521,10 @@ public:
                 brace_dice = static_cast<u8>(brace_dice - braced);
                 if (!impact_attacks) continue;
                 if (logger_) {
+                    // Impact gets its own attack row in the logs.
+                    logger_->on_weapon_attack_start(heavy ? "Heavy Impact" : "Impact", true, 0, 0,
+                                                    static_cast<u8>(per_model), heavy ? 1 : 0, "");
+                    logger_->on_attack_count(models_fighting, static_cast<u8>(per_model), impact_attacks);
                     logger_->on_rule_triggered(heavy ? "Heavy Impact" : "Impact", "bonus_attacks_on_charge", impact_attacks);
                     if (braced) logger_->on_rule_triggered("Brace", "reduced_impact_rolls", braced);
                     dice_.enable_roll_recording(true);
@@ -2483,8 +2533,14 @@ public:
                 if (logger_) {
                     std::vector<u8> rolls = dice_.take_recorded_rolls();
                     logger_->on_hit_rolls(2, 0, 2, rolls, impact_hits, 0);
+                    logger_->on_hits_after_modifiers(impact_hits, 0, impact_hits);
+                    dice_.enable_roll_recording(false);
                 }
-                if (!impact_hits) continue;
+                auto end_impact_log = [&](u32 wounds, u8 killed) {
+                    if (logger_) logger_->on_weapon_attack_end(heavy ? "Heavy Impact" : "Impact", wounds, killed,
+                        attacker.total_wounds_remaining(), defender.total_wounds_remaining());
+                };
+                if (!impact_hits) { end_impact_log(0, 0); continue; }
                 const u8 impact_ap = heavy ? 1 : 0;
                 if (logger_) dice_.enable_roll_recording(true);
                 u32 impact_wounds = dice_.roll_defense_test(impact_hits, defender.defense(), impact_ap, 0, false);
@@ -2500,10 +2556,9 @@ public:
                     result.wounds_dealt += wound_result.wounds_dealt;
                     result.models_killed += wound_result.models_killed;
                     result.self_destruct_hits += wound_result.self_destruct_hits;
-                    if (logger_) {
-                        logger_->on_weapon_attack_end(heavy ? "Heavy Impact" : "Impact", impact_wounds, wound_result.models_killed,
-                                                      attacker.total_wounds_remaining(), defender.total_wounds_remaining());
-                    }
+                    end_impact_log(wound_result.wounds_dealt, wound_result.models_killed);
+                } else {
+                    end_impact_log(0, 0);
                 }
             }
         }
@@ -2586,7 +2641,12 @@ public:
         if (!wounds) return result;
         if (unit.has_rule(RuleId::ProtectionFeat) && !unit.state->resources.protection_used) {
             unit.state->resources.protection_used = true;
-            wounds -= dice_.roll_d6_target(wounds,5);
+            const u32 feat_ignored = dice_.roll_d6_target(wounds,5);
+            if (logger_) {
+                logger_->on_rule_triggered("Protection Feat", "wounds", wounds);
+                logger_->on_rule_triggered("Protection Feat", "ignored_on_5", feat_ignored);
+            }
+            wounds -= feat_ignored;
         }
         const bool protect = !bypass_protected && unit.has_rule_with_modifiers(RuleId::Protected);
         const bool regen = !bypass_regeneration && unit.has_rule_with_modifiers(RuleId::Regeneration);
@@ -2596,16 +2656,38 @@ public:
             const bool better_plague = plague && (unit.has_rule(RuleId::EnhancedPlaguebound) ||
                 unit.modifiers().use(RuleId::EnhancedPlaguebound));
             u32 through = 0;
+            // Dice are recorded for the logger only; the roll order is unchanged.
+            std::vector<u8> plague_rolls, regen_rolls, other_rolls;  // other: Protected, Resistance (6+)
+            const u8 plague_target = better_plague ? 5 : 6;
             for (u32 i = 0; i < wounds; ++i) {
                 auto prevent = [&](RuleId id, u8 target) {
                     const bool granted = unit.modifiers().use(id);
-                    return (granted || unit.has_rule(id)) && dice_.roll_d6() >= target;
+                    if (!granted && !unit.has_rule(id)) return false;
+                    const u8 roll = dice_.roll_d6();
+                    if (logger_) (id == RuleId::Regeneration ? regen_rolls : other_rolls).push_back(roll);
+                    return roll >= target;
                 };
-                if (plague && dice_.roll_d6() >= (better_plague ? 5 : 6)) continue;
+                if (plague) {
+                    const u8 roll = dice_.roll_d6();
+                    if (logger_) plague_rolls.push_back(roll);
+                    if (roll >= plague_target) continue;
+                }
                 if (protect && prevent(RuleId::Protected,6)) continue;
                 if (regen && prevent(RuleId::Regeneration,5)) continue;
                 if (resist && prevent(RuleId::Resistance,6)) continue;
                 ++through;
+            }
+            if (logger_) {
+                auto report = [&](const std::vector<u8>& rolls, u8 target) {
+                    if (rolls.empty()) return;
+                    u32 saved = 0;
+                    for (u8 r : rolls) saved += r >= target;
+                    logger_->on_regeneration(static_cast<u32>(rolls.size()), target, rolls, saved,
+                                             static_cast<u32>(rolls.size()) - saved, false, "");
+                };
+                report(plague_rolls, plague_target);
+                report(other_rolls, 6);
+                report(regen_rolls, 5);
             }
             if (unit.has_rule(RuleId::RegenerativeStrength))
                 unit.state->ignored = std::min<u32>(255,unit.state->ignored+wounds-through);
@@ -2889,6 +2971,7 @@ private:
     DiceRoller& dice_;
     MatchLogger* logger_;
     bool sergeant_attack_ = false;  // Resolving the Sergeant model's share of a profile
+    u32 attack_log_seq_ = 0;        // Attacks logged so far in the current shooting (logging only)
 };
 
 // ==============================================================================

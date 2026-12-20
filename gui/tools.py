@@ -515,6 +515,15 @@ TOOLS: List[Tool] = [
          fields=[Field("csv", "CSV file", FILE, None, filetypes=CSV)]),
 
     # ---------------------------------------------------------------- rules
+    Tool("rule_scenarios", RULES, "Check special rules", "tests/rule_scenarios/run_rule_scenarios.py",
+         SCRIPT, "Play a scenario for each special rule and check the logged dice and "
+         "results against the official rule text. Prints PASS or FAIL per check.",
+         fields=[
+             Field("only", "Only rules containing", TEXT, "--only"),
+             Field("iterations", "Matches per scenario", INT, "--iterations"),
+             Field("out", "Keep logs and report in", DIR, "--out"),
+             Field("self_test", "Check the checks instead (remove each rule)", FLAG, "--self-test"),
+         ]),
     Tool("missing_rules", RULES, "Find missing rules", "scripts/find_missing_rules.py", SCRIPT,
          "List special rules in a units file that the review matrix does not cover.",
          fields=[

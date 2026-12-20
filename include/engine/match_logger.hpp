@@ -185,6 +185,11 @@ public:
         u8 attacks_per_model,
         u32 total_attacks) = 0;
 
+    // Shooting applies wounds after all weapons have rolled. Called before the
+    // wounds of the Nth attack of the current shooting are applied; the matching
+    // on_weapon_attack_end follows. Optional for loggers.
+    virtual void on_deferred_wounds_start(u32 /*attack_index_in_shooting*/) {}
+
     virtual void on_weapon_attack_end(
         const char* weapon_name,
         u32 total_wounds,

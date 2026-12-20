@@ -15,6 +15,7 @@ namespace battle {
 struct RollData {
     std::vector<u8> rolls;
     std::vector<u8> rerolls;  // Reroll results (e.g., when 6s are rerolled for Poison/Bane)
+    u8 reroll_min = 6;        // Lowest successful face that was re-rolled (4 for Fragment/Reap/Obliterate)
     u8 target = 0;
     u32 successes = 0;
     u32 sixes = 0;
@@ -32,6 +33,7 @@ struct AttackSequenceData {
     u32 attack_order = 0;  // Global order of this attack within the round (1-based)
     std::string weapon_name;
     bool is_melee = false;
+    bool is_charge = false;  // Melee started by a charge (true for the strike-back too)
     u8 range = 0;
     u8 distance = 0;  // Distance to enemy when attack occurred
     u8 base_attacks = 0;
@@ -479,7 +481,13 @@ public:
     void on_shooting_start(bool /*attacker_is_a*/, const char* /*attacker_name*/,
                            const char* /*defender_name*/, i8 /*distance*/,
                            u8 /*models_shooting*/) override {
-        // Combat start tracked through weapon attacks
+        shooting_first_attack_ = current_activation_ ? current_activation_->attack_sequences.size() : 0;
+    }
+
+    void on_deferred_wounds_start(u32 attack_index_in_shooting) override {
+        const size_t idx = shooting_first_attack_ + attack_index_in_shooting;
+        current_attack_ = current_activation_ && idx < current_activation_->attack_sequences.size()
+            ? &current_activation_->attack_sequences[idx] : nullptr;
     }
 
     void on_shooting_end(bool /*attacker_is_a*/, u16 /*total_wounds*/,
@@ -492,9 +500,9 @@ public:
     // =========================================================================
 
     void on_melee_start(bool /*attacker_is_a*/, const char* /*attacker_name*/,
-                        const char* /*defender_name*/, bool /*is_charging*/,
+                        const char* /*defender_name*/, bool is_charging,
                         bool /*attacker_fatigued*/) override {
-        // Melee start tracked through weapon attacks
+        melee_is_charge_ = is_charging;
     }
 
     void on_melee_strike_order(bool /*defender_strikes_first*/, const char* /*reason*/) override {
@@ -504,7 +512,7 @@ public:
     void on_melee_end(bool /*attacker_is_a*/, u16 /*attacker_wounds_dealt*/,
                       u16 /*defender_wounds_dealt*/, bool /*attacker_destroyed*/,
                       bool /*defender_destroyed*/) override {
-        // Melee end tracked through weapon attacks
+        melee_is_charge_ = false;
     }
 
     // =========================================================================
@@ -518,6 +526,7 @@ public:
             current_attack_ = &current_activation_->attack_sequences.back();
             current_attack_->weapon_name = "Impact";
             current_attack_->is_melee = true;
+            current_attack_->is_charge = true;
             current_attack_->base_attacks = base_impact_value;
             current_attack_->total_attacks = effective_impact;
         }
@@ -568,6 +577,7 @@ public:
 
             current_attack_->weapon_name = weapon_name ? weapon_name : "";
             current_attack_->is_melee = is_melee;
+            current_attack_->is_charge = is_melee && melee_is_charge_;
             current_attack_->range = range;
             current_attack_->distance = distance;
             current_attack_->base_attacks = base_attacks;
@@ -637,6 +647,8 @@ public:
         // Determine phase based on context
         if (current_attack_) {
             trigger.phase = "combat";
+            if (trigger.effect == "successful_saves_rerolled_from")
+                current_attack_->defense_rolls.reroll_min = static_cast<u8>(value);
             current_attack_->rule_triggers.push_back(trigger);
 
             // Warbound/Infected: track defense 1s for visibility
@@ -1002,6 +1014,8 @@ private:
     RoundData* current_round_ = nullptr;
     ActivationData* current_activation_ = nullptr;
     AttackSequenceData* current_attack_ = nullptr;
+    bool melee_is_charge_ = false;
+    size_t shooting_first_attack_ = 0;
     MoraleCheckData* current_morale_ = nullptr;
     SpellCastData* current_spell_ = nullptr;
 

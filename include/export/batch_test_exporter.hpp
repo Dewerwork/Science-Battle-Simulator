@@ -47,6 +47,7 @@ public:
         bool success = true;
         success &= export_matchups(results, output_dir + "/matchups.csv");
         success &= export_iterations(results, output_dir + "/iterations.csv");
+        success &= export_games(results, output_dir + "/games.csv");
         success &= export_rounds(results, output_dir + "/rounds.csv");
         success &= export_movements(results, output_dir + "/movements.csv");
         success &= export_morale(results, output_dir + "/morale.csv");
@@ -243,6 +244,36 @@ private:
         return true;
     }
 
+    // Export games.csv - one row per game. In a swapped game the A/B labels in
+    // the other files refer to board sides: side A is played by the matchup's unit B.
+    static bool export_games(const std::vector<MatchupResult>& results,
+                             const std::string& filepath) {
+        std::ofstream file(filepath);
+        if (!file.is_open()) return false;
+
+        file << "matchup_id,iteration,game,positions_swapped,start_pos_a,start_pos_b,"
+             << "winner,rounds_played\n";
+
+        for (const auto& result : results) {
+            for (const auto& iter : result.iterations) {
+                const auto& match = iter.match_data;
+                for (size_t game_idx = 0; game_idx < match.games.size(); ++game_idx) {
+                    const auto& game = match.games[game_idx];
+                    file << iter.matchup_id << ","
+                         << iter.iteration << ","
+                         << (game_idx + 1) << ","
+                         << (game.positions_swapped ? 1 : 0) << ","
+                         << static_cast<int>(game.start_pos_a) << ","
+                         << static_cast<int>(game.start_pos_b) << ","
+                         << escape_csv(game.winner) << ","
+                         << static_cast<int>(game.rounds_played) << "\n";
+                }
+            }
+        }
+
+        return true;
+    }
+
     // Export rounds.csv - round-level data including objective control
     static bool export_rounds(const std::vector<MatchupResult>& results,
                               const std::string& filepath) {
@@ -314,9 +345,11 @@ private:
                     for (const auto& round : game.rounds) {
                         for (const auto& activation : round.activations) {
                             int move_seq = 0;
-                            std::string unit = activation.is_unit_a ? "A" : "B";
 
                             for (const auto& movement : activation.movements) {
+                                // The unit that moved, which is not always the one activating
+                                // (a Hit & Run unit withdraws during the enemy's activation).
+                                const char* unit = movement.is_unit_a ? "A" : "B";
                                 file << iter.matchup_id << ","
                                      << iter.iteration << ","
                                      << (game_idx + 1) << ","
@@ -414,7 +447,9 @@ private:
              << "hit_target,hits,hit_sixes,hit_fives,normal_hits,rending_hits,total_hits,"
              << "ap_applied,defense_target,saves,defense_ones,wounds,"
              << "wounds_allocated,models_killed,overkill,"
-             << "attacker_wounds_remaining,defender_wounds_remaining\n";
+             << "attacker_wounds_remaining,defender_wounds_remaining,"
+             << "is_charge,weapon_ap,weapon_rules,hit_modifier,defense_modifier,"
+             << "regen_target,regen_saved,wounds_after_regen\n";
 
         for (const auto& result : results) {
             for (const auto& iter : result.iterations) {
@@ -457,7 +492,15 @@ private:
                                      << attack.models_killed << ","
                                      << attack.overkill_wounds << ","
                                      << attack.attacker_wounds_remaining << ","
-                                     << attack.defender_wounds_remaining << "\n";
+                                     << attack.defender_wounds_remaining << ","
+                                     << (attack.is_charge ? 1 : 0) << ","
+                                     << static_cast<int>(attack.ap) << ","
+                                     << escape_csv(attack.weapon_rules) << ","
+                                     << static_cast<int>(attack.hit_modifier) << ","
+                                     << static_cast<int>(attack.defense_modifier) << ","
+                                     << static_cast<int>(attack.regen_rolls.target) << ","
+                                     << attack.regen_rolls.successes << ","
+                                     << attack.wounds_after_regen << "\n";
 
                                 attack_seq++;
                             }
@@ -621,7 +664,8 @@ private:
                                     std::string reroll_str;
 
                                     // If this roll was a 6 and we have rerolls, success is based on reroll
-                                    if (roll == 6 && reroll_idx < attack.defense_rolls.rerolls.size()) {
+                                    if (roll >= attack.defense_rolls.reroll_min && roll >= attack.defense_rolls.target &&
+                                        reroll_idx < attack.defense_rolls.rerolls.size()) {
                                         u8 reroll_value = attack.defense_rolls.rerolls[reroll_idx];
                                         reroll_str = std::to_string(static_cast<int>(reroll_value));
                                         success = reroll_value >= attack.defense_rolls.target;
