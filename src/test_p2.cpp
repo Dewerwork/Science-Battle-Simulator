@@ -407,7 +407,7 @@ struct P2Scenarios {
             Hit{"SR-005","Stealth",true,5,4},
             Hit{"SR-006","Ranged Shrouding",true,4,4},  // range only (v3.6.1)
             Hit{"SR-007 FR-171","Melee Evasion",true,4,5},
-            Hit{"SR-008","Melee Shrouding",true,4,5},
+            Hit{"SR-008","Melee Shrouding",true,4,4},  // charge range only (v3.6.1, all army books)
             Hit{"FR-010","Imprecise",false,5,5},
             Hit{"FR-281","Precision Fighter",false,4,3},
             Hit{"FR-408","Precision Charge",false,4,3}}) {
