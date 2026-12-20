@@ -56,6 +56,25 @@ public:
         if (unit->ai_type != AIType::Melee && state.get_effective_shooting_range(*unit,is_unit_a))
             return decide_ranged(state, is_unit_a);
 
+        // Late in the game the objective decides the winner, so it outranks the chase.
+        if (state.current_round + 1 >= MAX_ROUNDS) {
+            const int pos = is_unit_a ? state.pos_a : state.pos_b;
+            const int foe = is_unit_a ? state.pos_b : state.pos_a;
+            const int zone = OBJECTIVE_CONTROL_RANGE;
+            const bool on_objective = std::abs(pos) <= zone;
+            const bool can_charge = state.can_charge(is_unit_a);
+            // A charge ends next to the enemy: does that spot hold the objective?
+            const bool charge_holds = can_charge && std::abs(foe + (pos < foe ? -1 : 1)) <= zone;
+            if (state.current_round >= MAX_ROUNDS) {
+                if (charge_holds) return ActionType::Charge;
+                if (on_objective) return ActionType::Hold;
+                const int rush = 2 * state.get_move_speed(*unit, is_unit_a);
+                if (std::abs(pos) - zone <= rush) return ActionType::Rush;   // travel() heads for the objective
+            } else if (on_objective && !can_charge) {
+                return ActionType::Hold;       // don't get drawn off the objective by a distant enemy
+            }
+        }
+
         // Evaluate options based on rules
         float charge_score = evaluate_charge(state, is_unit_a);
         float shoot_score = evaluate_shooting(state, is_unit_a);
@@ -262,34 +281,85 @@ private:
         return bonus;
     }
 
-    // Shooting and hybrid units: shoot whenever a move can bring the enemy into range,
-    // hold the objective once on it, and only charge when melee is the better weapon
-    // (or nothing can be shot). The round-4 objective check outranks shooting.
+    // Shooting and hybrid units stand and shoot while the enemy is in range and there is
+    // still time to walk onto the objective, move up when the clock says so, and only
+    // charge when melee is the better weapon (or nothing can be shot).
+    struct RangedPlan {
+        int pos, foe, range, move, need, rounds_left;
+        bool in_range;
+        int objective_point;     // where on the objective zone to stand
+        bool must_move;          // an Advance every remaining round is needed to get there
+        bool must_rush;          // Advances alone no longer get there
+        int advance_target;      // where an Advance goes
+    };
+
+    static RangedPlan ranged_plan(const GameState& state, bool is_unit_a) {
+        const Unit* unit = is_unit_a ? state.unit_a_ptr : state.unit_b_ptr;
+        RangedPlan p{};
+        p.pos = is_unit_a ? state.pos_a : state.pos_b;
+        p.foe = is_unit_a ? state.pos_b : state.pos_a;
+        p.range = state.get_effective_shooting_range(*unit, is_unit_a);
+        p.move = state.get_move_speed(*unit, is_unit_a);
+        p.need = std::max(0, std::abs(p.pos) - int(OBJECTIVE_CONTROL_RANGE));
+        p.rounds_left = std::max(0, int(MAX_ROUNDS) - int(state.current_round));
+        p.in_range = std::abs(p.foe - p.pos) <= p.range;
+        // Stand on the part of the objective zone the guns can reach the enemy from, if any;
+        // otherwise on the side of the zone nearest the enemy.
+        const int zone = OBJECTIVE_CONTROL_RANGE;
+        const int lo = std::max(-zone, p.foe - p.range), hi = std::min(zone, p.foe + p.range);
+        p.objective_point = lo <= hi ? std::clamp(p.pos, lo, hi) : std::clamp(p.foe, -zone, zone);
+        p.must_move = p.need > p.move * p.rounds_left;
+        p.must_rush = p.need > p.move * (p.rounds_left + 1);
+        const int toward_objective = std::clamp(p.objective_point, p.pos - p.move, p.pos + p.move);
+        if (p.must_move || std::abs(p.foe - toward_objective) <= p.range)
+            p.advance_target = p.objective_point;
+        else  // close on the enemy just far enough to shoot
+            p.advance_target = p.pos < p.foe ? p.foe - p.range : p.foe + p.range;
+        return p;
+    }
+
+public:
+    // True when Advance/Rush movement follows the ranged plan instead of heading for the enemy.
+    static bool uses_ranged_plan(const GameState& state, bool is_unit_a) {
+        const Unit* unit = is_unit_a ? state.unit_a_ptr : state.unit_b_ptr;
+        return unit->ai_type != AIType::Melee && state.present(!is_unit_a) &&
+            state.get_effective_shooting_range(*unit, is_unit_a) > 0;
+    }
+
+    // In the last round a unit that plays the melee plan and is off the objective moves
+    // onto it instead of toward the enemy.
+    static bool seeks_objective(const GameState& state, bool is_unit_a) {
+        const int pos = is_unit_a ? state.pos_a : state.pos_b;
+        return state.current_round >= MAX_ROUNDS && state.present(!is_unit_a) &&
+            !uses_ranged_plan(state, is_unit_a) && std::abs(pos) > OBJECTIVE_CONTROL_RANGE;
+    }
+
+    static int ranged_move_target(const GameState& state, bool is_unit_a, bool rush) {
+        const RangedPlan p = ranged_plan(state, is_unit_a);
+        return rush ? p.objective_point : p.advance_target;
+    }
+
+private:
     static ActionType decide_ranged(const GameState& state, bool is_unit_a) {
         const Unit* unit = is_unit_a ? state.unit_a_ptr : state.unit_b_ptr;
-        const int pos = std::abs(is_unit_a ? state.pos_a : state.pos_b);
-        const int dist = state.distance_between();
-        const int range = state.get_effective_shooting_range(*unit, is_unit_a);
-        const int move = state.get_move_speed(*unit, is_unit_a);
-        const bool on_objective = pos <= OBJECTIVE_CONTROL_RANGE;
-        const bool in_range = dist <= range;
-        const bool in_range_after_advance = dist - move <= range;
+        const RangedPlan p = ranged_plan(state, is_unit_a);
+        const int after_advance = std::clamp(p.advance_target, p.pos - p.move, p.pos + p.move);
+        const bool in_range_after_advance = std::abs(p.foe - after_advance) <= p.range;
 
         if (state.can_charge(is_unit_a)) {
             const bool melee_better = unit->ai_type == AIType::Hybrid
                 ? unit->charging_damage >= unit->shooting_damage
                 : unit->charging_damage > unit->shooting_damage;
-            if (melee_better || !in_range_after_advance) return ActionType::Charge;
+            if (melee_better || (!p.in_range && !in_range_after_advance)) return ActionType::Charge;
         }
 
-        // Last round: standing on the objective decides the game.
-        if (state.current_round >= MAX_ROUNDS && !on_objective &&
-            pos - move > OBJECTIVE_CONTROL_RANGE && pos - 2 * move <= OBJECTIVE_CONTROL_RANGE)
-            return ActionType::Rush;
-
-        if (in_range) return on_objective ? ActionType::Hold : ActionType::Advance;
-        if (in_range_after_advance) return ActionType::Advance;
-        return on_objective ? ActionType::Hold : ActionType::Rush;
+        if (p.need == 0)                                     // on the objective: stay and shoot,
+            return !p.in_range && in_range_after_advance     // shifting within it if that finds a shot
+                ? ActionType::Advance : ActionType::Hold;
+        if (p.must_rush) return ActionType::Rush;            // out of time: run for the objective
+        if (p.in_range && !p.must_move) return ActionType::Hold;  // stand and shoot
+        if (p.must_move || in_range_after_advance) return ActionType::Advance;
+        return ActionType::Rush;                             // nothing to shoot: close the distance
     }
 
     static ActionType decide_move_to_objective(const GameState& state, bool is_unit_a) {

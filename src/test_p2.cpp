@@ -213,7 +213,7 @@ struct P2Scenarios {
             CHECK(s.unit_a_controls_objective()==side);
             enemy=side?4:-4;
             CHECK(!s.eligible(!side));
-            s.move_toward(side,side?12:-12,12);
+            s.move_toward(side,enemy,12);   // moving at the enemy stops next to it
             CHECK(s.distance_between()==1 && s.eligible(side));
             actor.become_shaken();
             CHECK(RuleAwareAI::decide_action(s,side)==ActionType::Rally);
@@ -272,7 +272,7 @@ struct P2Scenarios {
         reset("Fast, Flying","Strider");
         CHECK(s.get_move_speed(a)==8 && s.get_charge_distance(a)==16);
         CHECK(MovementCalculator::calculate_move_distance(a,nullptr,MovementContext::MoveType::RUSH)==16);
-        s.move_toward(true,12,100);
+        s.move_toward(true,s.pos_b,100);
         CHECK(s.distance_between()==1);
         reset("Rapid Charge");
         CHECK(s.get_move_speed(a)==6 && s.get_charge_distance(a)==16);

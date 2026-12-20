@@ -722,7 +722,7 @@ private:
         // Move toward center/enemy
         i8 from_pos = my_pos;
         u8 move_speed = state_.get_move_speed(*unit.unit,is_unit_a);
-        travel(is_unit_a, move_speed);
+        travel(is_unit_a, move_speed, false);
         unit.state->speed_spell = unit.state->advance_spell = 0;
 
         if (logger_) {
@@ -771,7 +771,7 @@ private:
         i8 from_pos = my_pos;
         u8 move_speed = MovementCalculator::calculate_move_distance(
             *unit.unit, nullptr, MovementContext::MoveType::RUSH);
-        travel(is_unit_a, GameState::movement_limit(*unit.unit,*unit.state, move_speed+2*(unit.state->speed_spell+GameState::enhanced_speed(*unit.unit,*unit.state))+unit.state->rush_spell));
+        travel(is_unit_a, GameState::movement_limit(*unit.unit,*unit.state, move_speed+2*(unit.state->speed_spell+GameState::enhanced_speed(*unit.unit,*unit.state))+unit.state->rush_spell), true);
         unit.state->speed_spell = unit.state->rush_spell = 0;
         prepare_faction(is_unit_a, true);
         auto enemy = state_.view(!is_unit_a);
@@ -1174,7 +1174,7 @@ private:
         state_.stats.record_wounds(a,loss.wounds_dealt,loss.models_killed);
     }
 
-    void travel(bool a, int speed) {
+    void travel(bool a, int speed, bool rush = false) {
         auto u = state_.view(a);
         bool strike = false;
         for (int i=0; i<u.weapon_count(); ++i)
@@ -1190,6 +1190,10 @@ private:
                 auto result = combat_.resolve_shooting_phased(u,state_.view(!a),1,true,true);
                 state_.stats.record_wounds(a,result.wounds_dealt,result.models_killed);
             }
+        } else if (RuleAwareAI::uses_ranged_plan(state_,a)) {
+            state_.move_toward(a,RuleAwareAI::ranged_move_target(state_,a,rush),speed);
+        } else if (RuleAwareAI::seeks_objective(state_,a)) {
+            state_.move_toward(a,0,speed);
         } else state_.move_toward(a,state_.present(!a) ? (a ? state_.pos_b : state_.pos_a) : 0,speed);
     }
 

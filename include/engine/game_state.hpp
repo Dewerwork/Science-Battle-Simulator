@@ -15,8 +15,6 @@ namespace battle {
 // ==============================================================================
 
 constexpr i8 STARTING_DISTANCE = 12;   // Units start 12" from center (24" apart)
-constexpr i8 BACK_DEPLOY_DISTANCE = 24; // Shooting units deploy at the back of their zone
-constexpr u8 BACK_DEPLOY_MIN_RANGE = 24; // ...if their longest gun reaches this far; shorter-ranged shooters deploy forward
 constexpr i8 OBJECTIVE_CONTROL_RANGE = 3;  // Must be within 3" to control
 constexpr u8 MAX_ROUNDS = 4;
 // Movement constants kept for reference, but actual values from MovementCalculator
@@ -188,9 +186,11 @@ struct GameState {
         if (!present(a) || in_melee || allowance <= 0) return;
         auto& pos = a ? pos_a : pos_b;
         int dest = std::clamp(target, pos - allowance, pos + allowance);
+        // The arena is one line, but on a real table a unit can skirt around another:
+        // units may move past each other, they just cannot end on the same spot.
         if (present(!a)) {
             int foe = a ? pos_b : pos_a;
-            dest = pos < foe ? std::min(dest, foe - 1) : std::max(dest, foe + 1);
+            if (dest == foe) dest += pos < foe ? -1 : pos > foe ? 1 : 0;
         }
         if (pos != dest) {
             (a ? moved_a : moved_b) = true;

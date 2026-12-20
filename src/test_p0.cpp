@@ -116,9 +116,11 @@ void rounds() {
     CHECK(!s.moved_a);
     s.unit_b_in_reserve = false;
     s.move_toward(true,-8,12);
-    CHECK(s.pos_a == -4);
+    CHECK(s.pos_a == -8);          // units may move past each other...
+    s.move_toward(true,-5,12);
+    CHECK(s.pos_a == -6);          // ...but never end on the same spot
     s.move_toward(true,3,2);
-    CHECK(s.pos_a == -2);
+    CHECK(s.pos_a == -4);          // walks past the enemy at -5
     auto reinforcement = fixture("Reinforcement, Tough(9)");
     s.init(reinforcement,mobile);
     s.state_a.alive_count = s.state_b.alive_count = 0;
