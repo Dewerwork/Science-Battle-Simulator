@@ -52,3 +52,11 @@ To make the older scripts usable from forms, `merge_all_factions.py`,
 and `generate_rules_matrix.py` now take their paths as command line options.
 Their previous hardcoded paths remain the defaults (the `/home/user/...` ones
 became repository-relative).
+
+"Find missing rules" (`find_missing_rules.py`) no longer compares against
+`docs/special_rules_review_matrix.xlsx`, which dates from January 2026 and does
+not know the v3.6.1 rule names. It now asks the simulator itself: every rule in
+the units file (.txt or .json) is put on a one-rule probe unit and parsed by
+`batch_sim --check-rules`, so a rule is reported only if the simulator would
+actually reject it. The report also lists the units the simulator excludes on
+purpose (Aircraft, Spawn, Split). Build the simulator before running it.
