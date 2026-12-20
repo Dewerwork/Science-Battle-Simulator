@@ -1192,6 +1192,8 @@ private:
             }
         } else if (RuleAwareAI::uses_ranged_plan(state_,a)) {
             state_.move_toward(a,RuleAwareAI::ranged_move_target(state_,a,rush),speed);
+        } else if (RuleAwareAI::seeks_objective(state_,a)) {
+            state_.move_toward(a,0,speed);
         } else state_.move_toward(a,state_.present(!a) ? (a ? state_.pos_b : state_.pos_a) : 0,speed);
     }
 

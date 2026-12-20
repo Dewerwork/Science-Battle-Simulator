@@ -56,6 +56,25 @@ public:
         if (unit->ai_type != AIType::Melee && state.get_effective_shooting_range(*unit,is_unit_a))
             return decide_ranged(state, is_unit_a);
 
+        // Late in the game the objective decides the winner, so it outranks the chase.
+        if (state.current_round + 1 >= MAX_ROUNDS) {
+            const int pos = is_unit_a ? state.pos_a : state.pos_b;
+            const int foe = is_unit_a ? state.pos_b : state.pos_a;
+            const int zone = OBJECTIVE_CONTROL_RANGE;
+            const bool on_objective = std::abs(pos) <= zone;
+            const bool can_charge = state.can_charge(is_unit_a);
+            // A charge ends next to the enemy: does that spot hold the objective?
+            const bool charge_holds = can_charge && std::abs(foe + (pos < foe ? -1 : 1)) <= zone;
+            if (state.current_round >= MAX_ROUNDS) {
+                if (charge_holds) return ActionType::Charge;
+                if (on_objective) return ActionType::Hold;
+                const int rush = 2 * state.get_move_speed(*unit, is_unit_a);
+                if (std::abs(pos) - zone <= rush) return ActionType::Rush;   // travel() heads for the objective
+            } else if (on_objective && !can_charge) {
+                return ActionType::Hold;       // don't get drawn off the objective by a distant enemy
+            }
+        }
+
         // Evaluate options based on rules
         float charge_score = evaluate_charge(state, is_unit_a);
         float shoot_score = evaluate_shooting(state, is_unit_a);
@@ -305,6 +324,14 @@ public:
         const Unit* unit = is_unit_a ? state.unit_a_ptr : state.unit_b_ptr;
         return unit->ai_type != AIType::Melee && state.present(!is_unit_a) &&
             state.get_effective_shooting_range(*unit, is_unit_a) > 0;
+    }
+
+    // In the last round a unit that plays the melee plan and is off the objective moves
+    // onto it instead of toward the enemy.
+    static bool seeks_objective(const GameState& state, bool is_unit_a) {
+        const int pos = is_unit_a ? state.pos_a : state.pos_b;
+        return state.current_round >= MAX_ROUNDS && state.present(!is_unit_a) &&
+            !uses_ranged_plan(state, is_unit_a) && std::abs(pos) > OBJECTIVE_CONTROL_RANGE;
     }
 
     static int ranged_move_target(const GameState& state, bool is_unit_a, bool rush) {
