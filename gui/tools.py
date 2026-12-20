@@ -507,15 +507,17 @@ TOOLS: List[Tool] = [
                                   filetypes=[("TSV files", "*.tsv"), ("All files", "*.*")])]),
     Tool("analysis_suite", ANALYZE, "Analysis suite (tables)", "scripts/analysis_suite.py",
          SCRIPT, "Value for points, factions, traits, special rules, cost brackets, "
-         "playstyles and more from an aggregated run (batch_sim -A). Writes CSV tables "
-         "and summary.md. Needs numpy and pandas.",
+         "playstyles and more. Results in the default, -E or -e format also get "
+         "head-to-head tables (ratings, counters, upsets, faction matchups). Writes CSV "
+         "tables and summary.md. Needs numpy and pandas.",
          fields=[
              Field("results", "Results file (.bin)", FILE, None, True, filetypes=BIN,
-                   help="Output of batch_sim -A"),
+                   help="Output of batch_sim (-A, default, -E or -e)"),
              units_file(),
              Field("out", "Output folder", DIR, "-o", True, "analysis_out"),
              Field("analyzer", "analyze_results program", FILE, "--analyzer",
                    help="Blank: looked for in build/ and build/Release/"),
+             Field("pairs", "Also write every pairing (large CSV)", FLAG, "--pairs-csv"),
          ]),
     Tool("combat_bin", ANALYZE, "View combat log (.bin)", "parse_combat_bin.py", SCRIPT,
          "Read a combat .bin file, or generate a sample one.",

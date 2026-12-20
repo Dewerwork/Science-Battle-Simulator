@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """
-Analysis suite for an aggregated (batch_sim -A) all-vs-all run.
+Analysis suite for an all-vs-all batch_sim run.
 
-Reads the 128-byte-per-unit results file written by `batch_sim -A`, joins it to
-the unit traits that `analyze_results unit-traits` exports, and writes a set of
-CSV tables plus a short Markdown summary:
+Reads a batch_sim results file, joins it to the unit traits that
+`analyze_results unit-traits` exports, and writes a set of CSV tables plus a
+short Markdown summary. Any batch_sim format works:
+
+  -A  (aggregated)        per-unit totals only: the tables below
+  default (8 bytes)       every match: the tables below plus head-to-head ones
+  -E  (16 bytes) / -e     every match with wounds, kills and objective rounds
+
+Per-unit tables:
 
   units.csv              every ranked unit: stats, expected win rate for its
                          points, value (pp above expected), fair points, tier,
@@ -22,8 +28,20 @@ CSV tables plus a short Markdown summary:
   summary.json           headline numbers
   summary.md             the findings in plain text
 
+Head-to-head tables (default, -E or -e results only):
+
+  h2h_units.csv          Bradley-Terry rating, best wins over pricier units, cheapest
+                         counters, best/worst matchup and how swingy each unit is
+  h2h_factions.csv       faction vs faction edge, after allowing for points
+  h2h_classes.csv        sim class vs sim class, class vs Defense, range vs range
+  h2h_upsets.csv         biggest wins over much more expensive opponents
+  h2h_cycles.csv         rock-paper-scissors loops among similar-cost units
+  h2h_traits.csv         which trait differences win matchups (points-adjusted)
+  h2h_pairs.csv          every pairing (only with --pairs-csv; large)
+
 Usage:
   python scripts/analysis_suite.py results.bin units.txt -o analysis_out
+  python scripts/analysis_suite.py h2h.bin units.txt --pairs-csv
   python scripts/analysis_suite.py results.bin units.txt --traits traits.tsv
 
 The script runs analyze_results itself (looked for in build/, build/Release/ and
@@ -169,10 +187,162 @@ def read_unit_text(units_file: Path) -> dict[int, tuple[list[str], list[str]]]:
     return result
 
 
+def read_header(path: Path) -> tuple[int, int, int]:
+    with open(path, "rb") as f:
+        head = f.read(16)
+    if len(head) < 16:
+        sys.exit(f"{path}: too short to be a batch_sim results file")
+    magic, version, count_a, count_b = struct.unpack("<4I", head)
+    if magic != 0x42415453:
+        sys.exit(f"{path}: not a batch_sim results file")
+    return version, count_a, count_b
+
+
+# Per-match record layouts (little-endian, as batch_sim writes them).
+def pair_dtype(version: int):
+    if version == 1:      # CompactMatchResult: u32 a; u32 b:20 winner:2 games_a:2 games_b:2
+        return np.dtype([("a", "<u4"), ("packed", "<u4")]), False
+    if version == 2:      # ExtendedMatchResult, 24 bytes
+        return np.dtype([("a", "<u4"), ("b", "<u4"), ("winner", "u1"), ("ga", "u1"),
+                         ("gb", "u1"), ("rounds", "u1"), ("wa", "<u2"), ("wb", "<u2"),
+                         ("ka", "u1"), ("kb", "u1"), ("ha", "u1"), ("hb", "u1"),
+                         ("end", "u1"), ("endh", "u1")]), True
+    if version == 3:      # CompactExtendedMatchResult, 16 bytes, wounds stored /4
+        return np.dtype([("a", "<u4"), ("b", "<u4"), ("outcome", "u1"), ("rounds", "u1"),
+                         ("wa", "u1"), ("wb", "u1"), ("ka", "u1"), ("kb", "u1"),
+                         ("holding", "u1"), ("res", "u1")]), True
+    sys.exit(f"Unknown results format version {version}")
+
+
+PAIR_FIELDS = ["n", "win_a", "win_b", "draw", "games_a", "games_b",
+               "wounds_a", "wounds_b", "kills_a", "kills_b", "hold_a", "hold_b"]
+
+
+def read_pairs(path: Path, version: int, unit_ids: np.ndarray, chunk: int = 4_000_000):
+    """Sum every match into N x N arrays, indexed [first side, second side]."""
+    dtype, has_stats = pair_dtype(version)
+    n = len(unit_ids)
+    lut = np.full(int(unit_ids.max()) + 2, -1, dtype=np.int64)
+    lut[unit_ids] = np.arange(n)
+    acc = {k: np.zeros(n * n) for k in PAIR_FIELDS}
+    records = unknown = 0
+    with open(path, "rb") as f:
+        f.seek(16)
+        while True:
+            rec = np.fromfile(f, dtype=dtype, count=chunk)
+            if rec.size == 0:
+                break
+            records += rec.size
+            a = rec["a"].astype(np.int64)
+            if version == 1:
+                packed = rec["packed"].astype(np.int64)
+                b = packed & 0xFFFFF
+                winner, ga, gb = (packed >> 20) & 3, (packed >> 22) & 3, (packed >> 24) & 3
+            else:
+                b = rec["b"].astype(np.int64)
+                if version == 2:
+                    winner, ga, gb = rec["winner"], rec["ga"], rec["gb"]
+                else:
+                    o = rec["outcome"].astype(np.int64)
+                    winner, ga, gb = o & 3, (o >> 2) & 3, (o >> 4) & 3
+            a = np.where(a < len(lut), lut[np.minimum(a, len(lut) - 1)], -1)
+            b = np.where(b < len(lut), lut[np.minimum(b, len(lut) - 1)], -1)
+            ok = (a >= 0) & (b >= 0)
+            unknown += int((~ok).sum())
+            key = (a * n + b)[ok]
+            add = lambda name, w=None: acc.__setitem__(
+                name, acc[name] + np.bincount(key, weights=None if w is None else
+                                              np.asarray(w, float)[ok], minlength=n * n))
+            add("n")
+            add("win_a", winner == 0)
+            add("win_b", winner == 1)
+            add("draw", winner == 2)
+            add("games_a", ga)
+            add("games_b", gb)
+            if has_stats:
+                scale = 4.0 if version == 3 else 1.0
+                add("wounds_a", rec["wa"] * scale)
+                add("wounds_b", rec["wb"] * scale)
+                add("kills_a", rec["ka"])
+                add("kills_b", rec["kb"])
+                if version == 3:
+                    h = rec["holding"].astype(np.int64)
+                    add("hold_a", h & 15)
+                    add("hold_b", h >> 4)
+                else:
+                    add("hold_a", rec["ha"])
+                    add("hold_b", rec["hb"])
+    if unknown:
+        print(f"Warning: {unknown:,} matches name units that are not in the units file")
+    print(f"Results: {records:,} matches")
+    P = {k: v.reshape(n, n) for k, v in acc.items()}
+    P["has_stats"] = has_stats
+    return P
+
+
+def combine_pairs(P) -> dict:
+    """Both seatings together, from each unit's point of view; self-matches dropped."""
+    def both(x, y):
+        m = P[x] + P[y].T
+        np.fill_diagonal(m, 0)
+        return m
+    C = dict(M=both("n", "n"), W=both("win_a", "win_b"), D=both("draw", "draw"),
+             GW=both("games_a", "games_b"), GL=both("games_b", "games_a"),
+             WD=both("wounds_a", "wounds_b"), WR=both("wounds_b", "wounds_a"),
+             KD=both("kills_a", "kills_b"), KL=both("kills_b", "kills_a"),
+             H=both("hold_a", "hold_b"))
+    C["S"] = C["W"] + 0.5 * C["D"]
+    return C
+
+
+def aggregate_pairs(C: dict, unit_ids: np.ndarray, points: np.ndarray,
+                    has_stats: bool) -> pd.DataFrame:
+    """Per-unit totals in the same columns read_aggregated gives."""
+    M = C["M"]
+    m = M.sum(1)
+    safe = np.where(m > 0, m, 1)
+    pricier = points[None, :] > points[:, None]
+    cheaper = points[None, :] < points[:, None]
+    stat = (lambda k: C[k].sum(1) / safe) if has_stats else (lambda k: np.full(len(m), np.nan))
+    df = pd.DataFrame(dict(
+        unit_id=unit_ids, points_bin=points, matchups=m, wins=C["W"].sum(1),
+        draws=C["D"].sum(1), games_won=C["GW"].sum(1), games_lost=C["GL"].sum(1),
+        wounds_dealt=stat("WD"), wounds_received=stat("WR"), models_killed=stat("KD"),
+        models_lost=stat("KL"), objective_rounds=stat("H"),
+        underdog_wins=(C["W"] * pricier).sum(1), underdog_matchups=(M * pricier).sum(1),
+        overdog_wins=(C["W"] * cheaper).sum(1), overdog_matchups=(M * cheaper).sum(1)))
+    df["losses"] = df.matchups - df.wins - df.draws
+    opp = np.minimum(points // 100, 5)
+    for k, name in enumerate(BRACKETS):
+        cols = opp == k
+        df[f"vs_{name}_matchups"] = M[:, cols].sum(1)
+        df[f"vs_{name}_wins"] = C["W"][:, cols].sum(1)
+    return df[df.matchups > 0]
+
+
 def load(results: Path, units_file: Path, traits: str | None, analyzer: str | None,
-         out_dir: Path) -> pd.DataFrame:
-    res = read_aggregated(results)
+         out_dir: Path):
+    version, count_a, count_b = read_header(results)
     tr = unit_traits(units_file, traits, analyzer, out_dir)
+    pairs = None
+    if version == 5:
+        res = read_aggregated(results)
+    else:
+        ranked = tr[tr.ranking_issue.fillna("") == ""]
+        ids = ranked.unit_id.to_numpy(np.int64)
+        pts = ranked.points.to_numpy(float)
+        print(f"Head-to-head results: {count_a} x {count_b} units")
+        P = read_pairs(results, version, ids)
+        C = combine_pairs(P)
+        res = aggregate_pairs(C, ids, pts, P["has_stats"])
+        keep = np.isin(ids, res.unit_id.to_numpy())
+        C = {k: v[np.ix_(keep, keep)] for k, v in C.items()}
+        seat = dict(first_side_wins=float(P["win_a"].sum() - np.trace(P["win_a"])),
+                    second_side_wins=float(P["win_b"].sum() - np.trace(P["win_b"])),
+                    matches=float(P["n"].sum() - np.trace(P["n"])),
+                    per_pairing=float(P["n"].sum() / max((P["n"] > 0).sum(), 1)))
+        pairs = dict(C=C, seat=seat, has_stats=P["has_stats"],
+                     unit_ids=ids[keep])
     df = tr.merge(res, on="unit_id", how="inner")
     bad = df[df.points != df.points_bin]
     if not bad.empty:
@@ -180,6 +350,8 @@ def load(results: Path, units_file: Path, traits: str | None, analyzer: str | No
                  + bad[["unit_id", "name", "points", "points_bin"]].head().to_string())
     if len(df) != len(res):
         sys.exit(f"Only {len(df)} of {len(res)} result rows matched a unit in {units_file}")
+    if pairs is not None:   # keep rows in the same order as the pair arrays
+        df = df.set_index("unit_id").loc[pairs["unit_ids"]].reset_index()
     text = read_unit_text(units_file)
     df["unit_rules"] = [text.get(u, ([], []))[0] for u in df.unit_id]
     df["weapon_rules"] = [text.get(u, ([], []))[1] for u in df.unit_id]
@@ -190,7 +362,7 @@ def load(results: Path, units_file: Path, traits: str | None, analyzer: str | No
     df["draw_rate"] = 100 * df.draws / df.matchups
     df["tough"] = (df.wounds / df.models).round(1)
     df["has_weapons"] = (df.shooting_damage + df.melee_damage) > 0
-    return df.drop(columns=["points_bin"])
+    return df.drop(columns=["points_bin"]), pairs
 
 
 # ----------------------------------------------------------------------------- stats
@@ -290,8 +462,13 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     df["own_bracket"] = [BRACKETS[min(int(p) // 100, 5)] for p in df.points]
 
     # Playstyle: wounds dealt / taken relative to what units of that cost do.
+    # The default (8-byte) format has no wound counts, so these stay blank.
     lp = np.log(df.points.to_numpy(float))
+    has_combat = bool(df.wounds_dealt.notna().all())
     for col in ("wounds_dealt", "wounds_received"):
+        if not has_combat:
+            df[f"{col}_vs_cost"] = np.nan
+            continue
         y = np.log(df[col].clip(lower=0.05).to_numpy(float))
         b = np.polyfit(lp, y, 2)
         resid = y - np.polyval(b, lp)
@@ -302,7 +479,7 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
         [deals & ~takes, deals & takes, ~deals & ~takes],
         ["Dominator (deals more, takes less)", "Glass cannon (deals more, takes more)",
          "Anvil (deals less, takes less)"],
-        "Liability (deals less, takes more)")
+        "Liability (deals less, takes more)") if has_combat else "n/a (no wound data)"
 
     # ---- units.csv
     rule_text = lambda rs: "; ".join(rs)
@@ -374,7 +551,8 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     traits += group_effects(df, "_range", "Longest gun", ["none", "up to 12in", "13-18in", "19-24in", "25in+"])
     traits += group_effects(df, "_cost", "Points", ["<=100", "101-200", "201-300", "301-500", "501+"])
     traits += group_effects(df, "_hero", "Hero", ["Hero", "Not hero"])
-    traits += group_effects(df, "playstyle", "Playstyle")
+    if has_combat:
+        traits += group_effects(df, "playstyle", "Playstyle")
     pd.DataFrame(traits).round(2).to_csv(out / "trait_effects.csv", index=False)
 
     # ---- rule_effects.csv
@@ -477,7 +655,7 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     }
     corr = [dict(metric=k, correlation_with_value=float(np.corrcoef(v, df.value_pp)[0, 1]),
                  correlation_with_win_rate=float(np.corrcoef(v, df.win_rate)[0, 1]))
-            for k, v in metrics.items()]
+            for k, v in metrics.items() if np.isfinite(np.asarray(v, float)).all()]
     pd.DataFrame(corr).sort_values("correlation_with_value", ascending=False).round(3).to_csv(
         out / "metric_correlations.csv", index=False)
 
@@ -515,6 +693,233 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     return summary
 
 
+# ----------------------------------------------------------------------------- head to head
+
+def bradley_terry(S: np.ndarray, M: np.ndarray, iters: int = 2000) -> np.ndarray:
+    """Strengths p with P(i beats j) = p_i / (p_i + p_j). Each unit also gets one
+    virtual win and one virtual loss against an average unit, so a unit that won
+    or lost everything still gets a finite rating."""
+    p = np.ones(len(S))
+    wins = S.sum(1) + 1.0
+    for _ in range(iters):
+        denom = (M / (p[:, None] + p[None, :])).sum(1) + 2.0 / (p + 1.0)
+        new = wins / denom
+        new /= np.exp(np.log(new).mean())
+        if np.max(np.abs(np.log(new) - np.log(p))) < 1e-9:
+            p = new
+            break
+        p = new
+    return p
+
+
+def fit_points_model(x: np.ndarray, y: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Weighted logistic regression of score share on log points ratio (no intercept:
+    equal points means 50%). Features x and x^3. Returns coefficients."""
+    X = np.c_[x, x ** 3]
+    beta = np.zeros(X.shape[1])
+    for _ in range(50):
+        mu = 1 / (1 + np.exp(-X @ beta))
+        Wt = w * mu * (1 - mu) + 1e-12
+        grad = X.T @ (w * (y - mu))
+        H = (X * Wt[:, None]).T @ X + 1e-9 * np.eye(X.shape[1])
+        step = np.linalg.solve(H, grad)
+        beta += step
+        if np.abs(step).max() < 1e-10:
+            break
+    return beta
+
+
+def grid_table(keys_i: pd.Series, keys_j: pd.Series, S, M, E, label_i: str, label_j: str,
+               grid: str) -> pd.DataFrame:
+    """Score of group A against group B, and its edge over the points expectation."""
+    gi = pd.Categorical(keys_i.astype(str))
+    gj = pd.Categorical(keys_j.astype(str))
+    Fi = np.eye(len(gi.categories))[gi.codes]
+    Fj = np.eye(len(gj.categories))[gj.codes]
+    Ms, Ss, Es = Fi.T @ M @ Fj, Fi.T @ S @ Fj, Fi.T @ (M * E) @ Fj
+    rows = []
+    for a, ca in enumerate(gi.categories):
+        for b, cb in enumerate(gj.categories):
+            if Ms[a, b] <= 0:
+                continue
+            rows.append({"grid": grid, label_i: ca, label_j: cb, "matches": int(Ms[a, b]),
+                         "score_pct": 100 * Ss[a, b] / Ms[a, b],
+                         "expected_pct": 100 * Es[a, b] / Ms[a, b],
+                         "edge_pp": 100 * (Ss[a, b] - Es[a, b]) / Ms[a, b]})
+    return pd.DataFrame(rows)
+
+
+def analyse_h2h(df: pd.DataFrame, pairs: dict, out: Path, pairs_csv: bool) -> dict:
+    C = pairs["C"]
+    M, S = C["M"], C["S"]
+    n = len(df)
+    names = df.name.to_numpy()
+    facs = df.faction.to_numpy()
+    pts = df.points.to_numpy(float)
+    share = np.divide(S, M, out=np.full_like(S, np.nan), where=M > 0)
+    off = ~np.eye(n, dtype=bool) & (M > 0)
+
+    # Expected score from points alone (pairwise logistic on log points ratio).
+    lr = np.log(pts[:, None] / pts[None, :])
+    beta = fit_points_model(lr[off], share[off], M[off])
+    X3 = np.stack([lr, lr ** 3], -1)
+    E = 1 / (1 + np.exp(-(X3 @ beta)))
+    resid = np.where(off, share - E, np.nan)
+
+    # Bradley-Terry ratings, on an Elo-like scale (400 points = 10:1 odds).
+    p = bradley_terry(S, M)
+    rating = 1500 + 400 * np.log10(p)
+    Ebt = p[:, None] / (p[:, None] + p[None, :])
+    lp = np.log(pts)
+    b = np.polyfit(lp, rating, 2)
+    rating_vs_cost = rating - np.polyval(b, lp)
+    competitive = off & (Ebt > 0.1) & (Ebt < 0.9)
+    swing = np.sqrt(np.nansum(np.where(competitive, M * (share - Ebt) ** 2, 0), 1)
+                    / np.maximum(np.where(competitive, M, 0).sum(1), 1))
+    upsets_mask = off & (share > 0.5) & (pts[None, :] >= 1.25 * pts[:, None])
+    countered = off & (share < 0.5) & (pts[None, :] <= 0.8 * pts[:, None])
+
+    def pick(i, mask, key, largest=True):
+        js = np.where(mask[i])[0]
+        if len(js) == 0:
+            return "", np.nan, np.nan
+        j = js[np.argmax(key[js]) if largest else np.argmin(key[js])]
+        return f"{names[j]} ({facs[j]}, {int(pts[j])} pts)", 100 * share[i, j], 100 * E[i, j]
+
+    rows = []
+    for i in range(n):
+        gk, gk_s, _ = pick(i, upsets_mask, pts)
+        cc, cc_s, _ = pick(i, countered, pts, largest=False)
+        bm, bm_s, bm_e = pick(i, off, np.nan_to_num(resid[i], nan=-9))
+        wm, wm_s, wm_e = pick(i, off, np.nan_to_num(resid[i], nan=9), largest=False)
+        rows.append(dict(
+            unit_id=df.unit_id.iloc[i], name=names[i], faction=facs[i], points=int(pts[i]),
+            sim_class=df.sim_class.iloc[i], win_rate=df.win_rate.iloc[i],
+            bt_rating=rating[i], rating_vs_cost=rating_vs_cost[i],
+            wins_over_pricier=int(upsets_mask[i].sum()), best_giant_kill=gk,
+            best_giant_kill_score=gk_s, cheaper_counters=int(countered[i].sum()),
+            cheapest_counter=cc, cheapest_counter_score=cc_s,
+            best_matchup=bm, best_matchup_score=bm_s, best_matchup_expected=bm_e,
+            worst_matchup=wm, worst_matchup_score=wm_s, worst_matchup_expected=wm_e,
+            swinginess=100 * swing[i]))
+    units = pd.DataFrame(rows)
+    units.insert(7, "bt_rank", units.bt_rating.rank(ascending=False, method="min").astype(int))
+    units.sort_values("bt_rating", ascending=False).round(2).to_csv(out / "h2h_units.csv", index=False)
+
+    # Group grids.
+    fac_grid = grid_table(df.faction, df.faction, S, M, E, "faction", "opponent_faction", "faction")
+    fac_grid.round(2).to_csv(out / "h2h_factions.csv", index=False)
+    dband = df.defense.map(lambda d: f"Defense {d}+")
+    rband = band(df.max_range, [-1, 0, 12, 18, 24, 99], ["no guns", "<=12in", "13-18in", "19-24in", "25in+"])
+    grids = pd.concat([
+        grid_table(df.sim_class, df.sim_class, S, M, E, "group", "opponent_group", "class vs class"),
+        grid_table(df.sim_class, dband, S, M, E, "group", "opponent_group", "class vs Defense"),
+        grid_table(rband, rband, S, M, E, "group", "opponent_group", "range vs range"),
+        grid_table(df.quality.map(lambda q: f"Quality {q}+"), dband, S, M, E, "group",
+                   "opponent_group", "Quality vs Defense"),
+    ])
+    grids.round(2).to_csv(out / "h2h_classes.csv", index=False)
+
+    # Upsets: wins over opponents at least 1.5x the price.
+    ii, jj = np.where(off & (share > 0.5) & (pts[None, :] >= 1.5 * pts[:, None]))
+    ups = pd.DataFrame(dict(winner=names[ii], winner_faction=facs[ii], winner_points=pts[ii].astype(int),
+                            loser=names[jj], loser_faction=facs[jj], loser_points=pts[jj].astype(int),
+                            points_ratio=pts[jj] / pts[ii], winner_score_pct=100 * share[ii, jj],
+                            expected_pct=100 * E[ii, jj], matches=M[ii, jj].astype(int)))
+    ups = ups.sort_values(["points_ratio", "winner_score_pct"], ascending=False)
+    ups.head(500).round(2).to_csv(out / "h2h_upsets.csv", index=False)
+
+    # Rock-paper-scissors: strong wins (75%+) among units within 20% of each other's points.
+    close = (pts[None, :] <= 1.2 * pts[:, None]) & (pts[None, :] >= pts[:, None] / 1.2)
+    A = (off & close & (share >= 0.75)).astype(np.int64)
+    T = (A @ A) * A.T
+    n_cycles = int(T.sum() // 3)
+    seen, cyc = set(), []
+    for i, k in np.argwhere(T > 0)[:20000]:
+        for j in np.where(A[i] & A[:, k])[0]:
+            key = tuple(sorted((int(i), int(j), int(k))))
+            if key in seen:
+                continue
+            seen.add(key)
+            margin = min(share[i, j], share[j, k], share[k, i])
+            cyc.append(dict(unit_1=f"{names[i]} ({facs[i]}, {int(pts[i])})",
+                            unit_2=f"{names[j]} ({facs[j]}, {int(pts[j])})",
+                            unit_3=f"{names[k]} ({facs[k]}, {int(pts[k])})",
+                            score_1_vs_2=100 * share[i, j], score_2_vs_3=100 * share[j, k],
+                            score_3_vs_1=100 * share[k, i], weakest_link=100 * margin))
+    cycles = pd.DataFrame(cyc, columns=["unit_1", "unit_2", "unit_3", "score_1_vs_2",
+                                        "score_2_vs_3", "score_3_vs_1", "weakest_link"])
+    cycles.sort_values("weakest_link", ascending=False).head(300).round(1).to_csv(
+        out / "h2h_cycles.csv", index=False)
+
+    # Which trait differences win matchups, after points (pairs within 1.5x of each other).
+    sel = np.triu(off, 1) & (np.abs(lr) <= np.log(1.5))
+    ii, jj = np.where(sel)
+    wts = M[ii, jj]
+    y = 100 * resid[ii, jj]
+    feats = {
+        "Quality better by 1 (lower number)": df.quality.to_numpy(float) * -1,
+        "Defense better by 1 (lower number)": df.defense.to_numpy(float) * -1,
+        "Wounds x2": np.log2(df.wounds.to_numpy(float)),
+        "Shooting damage x2": np.log2(1 + df.shooting_damage.to_numpy(float)),
+        "Melee damage x2": np.log2(1 + df.melee_damage.to_numpy(float)),
+        "Longest gun +12in": df.max_range.to_numpy(float) / 12,
+        "Models x2": np.log2(df.models.to_numpy(float)),
+    }
+    Xd = np.stack([v[ii] - v[jj] for v in feats.values()], 1)
+    sw = np.sqrt(wts)
+    coef, *_ = np.linalg.lstsq(Xd * sw[:, None], y * sw, rcond=None)
+    res_ = (y - Xd @ coef)
+    sigma2 = (wts * res_ ** 2).sum() / max(wts.sum() - len(coef), 1)
+    cov = sigma2 * np.linalg.pinv((Xd * wts[:, None]).T @ Xd)
+    traits = pd.DataFrame(dict(trait_difference=list(feats), effect_pp=coef,
+                               se_pp=np.sqrt(np.diag(cov)), pairs=len(ii)))
+    traits.round(3).to_csv(out / "h2h_traits.csv", index=False)
+
+    if pairs_csv:
+        ii, jj = np.where(np.triu(off, 1))
+        pd.DataFrame(dict(unit=names[ii], unit_points=pts[ii].astype(int), opponent=names[jj],
+                          opponent_points=pts[jj].astype(int), matches=M[ii, jj].astype(int),
+                          score_pct=100 * share[ii, jj], expected_pct=100 * E[ii, jj])
+                     ).round(2).to_csv(out / "h2h_pairs.csv", index=False)
+
+    seat = pairs["seat"]
+    fac_edge = (fac_grid[fac_grid.faction != fac_grid.opponent_faction]
+                .sort_values("edge_pp"))
+    big = fac_edge[fac_edge.matches >= fac_edge.matches.median()]
+    summary = dict(
+        matches_per_pairing=seat["per_pairing"],
+        first_side_win_pct=100 * seat["first_side_wins"] / max(seat["matches"], 1),
+        second_side_win_pct=100 * seat["second_side_wins"] / max(seat["matches"], 1),
+        points_model=[float(v) for v in beta],
+        upset_rate_pct=float(100 * (share[off & (E < 0.5)] > 0.5).mean()),
+        rps_cycles=n_cycles,
+        top_rated=units.nlargest(10, "bt_rating")[["name", "faction", "points", "bt_rating"]].round(1).to_dict("records"),
+        best_for_cost=units.nlargest(10, "rating_vs_cost")[["name", "faction", "points", "rating_vs_cost"]].round(1).to_dict("records"),
+        most_swingy=units.nlargest(10, "swinginess")[["name", "faction", "points", "swinginess"]].round(1).to_dict("records"),
+        best_faction_matchups=big.tail(10)[["faction", "opponent_faction", "edge_pp"]].round(1).to_dict("records")[::-1],
+        worst_faction_matchups=big.head(10)[["faction", "opponent_faction", "edge_pp"]].round(1).to_dict("records"),
+        class_grid=grids[grids.grid == "class vs class"][["group", "opponent_group", "edge_pp"]].round(1).to_dict("records"),
+        trait_effects=traits[["trait_difference", "effect_pp", "se_pp"]].round(2).to_dict("records"),
+    )
+    lines = ["", "## Head to head", "",
+             f"{summary['matches_per_pairing']:.1f} matches per ordered pairing. First side wins "
+             f"{summary['first_side_win_pct']:.1f}%, second side {summary['second_side_win_pct']:.1f}%.",
+             f"Cheaper unit beats the pricier one in {summary['upset_rate_pct']:.1f}% of pairings. "
+             f"{n_cycles:,} rock-paper-scissors loops among units within 20% of each other's points.",
+             "", "### Highest Bradley-Terry rating", ""]
+    lines += [f"- {u['name']} ({u['faction']}, {u['points']} pts): {u['bt_rating']:.0f}" for u in summary["top_rated"]]
+    lines += ["", "### Highest rating for the points", ""]
+    lines += [f"- {u['name']} ({u['faction']}, {u['points']} pts): {u['rating_vs_cost']:+.0f}" for u in summary["best_for_cost"]]
+    lines += ["", "### Class vs class (edge over the points expectation, pp)", ""]
+    lines += [f"- {r['group']} vs {r['opponent_group']}: {r['edge_pp']:+.1f}" for r in summary["class_grid"]]
+    lines += ["", "### Trait differences in a matchup (pp, points-adjusted)", ""]
+    lines += [f"- {r['trait_difference']}: {r['effect_pp']:+.2f} (SE {r['se_pp']:.2f})" for r in summary["trait_effects"]]
+    with open(out / "summary.md", "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return summary
+
+
 def write_markdown(out: Path, s: dict, factions, variance, rules, traits, corr) -> None:
     lines = ["# Default-loadout analysis", "",
              f"{s['units']} units from {s['factions']} factions, every unit against every "
@@ -547,11 +952,13 @@ def write_markdown(out: Path, s: dict, factions, variance, rules, traits, corr) 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("results", help="aggregated results file from batch_sim -A")
+    ap.add_argument("results", help="results file from batch_sim (-A, default, -E or -e)")
     ap.add_argument("units", help="units file the run used")
     ap.add_argument("-o", "--out", default="analysis_out", help="output folder")
     ap.add_argument("--traits", help="unit traits TSV (skips running analyze_results)")
     ap.add_argument("--analyzer", help="path to analyze_results")
+    ap.add_argument("--pairs-csv", action="store_true",
+                    help="also write h2h_pairs.csv, one row per pairing (large)")
     args = ap.parse_args()
     global np, pd
     try:
@@ -561,8 +968,11 @@ def main() -> None:
         sys.exit("analysis_suite.py needs numpy and pandas: pip install numpy pandas")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    df = load(Path(args.results), Path(args.units), args.traits, args.analyzer, out)
+    df, pairs = load(Path(args.results), Path(args.units), args.traits, args.analyzer, out)
     s = analyse(df, out)
+    if pairs is not None:
+        s["head_to_head"] = analyse_h2h(df, pairs, out, args.pairs_csv)
+        (out / "summary.json").write_text(json.dumps(s, indent=2, default=float))
     print(f"Wrote {len(list(out.glob('*.csv')))} tables, summary.md and summary.json to {out}")
     print(f"Points explain {100*s['points_r2']:.0f}% of win rate; best faction "
           f"{s['best_faction']['faction']}, worst {s['worst_faction']['faction']}")
