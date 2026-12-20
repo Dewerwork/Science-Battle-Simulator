@@ -60,6 +60,11 @@ struct P1Scenarios {
         DeploymentProcessor::apply_deployment(state,a,b);
         // Shooting units deploy at the back of their zone.
         CHECK(state.pos_b == BACK_DEPLOY_DISTANCE);
+        {
+            Unit close = make_unit();
+            close.weapons[0].range = close.max_range = 12;
+            CHECK(DeploymentProcessor::calculate_starting_position(close,false) == STARTING_DISTANCE);
+        }
         state.pos_b = STARTING_DISTANCE;
         state.current_round = 1;
         game.deploy_ambush_units();
