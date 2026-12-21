@@ -82,13 +82,21 @@ class Settings:
 
 def find_executable(settings: Settings, name: str) -> Optional[Path]:
     """Locate a compiled simulator executable in the build tree."""
-    build = settings.build_path()
+    # Settings' build folder first, then the folder the Build form last used,
+    # then the repository itself (a build configured with build directory ".").
+    bases = [settings.build_path()]
+    form_dir = str(settings.forms.get("cmake_build", {}).get("build_dir", "") or "").strip()
+    if form_dir:
+        p = Path(form_dir)
+        bases.append(p if p.is_absolute() else settings.root / p)
+    bases.append(settings.root)
     names = [name + ".exe", name] if IS_WINDOWS else [name, name + ".exe"]
-    for sub in EXE_SUBDIRS:
-        for n in names:
-            cand = build / sub / n if sub else build / n
-            if cand.is_file():
-                return cand
+    for build in bases:
+        for sub in EXE_SUBDIRS:
+            for n in names:
+                cand = build / sub / n if sub else build / n
+                if cand.is_file():
+                    return cand
     return None
 
 
