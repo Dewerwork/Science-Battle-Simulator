@@ -171,7 +171,7 @@ SHOWCASE = ["", "biggest_upset", "closest_win", "highest_elo", "most_dramatic"]
 
 
 def units_file(name="units", label="Units file", flag=None, required=True):
-    return Field(name, label, FILE, flag, required, filetypes=TXT,
+    return Field(name, label, FILE, flag, required, filetypes=TXT_JSON,
                  help="Unit loadouts in simulator text format (two lines per unit)")
 
 
@@ -227,7 +227,8 @@ TOOLS: List[Tool] = [
              Field("jobs", "Parallel jobs", INT, "-j", default="8"),
              Field("target", "Single target", CHOICE, "--target", default="",
                    choices=["", "battle_sim", "batch_sim", "chunk_sim", "analyze_results",
-                            "export_game", "opr_pipeline", "reduce_loadouts", "batch_test",
+                            "export_game", "opr_pipeline", "reduce_loadouts", "screen_sim",
+                            "batch_test",
                             "benchmark_sim"],
                    help="Blank builds everything"),
          ]),
@@ -408,6 +409,23 @@ TOOLS: List[Tool] = [
              threads(),
              Field("resume", "Resume from checkpoint", FLAG, "-r"),
              Field("quiet", "Quiet", FLAG, "-q"),
+         ]),
+    Tool("screen_sim", SIM, "Screening round (screen_sim)", "screen_sim", EXE,
+         "For loadout sets too big for all-vs-all. Every loadout plays a panel (each "
+         "unit's cheapest, middle and most expensive loadout), then the best few of each "
+         "unit for their points go to <prefix>.finalists.json. Run batch_sim on that file "
+         "for the finals. A stopped run continues when you start it again.",
+         fields=[
+             Field("units", "Reduced loadouts", FILE, None, True, filetypes=TXT_JSON,
+                   help="all_factions_merged.reduced.json from 'Reduce identical loadouts'"),
+             Field("out", "Output prefix", TEXT, "-o",
+                   help="Default: the input's name, e.g. all_factions_merged.reduced"),
+             Field("top", "Finalists per unit", INT, "--top", help="Default 5"),
+             Field("matches", "Matches per panel opponent", INT, "-n",
+                   help="Default 1. Time grows by the same factor"),
+             threads(),
+             Field("panel_only", "Only write the panel (see its size first)", FLAG, "--panel-only"),
+             Field("fresh", "Start over (ignore saved progress)", FLAG, "--fresh"),
          ]),
     Tool("chunk_plan", SIM, "Chunked run 1: plan", "chunk_sim", EXE,
          "Split a huge run into chunks and write a manifest.",

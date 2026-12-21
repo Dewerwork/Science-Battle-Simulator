@@ -423,27 +423,33 @@ def expand_members(df: pd.DataFrame, members_file: Path, out: Path) -> pd.DataFr
     loadout in a bucket played exactly the representative's games, so it gets
     the representative's results; name, faction and points become its own.
     """
-    m = pd.read_csv(members_file, sep="\t", dtype=str, keep_default_na=False,
-                    quoting=3)
-    need = {"bkt", "rep", "faction", "faction_id", "unit", "points"}
-    if not need <= set(m.columns):
-        sys.exit(f"{members_file}: not a members file (needs columns {sorted(need)})")
-    m["bkt"] = m.bkt.str.upper()
+    if (df.bucket == "").all():
+        sys.exit("The units file has no [BKT:] tags, so --members cannot be matched. "
+                 "Use the reduced file the members list was written with.")
+    # Read in pieces and keep only the simulated buckets: the full list has over 10M
+    # rows, and after a screening round only a few thousand of its buckets played.
+    need = ["bkt", "rep", "faction", "faction_id", "unit", "points"]
+    simulated, parts, others = set(df.bucket), [], 0
+    for part in pd.read_csv(members_file, sep="\t", dtype=str, keep_default_na=False,
+                            quoting=3, chunksize=1_000_000):
+        if not set(need) <= set(part.columns):
+            sys.exit(f"{members_file}: not a members file (needs columns {need})")
+        part["bkt"] = part.bkt.str.upper()
+        hit = part.bkt.isin(simulated)
+        others += int((~hit).sum())
+        parts.append(part.loc[hit, need])
+    m = pd.concat(parts) if parts else pd.DataFrame(columns=need)
     m["points"] = pd.to_numeric(m.points, errors="coerce").fillna(0).astype(int)
     m["rep"] = m.rep == "1"
     groups = (m.groupby(["bkt", "faction", "faction_id", "unit", "points"], sort=False)
                .agg(loadouts=("rep", "size"), is_representative=("rep", "any"))
                .reset_index())
-    if (df.bucket == "").all():
-        sys.exit("The units file has no [BKT:] tags, so --members cannot be matched. "
-                 "Use the reduced file the members list was written with.")
     known = set(groups.bkt)
     missing = df[~df.bucket.isin(known)]
     if len(missing):
         sys.exit(f"{len(missing)} simulated loadouts have a bucket that is not in "
                  f"{members_file} (e.g. {missing.name.iloc[0]} [BKT:{missing.bucket.iloc[0]}]). "
                  "Was the members file written with this reduced file?")
-    unsimulated = groups[~groups.bkt.isin(set(df.bucket))]
     keep = df.drop(columns=["name", "faction_id", "faction", "points"])
     x = keep.merge(groups.rename(columns={"bkt": "bucket", "unit": "name",
                                           "faction": "member_faction"}),
@@ -458,8 +464,8 @@ def expand_members(df: pd.DataFrame, members_file: Path, out: Path) -> pd.DataFr
         {"unit_id": "Int64", "simulated_points": "Int64"}).to_csv(out / "members.csv", index=False)
     print(f"Members: {len(df)} simulated loadouts stand for {len(x)} unit/points rows "
           f"({int(groups.loadouts.sum())} original loadouts)"
-          + (f"; {len(unsimulated)} rows have no results (their loadout was excluded "
-             "from the run)" if len(unsimulated) else ""))
+          + (f"; {others} other loadouts have no results (screened out or excluded "
+             "from the run)" if others else ""))
     return x
 
 

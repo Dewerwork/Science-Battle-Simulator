@@ -225,7 +225,14 @@ target_compile_options(opr_pipeline PRIVATE ${COMMON_FLAGS})
 
 # reduce_loadouts - C++ version of docs/reduce_loadouts_by_bucket.py (streams the input)
 add_executable(reduce_loadouts src/reduce_loadouts.cpp)
+target_include_directories(reduce_loadouts PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_compile_options(reduce_loadouts PRIVATE ${COMMON_FLAGS})
+
+# screen_sim - every loadout against a fixed panel, best per unit to a finals file
+add_executable(screen_sim src/screen_sim.cpp)
+target_include_directories(screen_sim PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(screen_sim PRIVATE battle_core Threads::Threads)
+target_compile_options(screen_sim PRIVATE ${COMMON_FLAGS})
 
 # ==============================================================================
 # Installation (enabled when battle_sim is ready)
@@ -285,6 +292,9 @@ if(BUILD_TESTING)
         add_test(NAME loadout_reducer COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_loadout_reducer.py)
         add_test(NAME reduce_loadouts_cpp COMMAND ${Python3_EXECUTABLE}
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_reduce_loadouts_cpp.py $<TARGET_FILE:reduce_loadouts>)
+        add_test(NAME screen_sim COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_screen_sim.py
+            $<TARGET_FILE:screen_sim> $<TARGET_FILE:batch_sim>)
         add_test(NAME analysis_suite COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_analysis_suite.py
             $<TARGET_FILE:batch_sim> $<TARGET_FILE:analyze_results>)

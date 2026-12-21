@@ -24,7 +24,7 @@ EXE_SOURCES = {
     "chunk_sim": "src/chunk_sim.cpp", "analyze_results": "src/analyze_results.cpp",
     "export_game": "src/export_game.cpp", "opr_pipeline": "src/opr_pipeline_main.cpp",
     "batch_test": "src/batch_test.cpp", "benchmark_sim": "src/benchmark_sim.cpp",
-    "reduce_loadouts": "src/reduce_loadouts.cpp",
+    "reduce_loadouts": "src/reduce_loadouts.cpp", "screen_sim": "src/screen_sim.cpp",
 }
 
 
