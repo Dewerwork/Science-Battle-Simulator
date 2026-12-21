@@ -131,7 +131,9 @@ def find_analyzer(explicit: str | None) -> Path:
     found = shutil.which("analyze_results")
     if found:
         return Path(found)
-    sys.exit("Cannot find analyze_results; build the repo or pass --analyzer / --traits")
+    sys.exit("Cannot find analyze_results in " + str(REPO / "build") + ". Build the simulator "
+             "in this folder ('1. Build & test' in the GUI), or pass --analyzer with the "
+             "path to analyze_results(.exe).")
 
 
 def unit_traits(units_file: Path, traits: str | None, analyzer: str | None,
@@ -139,7 +141,13 @@ def unit_traits(units_file: Path, traits: str | None, analyzer: str | None,
     path = Path(traits) if traits else out_dir / "unit_traits.tsv"
     if not traits or not path.exists():
         exe = find_analyzer(analyzer)
-        subprocess.run([str(exe), "unit-traits", str(units_file), str(path)], check=True)
+        run = subprocess.run([str(exe), "unit-traits", str(units_file), str(path)],
+                             capture_output=True, text=True)
+        if run.returncode != 0 or not path.exists():
+            sys.exit(f"{exe} could not export unit traits. If it was built before "
+                     "Dec 20 2026 it has no unit-traits command: rebuild it "
+                     "(GUI: '1. Build & test' > 'Build simulator').\n" + run.stderr[-2000:])
+        print(run.stdout.strip())
     return pd.read_csv(path, sep="\t", quoting=3, keep_default_na=False,
                        na_values=[], dtype={"faction_id": str, "ranking_issue": str})
 
