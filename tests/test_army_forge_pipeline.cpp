@@ -248,6 +248,58 @@ int main(int argc, char* argv[]) {
         CHECK(files == books.size(), "one merged file per book");
     }
 
+    // --- Stopped runs resume per faction ----------------------------------------
+    {
+        PipelineConfig cfg;
+        cfg.input_path = dir.string();
+        cfg.output_dir = (dir / "pipeline_output").string();
+        cfg.max_loadouts_per_unit = 2000;  // same settings as the run above
+        auto count_resumed = [](const std::vector<FactionPipelineResult>& rs) {
+            size_t n = 0;
+            for (const auto& r : rs) n += r.resumed ? 1 : 0;
+            return n;
+        };
+        const auto progress = fs::path(cfg.output_dir) / OprPipeline::kProgressFileName;
+        CHECK(fs::exists(progress), "progress file written");
+
+        auto again = OprPipeline(cfg).run();
+        CHECK(again.size() == books.size() && count_resumed(again) == books.size(),
+              "re-run skips every finished faction, resumed " << count_resumed(again));
+        size_t loadouts = 0;
+        for (const auto& r : again) loadouts += r.resumed_loadouts;
+        CHECK(loadouts > 0, "skipped factions keep their loadout counts");
+
+        // Simulate a stop before the last faction finished: drop its "done" line.
+        std::vector<std::string> lines;
+        {
+            std::ifstream in(progress);
+            for (std::string l; std::getline(in, l);) lines.push_back(l);
+        }
+        size_t last_done = lines.size();
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (lines[i].rfind("done\t", 0) == 0) last_done = i;
+        CHECK(last_done < lines.size(), "progress lists finished factions");
+        if (last_done < lines.size()) {
+            lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(last_done));
+            lines.push_back("done\tpartial");  // half-written line must be ignored
+            std::ofstream out(progress, std::ios::trunc);
+            for (const auto& l : lines) out << l << "\n";
+        }
+        auto resumed = OprPipeline(cfg).run();
+        CHECK(count_resumed(resumed) == books.size() - 1,
+              "only the unfinished faction runs again, resumed " << count_resumed(resumed));
+        CHECK(count_resumed(OprPipeline(cfg).run()) == books.size(),
+              "unfinished faction recorded once done");
+
+        PipelineConfig other = cfg;
+        other.max_loadouts_per_unit = 1000;
+        CHECK(count_resumed(OprPipeline(other).run()) == 0, "different settings start over");
+        PipelineConfig fresh = cfg;
+        fresh.resume = false;
+        CHECK(count_resumed(OprPipeline(fresh).run()) == 0, "--fresh ignores progress");
+        CHECK(count_resumed(OprPipeline(cfg).run()) == books.size(), "fresh run saved progress again");
+    }
+
     // --- Casters in all_factions_merged.json keep their spells ------------------
     // merge_all_factions.py names factions "GF - <book>"; the spell lookup must match.
     SpellRegistry::instance().initialize();

@@ -75,6 +75,11 @@ struct PipelineConfig {
     bool merge_final_txts = true;
     bool strip_sg_labels = true;
     bool add_blank_line_between_files = true;
+
+    // Resume: after each faction finishes, record it in <output_dir>/pipeline_progress.tsv.
+    // A later run with the same settings skips factions already recorded there
+    // (unless their *_units.json changed). false = ignore the file and start over.
+    bool resume = true;
 };
 
 // ==============================================================================
@@ -311,6 +316,11 @@ struct FactionPipelineResult {
     std::filesystem::path output_dir;
     std::vector<UnitPipelineResult> unit_results;
     size_t total_units_processed = 0;
+
+    // Set when the faction was skipped because an earlier run already finished it.
+    // unit_results is then empty and the counts come from the progress file.
+    bool resumed = false;
+    size_t resumed_loadouts = 0;
 };
 
 // ==============================================================================
@@ -340,6 +350,8 @@ public:
     static std::string normalize_whitespace(const std::string& s);
     static std::string normalize_name(const std::string& s);
     static std::vector<std::string> split_rules(const std::string& text);
+
+    static constexpr const char* kProgressFileName = "pipeline_progress.tsv";
 
 private:
     PipelineConfig config_;
