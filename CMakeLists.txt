@@ -223,6 +223,10 @@ target_include_directories(opr_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(opr_pipeline PRIVATE battle_core Threads::Threads)
 target_compile_options(opr_pipeline PRIVATE ${COMMON_FLAGS})
 
+# reduce_loadouts - C++ version of docs/reduce_loadouts_by_bucket.py (streams the input)
+add_executable(reduce_loadouts src/reduce_loadouts.cpp)
+target_compile_options(reduce_loadouts PRIVATE ${COMMON_FLAGS})
+
 # ==============================================================================
 # Installation (enabled when battle_sim is ready)
 # ==============================================================================
@@ -279,6 +283,8 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_find_missing_rules.py $<TARGET_FILE:batch_sim>)
         add_test(NAME gui_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gui_tools.py)
         add_test(NAME loadout_reducer COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_loadout_reducer.py)
+        add_test(NAME reduce_loadouts_cpp COMMAND ${Python3_EXECUTABLE}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_reduce_loadouts_cpp.py $<TARGET_FILE:reduce_loadouts>)
         add_test(NAME analysis_suite COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_analysis_suite.py
             $<TARGET_FILE:batch_sim> $<TARGET_FILE:analyze_results>)
