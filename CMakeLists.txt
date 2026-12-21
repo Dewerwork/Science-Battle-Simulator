@@ -119,6 +119,12 @@ target_include_directories(chunk_sim PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(chunk_sim PRIVATE battle_core Threads::Threads)
 target_compile_options(chunk_sim PRIVATE ${COMMON_FLAGS})
 
+# rule_signatures - what the parser does with each rule name (builds special_rules_buckets.xlsx)
+add_executable(rule_signatures src/rule_signatures.cpp)
+target_include_directories(rule_signatures PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(rule_signatures PRIVATE battle_core)
+target_compile_options(rule_signatures PRIVATE ${COMMON_FLAGS})
+
 # batch_test - run multiple matchups with detailed logging for rule validation
 add_executable(batch_test src/batch_test.cpp)
 target_include_directories(batch_test PRIVATE ${CMAKE_SOURCE_DIR}/include)

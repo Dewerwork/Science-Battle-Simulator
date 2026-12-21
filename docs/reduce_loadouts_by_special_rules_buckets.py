@@ -2,22 +2,24 @@
 """
 Reduce unit loadouts by mapping special rules to their bucket supersets.
 
-Uses special_rules_buckets.xlsx to map faction-specific rules (like "Devout",
-"Piercing Assault", "Regeneration") to mechanical bucket equivalents. This allows
-units with functionally similar rules to be grouped together.
-
-Example: "Precise", "Good Shot", and other +1 hit modifier rules all map to BUCKET_001,
-allowing units differing only in these rules to be grouped.
+Uses special_rules_buckets.xlsx to map rule names to what the simulator does with
+them. The spreadsheet is built by scripts/build_special_rules_buckets.py, which runs
+every name through the unit parser: names share a bucket only when the simulator
+plays them identically (e.g. Bloodborn, Clan Warrior and Primal; Fast and Speed Buff).
+Rule values are kept: Tough(3) and Tough(12) stay apart.
 
 Input formats:
 - JSON: all_factions_merged.json from merge_all_factions.py
 - TXT: Legacy .txt format with unit loadouts
 
 Modes:
-- Normal: Maps rules to buckets, keeps parameterized values distinct
-- Aggressive (-a): Groups similar buckets into super-categories for maximum reduction
+- Normal: exact. Only rule names the simulator plays identically are merged.
+- Aggressive (-a): also groups similar (not identical) rules into super-categories
+  and ignores Tough/Fear/Impact values. Approximate: merged loadouts play differently.
 
-Output: One representative per bucket in .final.merged.txt format
+Output: one representative (the cheapest member) per bucket. A merged-factions JSON
+input gives JSON output in the same layout, keeping faction names (and so each
+caster's spells); .txt output keeps only the [FID:] tags.
 """
 
 from __future__ import annotations
@@ -66,62 +68,41 @@ TRUNCATED_RULES = {
     "MORALE_DEBU": "MORALE_DEBUFF",
 }
 
-# Super-categories for aggressive grouping mode
-# These group multiple buckets that have similar mechanical effects
+# Super-categories for aggressive grouping mode: similar, NOT identical, rules.
+# Keys are Mechanical_Bucket names from special_rules_buckets.xlsx.
 SUPER_CATEGORY_MAP = {
-    # Hit modifiers (various +1 to hit effects)
-    "BUCKET_001": "CAT_HIT_BOOST",
-    "GOOD_SHOT": "CAT_HIT_BOOST",
-    "BUCKET_036": "CAT_HIT_BOOST",  # Targeting Visor, etc.
-
-    # Morale buffs
-    "BUCKET_004": "CAT_MORALE",  # Hold the Line, Morale Boost, etc.
-    "FEARLESS": "CAT_MORALE",
-    "NO_RETREAT": "CAT_MORALE",
-
-    # Damage boosts on 6s (Surge, Butcher, etc.)
-    "BUCKET_005": "CAT_DAMAGE_ON_6",
-
-    # Defense bonuses
-    "STEALTH": "CAT_DEFENSE",
-    "PROTECTED": "CAT_DEFENSE",
-    "SHIELDED": "CAT_DEFENSE",
-    "BUCKET_042": "CAT_DEFENSE",  # Evasive
-    "BUCKET_048": "CAT_DEFENSE",  # Guardian
-
-    # Movement advantages
-    "FAST": "CAT_MOVEMENT",
-    "STRIDER": "CAT_MOVEMENT",
-    "FLYING": "CAT_MOVEMENT",
-    "BUCKET_044": "CAT_MOVEMENT",  # Highborn, speed boosts
-
-    # Deployment advantages
-    "BUCKET_006": "CAT_DEPLOYMENT",  # Scout
-    "BUCKET_009": "CAT_DEPLOYMENT",  # Ambush
-    "AMBUSH": "CAT_DEPLOYMENT",
-
-    # Aura/buff rules (often don't directly affect combat stats)
-    "BUCKET_021": "CAT_AURA",  # Various buff auras
-    "BUCKET_010": "CAT_AURA",  # Weapon boosters, etc.
-
-    # Faction flavor rules (minimal combat impact)
-    "DEVOUT": "CAT_FACTION",
-    "STURDY": "CAT_FACTION",
-    "FORTIFIED": "CAT_FACTION",
-    "BUCKET_029": "CAT_FACTION",  # Mischievous, Rapid Blink, etc.
-
-    # Regen-type effects
-    "REGENERATION": "CAT_REGEN",
-    "BUCKET_058": "CAT_REGEN",  # Self-repair, etc.
+    # +1 to hit in some situation
+    "Precise": "CAT_HIT_BOOST",
+    "GoodShot": "CAT_HIT_BOOST",
+    "TargetingVisor": "CAT_HIT_BOOST",
+    # Morale
+    "MoraleBoost": "CAT_MORALE",
+    "Fearless": "CAT_MORALE",
+    "NoRetreat": "CAT_MORALE",
+    "HoldTheLine": "CAT_MORALE",
+    # Harder to hit or wound
+    "Stealth": "CAT_DEFENSE",
+    "Protected": "CAT_DEFENSE",
+    "Shielded": "CAT_DEFENSE",
+    "Evasive": "CAT_DEFENSE",
+    "Guardian": "CAT_DEFENSE",
+    # Movement
+    "Fast": "CAT_MOVEMENT",
+    "Strider": "CAT_MOVEMENT",
+    "Flying": "CAT_MOVEMENT",
+    # Deployment
+    "Scout": "CAT_DEPLOYMENT",
+    "Ambush": "CAT_DEPLOYMENT",
+    "Infiltrate": "CAT_DEPLOYMENT",
 }
 
-# Rules to strip parameter values in aggressive mode
-# These rules differ only by their parameter value, which we want to ignore
-STRIP_PARAMS_IN_AGGRESSIVE = {
-    "TOUGH",   # Tough(3), Tough(6), Tough(12) -> just TOUGH
-    "FEAR",    # Fear(2), Fear(4) -> just FEAR
-    "IMPACT",  # Impact(3), Impact(6), Impact(12) -> just IMPACT
-}
+# Buckets whose value is ignored in aggressive mode: Tough(3) = Tough(12).
+STRIP_PARAMS_IN_AGGRESSIVE = {"Tough(X)", "Fear(X)", "Impact(X)"}
+
+# Bucket of rules the simulator ignores (Transport, Ignores Cover, ...).
+NO_EFFECT_BUCKET = "NO_EFFECT"
+
+VALUE_RE = re.compile(r"\(\s*([+-]?\d+)\s*\)\s*$")
 
 
 def range_bucket(rng: Optional[int]) -> str:
@@ -223,22 +204,16 @@ class SpecialRulesBucketMapper:
                 # Return normalized rule name if no bucket found
                 bucket = f"UNMAPPED:{normalized}"
 
-        # In aggressive mode, apply super-categories and strip parameter values
-        if self.aggressive:
-            # Strip parameter values for specified rules
-            if bucket in STRIP_PARAMS_IN_AGGRESSIVE:
-                bucket = bucket  # Keep as-is (already stripped)
-            elif any(bucket.startswith(rule + "(") for rule in STRIP_PARAMS_IN_AGGRESSIVE):
-                # Shouldn't happen since we normalize to (X), but just in case
-                for rule in STRIP_PARAMS_IN_AGGRESSIVE:
-                    if bucket.startswith(rule):
-                        bucket = rule
-                        break
+        if bucket == NO_EFFECT_BUCKET:
+            return bucket
+        if self.aggressive and bucket in SUPER_CATEGORY_MAP:
+            return SUPER_CATEGORY_MAP[bucket]
 
-            # Map buckets to super-categories
-            if bucket in SUPER_CATEGORY_MAP:
-                return SUPER_CATEGORY_MAP[bucket]
-
+        # Put the rule's own value back: Tough(3) and Tough(12) are different.
+        m = VALUE_RE.search(rule)
+        if m and not (self.aggressive and bucket in STRIP_PARAMS_IN_AGGRESSIVE):
+            v = m.group(1)
+            bucket = bucket.replace("(X)", f"({v})") if "(X)" in bucket else f"{bucket}({v})"
         return bucket
 
     def normalize_rules_to_buckets(self, rules: Tuple[str, ...]) -> Tuple[str, ...]:
@@ -249,18 +224,9 @@ class SpecialRulesBucketMapper:
             if self.is_weapon_string(rule):
                 continue
             bucket = self.get_bucket(rule)
-            buckets.add(bucket)
+            if bucket != NO_EFFECT_BUCKET:
+                buckets.add(bucket)
         return tuple(sorted(buckets))
-
-
-# Rules to completely ignore (don't affect combat simulation significantly)
-IGNORABLE_RULES = {
-    "TRANSPORT",
-    "AIRCRAFT",
-    "ARTILLERY",
-    "HERO",
-    "UNIQUE",
-}
 
 
 @dataclass
@@ -328,6 +294,7 @@ class UnitLoadout:
     raw_header: str
     raw_weapons: str
     faction_id: Optional[str] = None  # Faction ID from [FID:XXXXXXXX] tag
+    faction: str = ""                 # Faction name from a merged-factions JSON
 
     def base_name(self) -> str:
         """Get unit name without UID/FID/BKT suffixes for bucketing purposes.
@@ -364,9 +331,6 @@ class UnitLoadout:
         # Map rules to buckets
         if mapper:
             rules_bucketed = mapper.normalize_rules_to_buckets(self.rules)
-            # Filter out ignorable rules
-            rules_bucketed = tuple(r for r in rules_bucketed
-                                   if not any(ig in r.upper() for ig in IGNORABLE_RULES))
         else:
             rules_bucketed = tuple(sorted(self.rules, key=str.lower))
 
@@ -607,12 +571,17 @@ def parse_loadout_file(filepath: Path) -> List[UnitLoadout]:
             faction_name = faction.get("name", "Unknown")
             lines = faction.get("units", [])
             faction_loadouts = parse_lines_to_loadouts(lines)
+            for lo in faction_loadouts:
+                lo.faction = faction_name
             loadouts.extend(faction_loadouts)
             if faction_loadouts:
                 print(f"    {faction_name}: {len(faction_loadouts)} loadouts")
     else:
         # Parse TXT format
-        lines = filepath.read_text(encoding="utf-8").splitlines()
+        lines = filepath.read_text(encoding="utf-8-sig").splitlines()
+        if any(l.lstrip().startswith('"') for l in lines[:50] if l.strip()):
+            raise SystemExit(f"Error: {filepath} holds JSON-quoted lines: it was made by reading "
+                             "a JSON file as text (old reducer bug). Run on the .json instead.")
         loadouts = parse_lines_to_loadouts(lines)
 
     return loadouts
@@ -630,11 +599,14 @@ def bucket_loadouts(loadouts: List[UnitLoadout],
     return buckets
 
 
-def select_representative(bucket: List[UnitLoadout]) -> UnitLoadout:
+def select_representative(bucket: List[UnitLoadout], aggressive: bool = False) -> UnitLoadout:
     """Select a representative loadout from a bucket.
 
-    Strategy: Pick the one with median points (or lowest if tied).
+    Normal mode: members play identically, so the cheapest is the one worth taking.
+    Aggressive mode: members differ, so take the one with median points.
     """
+    if not aggressive:
+        return min(bucket, key=lambda x: (x.points, x.name))
     sorted_bucket = sorted(bucket, key=lambda x: (x.points, x.name))
     mid = len(sorted_bucket) // 2
     return sorted_bucket[mid]
@@ -697,12 +669,14 @@ def reduce_loadouts(input_path: Path, output_path: Path,
     print(f"  (Without bucket mapping: {len(buckets_no_map)} buckets)")
 
     # Select representatives and build output
-    output_lines = []
+    faction_lines: Dict[str, List[str]] = {}
+    for lo in loadouts:
+        faction_lines.setdefault(lo.faction, [])
     bucket_stats = []
 
-    for key in sorted(buckets.keys()):
+    for key in buckets.keys():
         bucket = buckets[key]
-        rep = select_representative(bucket)
+        rep = select_representative(bucket, aggressive)
         bucket_hash = rep.bucket_hash(mapper)
 
         # Track stats
@@ -716,15 +690,27 @@ def reduce_loadouts(input_path: Path, output_path: Path,
         })
 
         # Format output
+        # The weapons line is written as read: the parser already reads it.
         header = format_bucket_header(rep, len(bucket), bucket_hash)
-        weapons = format_weapons_line(rep.weapons)
-
-        output_lines.append(header)
-        output_lines.append(weapons)
-        output_lines.append("")  # Blank line between units
+        faction_lines[rep.faction].extend([header, rep.raw_weapons or "-", ""])
 
     # Write output
-    output_path.write_text("\n".join(output_lines).rstrip() + "\n", encoding="utf-8")
+    has_factions = any(faction_lines)
+    if output_path.suffix.lower() == ".json":
+        data = {"factions": [
+            {"name": name or input_path.stem.split(".")[0],
+             "faction_id": next((m.group(1) for l in lines for m in [re.search(r"\[FID:([0-9A-Fa-f]+)\]", l)] if m), ""),
+             "units": lines}
+            for name, lines in faction_lines.items() if lines]}
+        with output_path.open("w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+    else:
+        if has_factions:
+            print("  Note: a .txt output loses faction names: casters then get no spells. "
+                  "Use a .json output to keep them.")
+        output_lines = [l for lines in faction_lines.values() for l in lines]
+        output_path.write_text("\n".join(output_lines).rstrip() + "\n", encoding="utf-8")
     print(f"\nWrote {len(buckets)} bucketed loadouts to: {output_path}")
 
     # Calculate and display stats
@@ -796,7 +782,8 @@ def main():
     parser.add_argument(
         "-o", "--output",
         type=Path,
-        help="Output file path (default: input.bucket_reduced.txt)"
+        help="Output file path (default: <input>.bucket_reduced.json for a merged-factions "
+             "JSON, else .bucket_reduced.txt). A .json output keeps faction names."
     )
     parser.add_argument(
         "-b", "--buckets",
@@ -825,7 +812,8 @@ def main():
     output_path = args.output
     if output_path is None:
         stem = input_path.stem.replace(".final.merged", "").replace(".final", "")
-        output_path = input_path.parent / f"{stem}.bucket_reduced.txt"
+        ext = ".json" if input_path.suffix.lower() == ".json" else ".txt"
+        output_path = input_path.parent / f"{stem}.bucket_reduced{ext}"
 
     reduce_loadouts(input_path, output_path, args.buckets, args.show_mapping, args.aggressive)
     return 0

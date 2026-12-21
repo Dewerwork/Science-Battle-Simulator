@@ -59,10 +59,57 @@ with tempfile.TemporaryDirectory() as tmp:
     for l in alpha + beta:
         assert "[UID:" not in l and l.count("[BKT:") == 1 and l.count("[FID:") == 1, l
 
+    # Members list: one row per original loadout, pointing at its bucket.
+    members = (Path(tmp) / "all_factions_merged.reduced.json.members.tsv").read_text(encoding="utf-8").splitlines()
+    assert members[0].split("\t") == ["bkt", "rep", "faction", "faction_id", "unit", "uid", "points"], members[0]
+    rows = [m.split("\t") for m in members[1:]]
+    assert len(rows) == 9, len(rows)
+    squad_rows = [r for r in rows if r[4] == "Squad" and r[5] in ("00000001", "00000002")]
+    assert squad_rows[0][0] == squad_rows[1][0] and {r[1] for r in squad_rows} == {"0", "1"}, squad_rows
+
+    # --merge-identical: identical loadouts of other units and factions merge too.
+    subprocess.run([sys.executable, str(script), str(src), "--merge-identical", "-o",
+                    str(Path(tmp) / "ident.json")], check=True, stdout=subprocess.DEVNULL)
+    ident = json.loads((Path(tmp) / "ident.json").read_text(encoding="utf-8"))
+    heads = [l for f in ident["factions"] for l in f["units"] if "pts |" in l]
+    strider = [l for l in heads if l.endswith("| Strider, Tough(3)")]
+    assert len(strider) == 1, strider    # Rider 6, Other Rider 8 and Beta's Rider 9 are one
+    rows = [m.split("\t") for m in (Path(tmp) / "ident.json.members.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+    bkt = {r[0] for r in rows if r[5] in ("00000006", "00000008", "00000009")}
+    assert len(bkt) == 1, rows
+
     # A .txt made by reading the JSON as text is refused, not reduced.
     bad = Path(tmp) / "quoted.txt"
     bad.write_text("\n".join(json.dumps(l) + "," for l in factions["factions"][0]["units"]))
     r = subprocess.run([sys.executable, str(script), str(bad)], capture_output=True, text=True)
     assert r.returncode != 0 and "JSON-quoted" in (r.stdout + r.stderr), r
+
+# --- Special-rules reducer with docs/special_rules_buckets.xlsx -------------------
+try:
+    import pandas  # noqa: F401
+    import openpyxl  # noqa: F401
+except ImportError:
+    print("pandas/openpyxl not installed: special-rules reducer checks skipped")
+else:
+    sr_script = root / "docs" / "reduce_loadouts_by_special_rules_buckets.py"
+    L = lambda uid, pts, rules, weapons="Claws (A2)": [  # noqa: E731
+        f"Beast [UID:{uid:08X}] {A} [1] Q4+ D4+ | {pts}pts | {rules}", weapons, ""]
+    lines = (L(1, 50, "Bloodborn, Tough(3)") + L(2, 55, "Primal, Tough(3)")        # same rule
+             + L(3, 50, "Bloodborn, Tough(6)")                                     # other value
+             + L(4, 50, "Bloodborn, Tough(3), Transport(6)")                       # no effect
+             + L(5, 50, "Flying, Tough(3)") + L(6, 50, "Strider, Tough(3)")        # differ
+             + L(7, 50, "Tough(3)", "Claws (A2, Blast(3))") + L(8, 50, "Tough(3)", "Claws (A2, Blast(6))"))
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "all_factions_merged.json"
+        src.write_text(json.dumps({"factions": [{"name": "GF - Alpha", "units": lines}]}), encoding="utf-8")
+        subprocess.run([sys.executable, str(sr_script), str(src)], check=True, stdout=subprocess.DEVNULL)
+        out = json.loads((Path(tmp) / "all_factions_merged.bucket_reduced.json").read_text(encoding="utf-8"))
+        assert [f["name"] for f in out["factions"]] == ["GF - Alpha"], out
+        heads = [l for l in out["factions"][0]["units"] if "pts |" in l]
+        # 1, 2 and 4 merge (Primal = Bloodborn, Transport does nothing); the rest stay apart.
+        assert len(heads) == 6, heads
+        assert any("| 50pts | Bloodborn, Tough(3)" in l for l in heads), heads
+        weapons = [l for l in out["factions"][0]["units"] if l.startswith("Claws")]
+        assert "Claws (A2, Blast(3))" in weapons and "Claws (A2, Blast(6))" in weapons, weapons
 
 print("loadout reducer checks passed")
