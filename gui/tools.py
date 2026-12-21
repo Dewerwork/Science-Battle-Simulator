@@ -226,7 +226,8 @@ TOOLS: List[Tool] = [
              Field("jobs", "Parallel jobs", INT, "-j", default="8"),
              Field("target", "Single target", CHOICE, "--target", default="",
                    choices=["", "battle_sim", "batch_sim", "chunk_sim", "analyze_results",
-                            "export_game", "opr_pipeline", "batch_test", "benchmark_sim"],
+                            "export_game", "opr_pipeline", "reduce_loadouts", "batch_test",
+                            "benchmark_sim"],
                    help="Blank builds everything"),
          ]),
     Tool("ctest", BUILD, "Run test suite (CTest)", "ctest", COMMAND,
@@ -285,9 +286,27 @@ TOOLS: List[Tool] = [
          "Combine every *.final.merged.txt in the pipeline output into "
          "all_factions_merged.json, tagging units with faction IDs.",
          fields=[Field("dir", "Pipeline output directory", DIR, None, True, "pipeline_output")]),
-    Tool("reduce_bucket", DATA, "Reduce identical loadouts", "docs/reduce_loadouts_by_bucket.py",
-         SCRIPT, "Merge loadouts the simulator plays identically (same faction and unit). "
-         "Give it all_factions_merged.json; the .json output keeps faction names.",
+    Tool("reduce_loadouts", DATA, "Reduce identical loadouts", "reduce_loadouts", EXE,
+         "Merge loadouts the simulator plays identically. Give it all_factions_merged.json, "
+         "or the pipeline output folder to skip 'Merge all factions'. Same output as the "
+         "Python reducer, in minutes and a few GB of RAM. Also writes <output>.members.tsv.",
+         fields=[
+             Field("input", "Loadouts (.json, .txt or pipeline folder)", FILE, None, True,
+                   filetypes=[("Loadouts", "*.json *.txt"), ("All files", "*.*")],
+                   help="Use the folder button for an opr_pipeline output folder"),
+             Field("out", "Output file", SAVE, "-o",
+                   help="Default: <input>.reduced.json (all_factions_merged.reduced.json "
+                        "inside a pipeline folder), .reduced.txt for a .txt input"),
+             Field("merge", "Merge", MODE, modes={
+                 "Same unit only": [], "Across units in a faction": ["--merge-units"],
+                 "Across units and factions": ["--merge-identical"]},
+                 default="Same unit only"),
+             Field("no_members", "Don't write the member list", FLAG, "--no-members"),
+         ]),
+    Tool("reduce_bucket", DATA, "Reduce identical loadouts (Python, slow)",
+         "docs/reduce_loadouts_by_bucket.py",
+         SCRIPT, "Python reference for 'Reduce identical loadouts'. Loads everything into "
+         "memory: the full loadout set needs 35+ GB of RAM.",
          fields=[
              Field("input", "Loadout file (.json or .txt)", FILE, None, True,
                    filetypes=[("Loadouts", "*.json *.txt"), ("All files", "*.*")]),
