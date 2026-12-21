@@ -1696,56 +1696,26 @@ std::string OprPipeline::condensed_weapons_key(const std::string& stage1_sig) {
 }
 
 std::string OprPipeline::condensed_weapons_line(const std::string& stage1_sig) {
+    // Print the representative's own weapons, one entry per source weapon, with
+    // per-model attacks. The simulator reads "Nx Name (A k)" as N models with k
+    // attacks each, so printing a group's summed attacks (A = k * N) next to the
+    // "Nx" count multiplied attacks a second time, and merging differently
+    // named weapons into one entry lost how many models carry them.
     auto weapon_groups = group_weapons_by_rules(stage1_sig);
 
     std::vector<std::string> chunks;
     for (const auto& wg : weapon_groups) {
-        std::string display_name;
-        if (wg.source_weapons.size() == 1) {
-            display_name = std::get<0>(wg.source_weapons[0]);
-            if (display_name.empty()) {
-                display_name = wg.range ? "Ranged" : "Melee";
-            }
-        } else {
-            std::vector<std::string> names;
-            for (const auto& [name, atk, cnt] : wg.source_weapons) {
-                if (!name.empty()) names.push_back(name);
-            }
-            if (names.size() <= 2) {
-                for (size_t i = 0; i < names.size(); ++i) {
-                    if (i > 0) display_name += " + ";
-                    display_name += names[i];
-                }
-            } else {
-                display_name = wg.group_id;
-            }
-        }
+        std::string tail;
+        if (wg.ap) tail += ", AP(" + std::to_string(*wg.ap) + ")";
+        for (const auto& t : wg.tags) tail += ", " + t;
 
-        std::vector<std::string> inner;
-        inner.push_back("A" + std::to_string(wg.total_attacks));
-        if (wg.ap) {
-            inner.push_back("AP(" + std::to_string(*wg.ap) + ")");
+        for (const auto& [name, atk, cnt] : wg.source_weapons) {
+            std::string display_name = name.empty() ? (wg.range ? "Ranged" : "Melee") : name;
+            std::string weapon_str = display_name + " (A" + std::to_string(atk) + tail + ")";
+            if (wg.range) weapon_str = std::to_string(*wg.range) + "\" " + weapon_str;
+            if (cnt > 1) weapon_str = std::to_string(cnt) + "x " + weapon_str;
+            chunks.push_back(weapon_str);
         }
-        inner.insert(inner.end(), wg.tags.begin(), wg.tags.end());
-
-        std::string inner_str;
-        for (const auto& s : inner) {
-            if (!inner_str.empty()) inner_str += ", ";
-            inner_str += s;
-        }
-
-        std::string weapon_str;
-        if (wg.range) {
-            weapon_str = std::to_string(*wg.range) + "\" " + display_name + " (" + inner_str + ")";
-        } else {
-            weapon_str = display_name + " (" + inner_str + ")";
-        }
-
-        if (wg.total_count > 1 && wg.source_weapons.size() == 1) {
-            weapon_str = std::to_string(wg.total_count) + "x " + weapon_str;
-        }
-
-        chunks.push_back(weapon_str);
     }
 
     std::string result;

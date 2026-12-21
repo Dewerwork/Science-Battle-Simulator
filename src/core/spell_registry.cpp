@@ -15,6 +15,8 @@ void SpellRegistry::register_spell(const char* faction, const SpellDef& spell) {
 }
 
 const FactionSpellList* SpellRegistry::get_faction_spells(std::string_view faction) const {
+    // merge_all_factions.py names factions after the book file ("GF - Daemons of War").
+    if (faction.size() > 5 && faction.substr(0, 5) == "GF - ") faction.remove_prefix(5);
     if (faction == "Wormhole Daemons Change") faction = "Daemons of Change";
     if (faction == "Wormhole Daemons Lust") faction = "Daemons of Lust";
     if (faction == "Wormhole Daemons Plague") faction = "Daemons of Plague";

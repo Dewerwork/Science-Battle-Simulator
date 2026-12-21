@@ -272,6 +272,7 @@ if(BUILD_TESTING)
         add_test(NAME find_missing_rules COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_find_missing_rules.py $<TARGET_FILE:batch_sim>)
         add_test(NAME gui_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gui_tools.py)
+        add_test(NAME loadout_reducer COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_loadout_reducer.py)
         add_test(NAME analysis_suite COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_analysis_suite.py
             $<TARGET_FILE:batch_sim> $<TARGET_FILE:analyze_results>)

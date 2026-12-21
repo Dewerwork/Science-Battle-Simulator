@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
 """
-Reduce unit loadouts by grouping effectively identical units.
+Reduce unit loadouts by merging loadouts the simulator plays identically.
 
-Units are considered "effectively the same" if they have:
-- Same Quality/Defense
-- Same unit size
-- Same Tough value
-- Same special rules (normalized and sorted)
-- Same weapon profiles (range bucket, AP, attacks, special rules)
+Two loadouts share a bucket only if they have the same faction, unit, Quality,
+Defense, model count, special rules and weapon profiles (exact range, attacks,
+AP, weapon rules and how many models carry each). Names of weapons and the
+order of rules don't matter. Rules the unit parser skips as no-ops (Transport,
+Ignores Cover, ...) are ignored here too.
 
-Output: One representative per bucket in .final.merged.txt format
+Earlier versions also merged 9" with 12" weapons (range buckets), Flying with
+Strider, Scout with Ambush, Stealth with Shrouded, and dropped Hero/Fearless/
+Aircraft. The simulator treats all of those differently, so those merges made
+one loadout stand in for others that play differently.
+
+The representative of each bucket is its cheapest member: the members play
+the same, so nobody would pay more for one.
+
+Output: one line pair per bucket. A merged-factions JSON input gives a JSON
+output in the same {"factions": [...]} layout, so faction names (and with them
+each caster's spell list) survive; a .txt output keeps the [FID:] tags only.
 """
 
 from __future__ import annotations
@@ -24,117 +33,31 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-# Range buckets for grouping weapons
-RANGE_BUCKETS = [0, 6, 12, 18, 24, 30, 36]
-
-
-def range_bucket(rng: Optional[int]) -> str:
-    """Convert range to bucket string."""
-    if rng is None or rng == 0:
-        return "Melee"
-    for b in RANGE_BUCKETS:
-        if rng <= b:
-            return f"{b}\""
-    return "36+\""
-
-
-# =========================================================
-# Rule Normalization - Group similar rules together
-# =========================================================
-
-# Rules that effectively allow ignoring/bypassing terrain
-TERRAIN_IGNORE_RULES = {
-    "flying", "strider", "hover",
+# Rules the unit parser drops as no-ops (UnitParser excluded_noop_rule).
+NOOP_RULES = {
+    "ignorescover", "ignorescoverwhenshooting", "transport",
+    "groundeddefense", "groundeddefenseaura", "groundedevasion",
 }
 
-# Rules that provide deployment/positioning advantages
-DEPLOYMENT_RULES = {
-    "scout", "ambush", "infiltrate",
-}
-
-# Rules that modify movement speed (we'll normalize the direction)
-SPEED_BOOST_RULES = {
-    "fast",
-}
-
-SPEED_PENALTY_RULES = {
-    "slow",
-}
-
-# Rules that provide defensive bonuses
-DEFENSE_BOOST_RULES = {
-    "stealth", "shrouded",
-}
-
-# Rules to completely ignore (don't affect combat simulation much)
-IGNORABLE_RULES = {
-    "transport",  # Transport capacity doesn't affect direct combat
-    "aircraft",   # Mostly affects movement, not combat stats
-    "artillery",  # Affects targeting, not raw combat
-    "no retreat", # Morale-related
-    "fearless",   # Morale-related - wait, this might matter for simulation
-    "hero",       # Just a unit type marker
-    "unique",     # Just a marker
-}
+TAG_RE = re.compile(r"\s*\[(?:UID|BKT|FID):[0-9A-Fa-f]+\]")
+FID_RE = re.compile(r"\[FID:([0-9A-Fa-f]+)\]")
 
 
-def normalize_rule_for_bucket(rule: str) -> Optional[str]:
-    """
-    Normalize a rule for bucketing purposes.
-    Returns None if the rule should be ignored.
-    Returns a canonical form if the rule should be grouped with similar rules.
-    Returns the original rule (lowercased) if no normalization applies.
-    """
-    # Extract base rule name (without parenthetical values)
-    # e.g., "Tough(6)" -> "tough", "Fear(2)" -> "fear"
-    rule_lower = rule.lower().strip()
-    base_rule = re.sub(r'\([^)]*\)', '', rule_lower).strip()
+def rule_token(rule: str) -> str:
+    """Rule name the way the parser compares it: lower case, no spaces."""
+    return "".join(rule.split("(", 1)[0].lower().split())
 
-    # Check if this rule should be ignored entirely
-    if base_rule in IGNORABLE_RULES:
+
+def normalize_rule(rule: str) -> Optional[str]:
+    """Canonical text of a rule for bucketing; None if the simulator ignores it."""
+    if rule_token(rule) in NOOP_RULES:
         return None
-
-    # Normalize terrain-ignoring rules
-    if base_rule in TERRAIN_IGNORE_RULES:
-        return "_TERRAIN_IGNORE_"
-
-    # Normalize deployment advantage rules
-    if base_rule in DEPLOYMENT_RULES:
-        return "_DEPLOY_ADVANTAGE_"
-
-    # Normalize speed rules
-    if base_rule in SPEED_BOOST_RULES:
-        return "_SPEED_BOOST_"
-
-    if base_rule in SPEED_PENALTY_RULES:
-        return "_SPEED_PENALTY_"
-
-    # Normalize defensive rules
-    if base_rule in DEFENSE_BOOST_RULES:
-        return "_DEFENSE_BOOST_"
-
-    # Keep rules with values (like Tough(6), Fear(2)) but normalize format
-    # Extract the value if present for important combat rules
-    if base_rule in ("tough", "fear", "regeneration", "caster"):
-        # Keep these with their values as they significantly affect combat
-        return rule_lower
-
-    # Default: return lowercase version
-    return rule_lower
+    return " ".join(rule.lower().split())
 
 
-def normalize_rules_list(rules: Tuple[str, ...]) -> Tuple[str, ...]:
-    """
-    Normalize a list of rules for bucketing.
-    Groups similar rules and removes ignorable ones.
-    """
-    normalized = set()
-    for rule in rules:
-        norm = normalize_rule_for_bucket(rule)
-        if norm is not None:
-            normalized.add(norm)
-
-    return tuple(sorted(normalized))
+def normalize_rules_list(rules) -> Tuple[str, ...]:
+    """Sorted, de-duplicated canonical rules."""
+    return tuple(sorted({n for n in (normalize_rule(r) for r in rules) if n is not None}))
 
 
 @dataclass
@@ -149,10 +72,9 @@ class Weapon:
 
     def effective_key(self) -> str:
         """Generate key based on effective combat characteristics."""
-        rng = range_bucket(self.range_inches)
-        ap_str = str(self.ap) if self.ap is not None else "-"
-        specials = ";".join(sorted(self.special, key=str.lower))
-        # Include attacks in the key since they matter for combat
+        rng = self.range_inches or 0
+        ap_str = str(self.ap) if self.ap else "-"  # AP(0) plays as no AP
+        specials = ";".join(normalize_rules_list(self.special))
         return f"R={rng}|A={self.attacks}|AP={ap_str}|S={specials}"
 
     def __str__(self) -> str:
@@ -186,11 +108,27 @@ class UnitLoadout:
     weapons: List[Weapon]
     raw_header: str
     raw_weapons: str
+    faction: str = ""
 
-    def effective_key(self) -> str:
-        """Generate key for bucketing effectively identical units."""
-        # Unit stats
-        stats = f"Q{self.quality}+|D{self.defense}+|S={self.size}"
+    def base_name(self) -> str:
+        """Unit name without [UID:]/[BKT:]/[FID:] tags."""
+        return TAG_RE.sub("", self.name).strip()
+
+    def faction_id(self) -> str:
+        m = FID_RE.search(self.name)
+        return m.group(1).upper() if m else ""
+
+    def effective_key(self, merge_units: bool = False) -> str:
+        """Key that is equal only for loadouts the simulator plays identically.
+
+        Faction is always part of it (casters get their faction's spells, and
+        results are reported per faction); the unit name is too unless
+        merge_units is set, so every unit keeps its own results.
+        """
+        who = self.faction or self.faction_id()
+        if not merge_units:
+            who += "|" + self.base_name()
+        stats = f"{who}||Q{self.quality}+|D{self.defense}+|S={self.size}"
 
         # Normalize and sort rules (groups similar rules like Flying/Strider)
         rules_normalized = normalize_rules_list(self.rules)
@@ -207,9 +145,9 @@ class UnitLoadout:
 
         return f"{stats}||RULES={rules_str}||W={weapons_str}"
 
-    def bucket_hash(self) -> str:
+    def bucket_hash(self, merge_units: bool = False) -> str:
         """Short hash for bucket identification."""
-        return hashlib.sha1(self.effective_key().encode()).hexdigest()[:8].upper()
+        return hashlib.sha1(self.effective_key(merge_units).encode()).hexdigest()[:8].upper()
 
 
 # Regex patterns for parsing
@@ -362,13 +300,14 @@ def parse_weapons_line(weapons_str: str) -> List[Weapon]:
     return weapons
 
 
-def read_loadout_lines(filepath: Path) -> List[str]:
-    """Return the plain loadout lines of a .txt file or a merged factions JSON.
+def read_loadout_groups(filepath: Path) -> Tuple[bool, List[Tuple[str, List[str]]]]:
+    """Return (is_factions_json, [(faction name, plain loadout lines)]).
 
     all_factions_merged.json (from merge_all_factions.py) holds the lines as
     JSON strings. Reading it as text keeps the JSON quoting: names start with
     '"', 18\" ranges stay escaped (so every ranged weapon parses as melee) and
     the closing '",' makes the last weapon of each line fail to parse.
+    A .txt file is one group with no faction name.
     """
     content = filepath.read_text(encoding="utf-8-sig")
     if filepath.suffix.lower() == ".json" or content.lstrip().startswith("{"):
@@ -379,75 +318,71 @@ def read_loadout_lines(filepath: Path) -> List[str]:
                 raise SystemExit(f"Error: {filepath} looks like JSON but does not parse: {e}")
             data = None  # a text file that happens to be named .json
         if isinstance(data, dict) and "factions" in data:
-            lines: List[str] = []
-            for faction in data["factions"]:
-                lines.extend(faction.get("units", []))
-                lines.append("")
-            return lines
-        if isinstance(data, dict) and "units" in data:
-            return list(data["units"])
+            return True, [(f.get("name", ""), list(f.get("units", []))) for f in data["factions"]]
+        if isinstance(data, dict) and isinstance(data.get("units"), list) and \
+                all(isinstance(u, str) for u in data["units"]):
+            return False, [("", list(data["units"]))]
         if data is not None:
-            raise SystemExit(f"Error: {filepath}: unsupported JSON layout "
-                             "(expected a 'factions' list from merge_all_factions.py)")
-    return content.splitlines()
+            raise SystemExit(f"Error: {filepath}: unsupported JSON layout (expected a 'factions' "
+                             "list of loadout lines from merge_all_factions.py)")
+    lines = content.splitlines()
+    if any(l.lstrip().startswith('"') for l in lines[:50] if l.strip()):
+        raise SystemExit(f"Error: {filepath} holds JSON-quoted lines: it was made by reading a "
+                         "JSON file as text (old reducer bug). Re-run the reducer on "
+                         "all_factions_merged.json instead.")
+    return False, [("", lines)]
+
+
+def read_loadout_lines(filepath: Path) -> List[str]:
+    """Return the plain loadout lines of a .txt file or a merged factions JSON."""
+    lines: List[str] = []
+    for _, group in read_loadout_groups(filepath)[1]:
+        lines.extend(group)
+        lines.append("")
+    return lines
+
+
+def parse_lines(lines: List[str], faction: str = "") -> List[UnitLoadout]:
+    """Parse header/weapons line pairs."""
+    loadouts = []
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        m = HEADER_RE.match(line) if line else None
+        if m:
+            weapons_line = lines[i + 1].strip() if i + 1 < len(lines) else ""
+            loadouts.append(UnitLoadout(
+                name=m.group("name").strip(),
+                size=int(m.group("size")),
+                quality=int(m.group("q")),
+                defense=int(m.group("d")),
+                points=int(m.group("pts")),
+                rules=parse_rules(m.group("rules")),
+                weapons=parse_weapons_line(weapons_line),
+                raw_header=line,
+                raw_weapons=weapons_line,
+                faction=faction,
+            ))
+            i += 1
+        i += 1
+    return loadouts
 
 
 def parse_loadout_file(filepath: Path) -> List[UnitLoadout]:
     """Parse a .txt or merged factions .json file containing unit loadouts."""
-    loadouts = []
-    lines = read_loadout_lines(filepath)
-
-    i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-
-        # Skip empty lines
-        if not line:
-            i += 1
-            continue
-
-        # Try to match header
-        m = HEADER_RE.match(line)
-        if m:
-            header_line = line
-            name = m.group("name").strip()
-            size = int(m.group("size"))
-            quality = int(m.group("q"))
-            defense = int(m.group("d"))
-            points = int(m.group("pts"))
-            rules = parse_rules(m.group("rules"))
-
-            # Next line should be weapons
-            i += 1
-            weapons_line = ""
-            if i < len(lines):
-                weapons_line = lines[i].strip()
-
-            weapons = parse_weapons_line(weapons_line)
-
-            loadouts.append(UnitLoadout(
-                name=name,
-                size=size,
-                quality=quality,
-                defense=defense,
-                points=points,
-                rules=rules,
-                weapons=weapons,
-                raw_header=header_line,
-                raw_weapons=weapons_line,
-            ))
-
-        i += 1
-
+    loadouts: List[UnitLoadout] = []
+    for faction, lines in read_loadout_groups(filepath)[1]:
+        loadouts.extend(parse_lines(lines, faction))
     return loadouts
 
 
-def bucket_loadouts(loadouts: List[UnitLoadout]) -> Dict[str, List[UnitLoadout]]:
+def bucket_loadouts(loadouts: List[UnitLoadout],
+                    merge_units: bool = False) -> Dict[str, List[UnitLoadout]]:
     """Group loadouts by their effective key."""
     buckets: Dict[str, List[UnitLoadout]] = defaultdict(list)
 
     for lo in loadouts:
-        key = lo.effective_key()
+        key = lo.effective_key(merge_units)
         buckets[key].append(lo)
 
     return buckets
@@ -456,22 +391,20 @@ def bucket_loadouts(loadouts: List[UnitLoadout]) -> Dict[str, List[UnitLoadout]]
 def select_representative(bucket: List[UnitLoadout]) -> UnitLoadout:
     """Select a representative loadout from a bucket.
 
-    Strategy: Pick the one with median points (or lowest if tied).
-    This gives a "typical" loadout from the bucket.
+    Members play identically, so the cheapest one is the one worth taking.
     """
-    sorted_bucket = sorted(bucket, key=lambda x: (x.points, x.name))
-    mid = len(sorted_bucket) // 2
-    return sorted_bucket[mid]
+    return min(bucket, key=lambda x: (x.points, x.name))
 
 
 def format_bucket_header(rep: UnitLoadout, bucket_size: int, bucket_hash: str) -> str:
     """Format header line with bucket info."""
     # Add bucket info to the name
     rules_str = ", ".join(rep.rules) if rep.rules else "-"
+    fid = rep.faction_id()
+    fid_tag = f" [FID:{fid}]" if fid else ""
 
-    # Format: Name [BKT:hash] [size] Q#+ D#+ | pts | rules
-    # Include points range if bucket has multiple loadouts
-    return (f"{rep.name} [BKT:{bucket_hash}] [{rep.size}] "
+    # Format: Name [FID:id] [BKT:hash] [size] Q#+ D#+ | pts | rules
+    return (f"{rep.base_name()}{fid_tag} [BKT:{bucket_hash}] [{rep.size}] "
             f"Q{rep.quality}+ D{rep.defense}+ | {rep.points}pts | {rules_str}")
 
 
@@ -482,10 +415,14 @@ def format_weapons_line(weapons: List[Weapon]) -> str:
     return ", ".join(str(w) for w in weapons)
 
 
-def reduce_loadouts(input_path: Path, output_path: Path) -> Dict[str, Any]:
+def reduce_loadouts(input_path: Path, output_path: Path,
+                    merge_units: bool = False) -> Dict[str, Any]:
     """Main reduction function."""
     print(f"Reading loadouts from: {input_path}")
-    loadouts = parse_loadout_file(input_path)
+    is_factions_json, groups = read_loadout_groups(input_path)
+    loadouts: List[UnitLoadout] = []
+    for faction, lines in groups:
+        loadouts.extend(parse_lines(lines, faction))
     print(f"  Parsed {len(loadouts)} loadouts")
 
     if not loadouts:
@@ -499,18 +436,17 @@ def reduce_loadouts(input_path: Path, output_path: Path) -> Dict[str, Any]:
 
     # Bucket all loadouts
     print("\nBucketing loadouts by effective rules...")
-    buckets = bucket_loadouts(loadouts)
+    buckets = bucket_loadouts(loadouts, merge_units)
     print(f"  Created {len(buckets)} buckets from {len(loadouts)} loadouts")
 
-    # Select representatives and build output
-    output_lines = []
+    # Select representatives and build output, in input order, per faction
+    faction_lines: Dict[str, List[str]] = {f: [] for f, _ in groups}
     bucket_stats = []
 
     used_hashes: set = set()
-    for key in sorted(buckets.keys()):
-        bucket = buckets[key]
+    for key, bucket in buckets.items():
         rep = select_representative(bucket)
-        bucket_hash = rep.bucket_hash()
+        bucket_hash = rep.bucket_hash(merge_units)
         # 8 hex digits = 32 bits; with millions of buckets a few collide.
         # Re-salt so every bucket in the file gets its own tag.
         salt = 0
@@ -530,15 +466,30 @@ def reduce_loadouts(input_path: Path, output_path: Path) -> Dict[str, Any]:
         })
 
         # Format output
+        # The weapons line is written as read: the parser already reads it.
         header = format_bucket_header(rep, len(bucket), bucket_hash)
-        weapons = format_weapons_line(rep.weapons)
-
-        output_lines.append(header)
-        output_lines.append(weapons)
-        output_lines.append("")  # Blank line between units
+        weapons = rep.raw_weapons or "-"
+        faction_lines.setdefault(rep.faction, []).extend([header, weapons, ""])
 
     # Write output
-    output_path.write_text("\n".join(output_lines).rstrip() + "\n", encoding="utf-8")
+    if output_path.suffix.lower() == ".json":
+        if not is_factions_json:
+            print("  Note: input has no faction names; writing one faction named after the file.")
+            faction_lines = {input_path.stem.split(".")[0]: sum(faction_lines.values(), [])}
+        data = {"factions": [
+            {"name": name, "faction_id": next((FID_RE.search(l).group(1) for l in lines
+                                                 if FID_RE.search(l)), ""),
+             "units": lines}
+            for name, lines in faction_lines.items() if lines]}
+        with output_path.open("w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+    else:
+        if is_factions_json:
+            print("  Note: a .txt output loses faction names: casters then get no spells and "
+                  "results are labelled with the file name. Use a .json output to keep them.")
+        out = [l for lines in faction_lines.values() for l in lines]
+        output_path.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
     print(f"\nWrote {len(buckets)} bucketed loadouts to: {output_path}")
 
     # Calculate and display stats
@@ -600,7 +551,14 @@ def main():
     parser.add_argument(
         "-o", "--output",
         type=Path,
-        help="Output file path (default: input.reduced.txt)"
+        help="Output file path (default: <input>.reduced.json for a merged-factions "
+             "JSON, else <input>.reduced.txt). A .json output keeps faction names."
+    )
+    parser.add_argument(
+        "--merge-units",
+        action="store_true",
+        help="Also merge identical loadouts of different units in a faction "
+             "(fewer loadouts, but those units then have no results of their own)"
     )
 
     args = parser.parse_args()
@@ -613,9 +571,12 @@ def main():
     output_path = args.output
     if output_path is None:
         stem = input_path.stem.replace(".final.merged", "").replace(".final", "")
-        output_path = input_path.parent / f"{stem}.reduced.txt"
+        with input_path.open(encoding="utf-8-sig") as f:
+            head = f.read(4096)
+        ext = ".json" if head.lstrip().startswith("{") and '"factions"' in head else ".txt"
+        output_path = input_path.parent / f"{stem}.reduced{ext}"
 
-    reduce_loadouts(input_path, output_path)
+    reduce_loadouts(input_path, output_path, args.merge_units)
     return 0
 
 
