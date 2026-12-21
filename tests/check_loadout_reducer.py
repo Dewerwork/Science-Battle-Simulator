@@ -3,6 +3,7 @@
 Usage: check_loadout_reducer.py   (no arguments, no network)
 """
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -111,5 +112,25 @@ else:
         assert any("| 50pts | Bloodborn, Tough(3)" in l for l in heads), heads
         weapons = [l for l in out["factions"][0]["units"] if l.startswith("Claws")]
         assert "Claws (A2, Blast(3))" in weapons and "Claws (A2, Blast(6))" in weapons, weapons
+
+        # Bucket tags stay unique when the 8-hex hash collides (millions of buckets).
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("sr_reducer", sr_script)
+        sr = importlib.util.module_from_spec(spec)
+        sys.modules["sr_reducer"] = sr
+        spec.loader.exec_module(sr)
+        sr.UnitLoadout.bucket_hash = lambda self, mapper=None: "DEADBEEF"
+        coll = Path(tmp) / "collide.json"
+        argv, sys.argv = sys.argv, [str(sr_script), str(src), "-o", str(coll)]
+        try:
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):
+                sr.main()
+        finally:
+            sys.argv = argv
+        tags = [re.search(r"\[BKT:([0-9A-F]+)\]", l).group(1)
+                for f in json.loads(coll.read_text(encoding="utf-8"))["factions"]
+                for l in f["units"] if "pts |" in l]
+        assert len(tags) == 6 and len(set(tags)) == 6, tags
 
 print("loadout reducer checks passed")
