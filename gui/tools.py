@@ -355,6 +355,9 @@ TOOLS: List[Tool] = [
                  "Compact extended (game stats, 16 B)": ["-E"],
                  "Extended (full stats, 24 B)": ["-e"],
                  "Aggregated (per unit, 128 B/unit)": ["-A"]}),
+             Field("matches", "Matches per matchup", INT, "-n",
+                   help="Blank = 1. More matches average out dice luck; time and file "
+                        "size grow by the same factor. Try 100 for default loadouts"),
              Field("checkpoint", "Checkpoint file", SAVE, "-c", default="checkpoint.bin",
                    filetypes=BIN),
              Field("batch", "Batch size", INT, "-b", help="Default 10000"),

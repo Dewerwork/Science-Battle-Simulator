@@ -38,6 +38,7 @@ struct BatchConfig {
     u32 batch_size = 10000;          // Matchups per batch
     u32 checkpoint_interval = 1000000; // Save progress every N matchups
     u32 num_threads = 0;             // Number of threads (0 = auto-detect)
+    u32 matches_per_matchup = 1;     // Times each ordered pairing is played (best of 3 each)
     bool enable_progress = true;
     ResultFormat format = ResultFormat::Compact;  // Output format
     std::string output_file = "results.bin";
@@ -61,6 +62,9 @@ struct BatchConfig {
     }
 
     bool is_aggregated() const { return format == ResultFormat::Aggregated; }
+
+    // Never 0, so a zeroed config still plays every pairing once
+    u64 repeats() const { return matches_per_matchup ? matches_per_matchup : 1; }
 };
 
 // ==============================================================================
@@ -700,7 +704,8 @@ public:
         if (!in) return CheckpointData{};
 
         // Verify checkpoint matches current configuration
-        u64 expected_total = static_cast<u64>(units_a_count) * units_b_count;
+        // The total includes the repeats, so a run with another count cannot be resumed
+        u64 expected_total = static_cast<u64>(units_a_count) * units_b_count * config_.repeats();
         if (data.total == expected_total &&
             data.units_a_count == units_a_count &&
             data.units_b_count == units_b_count &&
@@ -725,7 +730,8 @@ public:
         }
 
         validate_batch(units_a, units_b, config_.output_file, try_resume);
-        u64 total_matchups = static_cast<u64>(units_a.size()) * units_b.size();
+        const u64 repeats = config_.repeats();
+        u64 total_matchups = static_cast<u64>(units_a.size()) * units_b.size() * repeats;
         u64 resume_from = 0;
         bool resumed = false;
 
@@ -807,13 +813,17 @@ public:
         }
 
         // Calculate starting position if resuming
-        u32 start_i = static_cast<u32>(resume_from / units_b.size());
-        u32 start_j = static_cast<u32>(resume_from % units_b.size());
+        // Results are stored pairing by pairing, with a pairing's repeats next to each other
+        const u64 per_row = static_cast<u64>(units_b.size()) * repeats;
+        u32 start_i = static_cast<u32>(resume_from / per_row);
+        u32 start_j = static_cast<u32>(resume_from % per_row / repeats);
+        u64 start_r = resume_from % per_row % repeats;
 
         // Process all matchups
         for (u32 i = start_i; i < units_a.size(); ++i) {
             u32 j_start = (i == start_i) ? start_j : 0;
             for (u32 j = j_start; j < units_b.size(); ++j) {
+            for (u64 r = (i == start_i && j == start_j) ? start_r : 0; r < repeats; ++r) {
                 matchups.emplace_back(i, j);
 
                 // Process batch when full
@@ -875,6 +885,7 @@ public:
                                         units_a.size(), units_b.size());
                     }
                 }
+            }
             }
         }
 
@@ -941,7 +952,8 @@ public:
     ) {
         validate_batch(units_a,units_b,config_.output_file);
         const size_t num_units = units_a.size();
-        const u64 total_matchups = static_cast<u64>(num_units) * units_b.size();
+        const u64 repeats = config_.repeats();
+        const u64 total_matchups = static_cast<u64>(num_units) * units_b.size() * repeats;
 
         // Chunk size for L3 cache optimization
         // 128 bytes per AggregatedUnitResult, target ~10MB working set = ~80K units
@@ -983,6 +995,7 @@ public:
             // Process all matchups for this chunk of units
             for (u32 i = chunk_start; i < chunk_end; ++i) {
                 for (u32 j = 0; j < units_b.size(); ++j) {
+                for (u64 r = 0; r < repeats; ++r) {
                     matchups.emplace_back(i, j);
 
                     // Process batch when full
@@ -1003,6 +1016,7 @@ public:
                             progress({done, total_matchups, rate, elapsed, remaining, false, &game_stats_});
                         }
                     }
+                }
                 }
             }
 

@@ -26,6 +26,13 @@ with tempfile.TemporaryDirectory() as folder:
     exclusions = (root / "smoke.bin.excluded.tsv").read_text()
     if "Spawn" not in exclusions or "Odd Rule" not in exclusions or "# excluded\t2" not in exclusions:
         raise RuntimeError(exclusions)
+    run(batch, "units.txt", "-t", "1", "-q", "-o", "repeat.bin", "-n", "3")
+    repeated = (root / "repeat.bin").read_bytes()
+    pairs = [(int.from_bytes(repeated[i:i+4], "little"), int.from_bytes(repeated[i+4:i+8], "little") & 0xFFFFF)
+             for i in range(16, len(repeated), 8)]
+    if pairs != [(a, b) for a in (0, 3) for b in (0, 3) for _ in range(3)]:
+        raise RuntimeError(f"Expected each pairing three times in a row, got {pairs}")
+    run(batch, "units.txt", "-q", "-o", "bad.bin", "-n", "0", fails=True)
     manifest = "chunks/manifest.txt"
     run(chunk, "plan", "units.txt", "-n", "1", "-o", "chunks")
     run(chunk, "run", manifest, "--all", "-t", "1")

@@ -103,6 +103,9 @@ class CommandLines(unittest.TestCase):
             self.build("batch_sim", units="u.txt", format="Compact extended (game stats, 16 B)",
                        threads="4", resume=True),
             ["u.txt", "-o", "results.bin", "-E", "-c", "checkpoint.bin", "-t", "4", "-r"])
+        self.assertEqual(
+            self.build("batch_sim", units="u.txt", matches="100"),
+            ["u.txt", "-o", "results.bin", "-n", "100", "-c", "checkpoint.bin"])
 
     def test_battle_sim_modes(self):
         self.assertEqual(self.build("battle_sim", mode="Demo"), ["-d", "-n", "10000"])

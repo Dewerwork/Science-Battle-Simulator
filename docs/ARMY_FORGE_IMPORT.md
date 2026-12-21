@@ -25,6 +25,11 @@ build/batch_sim default_loadouts.json -o defaults.bin
 build/analyze_results csv-stats defaults.bin default_loadouts.json defaults.csv
 ```
 
+One match per pairing leaves visible dice luck in the results. Add `-n <count>` to
+`batch_sim` to play every pairing that many times (each a best of 3); `-n 100` takes
+100 times as long and writes a 100 times larger results file, and the analysis tools
+then report win rates over all of those matches.
+
 Writing `.json` keeps each unit's faction name in the results (`.txt` works too, but every
 unit is then labelled with the file name). With the 48 v3.6.1 books this is 1,087 units;
 units with rules the parser doesn't know yet are listed in `defaults.bin.excluded.tsv`
