@@ -323,7 +323,9 @@ TOOLS: List[Tool] = [
                    help="Default: docs/special_rules_buckets.xlsx"),
          ]),
     Tool("bucket_json", DATA, "Bucket file to JSON", "scripts/bucket_reduced_to_json.py",
-         SCRIPT, "Convert a .bucket_reduced.txt file to JSON.",
+         SCRIPT, "Convert a .bucket_reduced.txt file to a structured JSON (one object per unit) "
+         "for reading. The simulator and reducers cannot read it. Default output: "
+         "<input>.structured.json.",
          fields=[
              Field("input", "Bucket reduced file", FILE, None, True, filetypes=TXT),
              Field("out", "Output JSON", SAVE, "-o", filetypes=JSON),

@@ -333,6 +333,11 @@ def read_loadout_groups(filepath: Path) -> Tuple[bool, List[Tuple[str, List[str]
         if isinstance(data, dict) and isinstance(data.get("units"), list) and \
                 all(isinstance(u, str) for u in data["units"]):
             return False, [("", list(data["units"]))]
+        if isinstance(data, dict) and isinstance(data.get("units"), list) and data["units"] \
+                and isinstance(data["units"][0], dict):
+            raise SystemExit(f"Error: {filepath} is a structured unit list from "
+                             "bucket_reduced_to_json.py and holds no loadout lines. Run on "
+                             "all_factions_merged.json instead.")
         if data is not None:
             raise SystemExit(f"Error: {filepath}: unsupported JSON layout (expected a 'factions' "
                              "list of loadout lines from merge_all_factions.py)")
