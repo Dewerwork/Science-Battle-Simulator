@@ -14,6 +14,12 @@ build/opr_pipeline army_data -o pipeline_output                   # expand loado
 Only the Python standard library is needed. `--save-raw DIR` keeps the raw Army Forge
 JSON, and `--from-file` converts a saved book without network access.
 
+`opr_pipeline` saves its progress to `pipeline_output/pipeline_progress.tsv` after each
+faction. If you stop it, run the same command again and it skips the factions that already
+finished (a faction that was cut off part-way is expanded again from its start). It starts
+over by itself if you change the mode or `-l` limit, or edit a `*_units.json`; pass `--fresh`
+to redo everything anyway.
+
 ## Default loadouts only
 
 To simulate each unit once, as Army Forge lists it with no upgrades, skip `opr_pipeline`:

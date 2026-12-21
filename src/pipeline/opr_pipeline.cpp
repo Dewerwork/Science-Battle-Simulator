@@ -2286,6 +2286,80 @@ FactionPipelineResult OprPipeline::process_json_file(const std::filesystem::path
 // Run Pipeline
 // ==============================================================================
 
+namespace {
+
+// Progress file (TSV) written next to the output so an interrupted run can resume:
+//   settings<TAB><signature of the options that change the output>
+//   done<TAB><input file name><TAB><sha1 of input><TAB><units><TAB><loadouts>
+// A "done" line is only appended after a faction's merged file is written, so a
+// faction that was cut off part-way is simply expanded again.
+struct ProgressEntry {
+    std::string hash;
+    size_t units = 0;
+    size_t loadouts = 0;
+};
+
+std::string progress_settings(const PipelineConfig& c) {
+    std::string s = c.raw_loadout_mode ? "raw" : "grouped";
+    s += " limit=" + std::to_string(c.max_loadouts_per_unit);
+    if (!c.raw_loadout_mode) {
+        s += " attack_agnostic=" + std::to_string(c.attack_agnostic_grouping);
+        s += " rule_agnostic=" + std::to_string(c.rule_agnostic_grouping);
+        s += " points_in_sig=" + std::to_string(c.include_points_in_stage1_signature);
+    }
+    s += " merge=" + std::to_string(c.merge_final_txts);
+    s += " strip_sg=" + std::to_string(c.strip_sg_labels);
+    return s;
+}
+
+std::string file_hash(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return OprPipeline::sha1_hex(content);
+}
+
+std::vector<std::string> split_tabs(const std::string& line) {
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (true) {
+        size_t tab = line.find('\t', start);
+        parts.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+    }
+    return parts;
+}
+
+// Returns the finished factions, or nothing if the file is missing or was made
+// with different settings.
+std::map<std::string, ProgressEntry> read_progress(const std::filesystem::path& path,
+                                                   const std::string& settings,
+                                                   bool& settings_differ) {
+    std::map<std::string, ProgressEntry> done;
+    settings_differ = false;
+    std::ifstream in(path);
+    if (!in) return done;
+    std::string line;
+    bool settings_ok = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        auto parts = split_tabs(line);
+        if (parts.size() == 2 && parts[0] == "settings") {
+            settings_ok = parts[1] == settings;
+            if (!settings_ok) settings_differ = true;
+        } else if (parts.size() == 5 && parts[0] == "done" && settings_ok) {
+            try {
+                done[parts[1]] = {parts[2], std::stoul(parts[3]), std::stoul(parts[4])};
+            } catch (const std::exception&) {
+                // Half-written line from a run that was killed mid-write: ignore it.
+            }
+        }
+    }
+    return settings_ok ? done : std::map<std::string, ProgressEntry>{};
+}
+
+}  // namespace
+
 std::vector<FactionPipelineResult> OprPipeline::run() {
     std::vector<FactionPipelineResult> results;
 
@@ -2324,15 +2398,72 @@ std::vector<FactionPipelineResult> OprPipeline::run() {
               << ", TASKS_PER_UNIT=" << config_.tasks_per_unit << "\n";
     std::cout << "[INFO] RAW_LOADOUT_MODE=" << (config_.raw_loadout_mode ? "true" : "false") << "\n";
 
+    // Resume support: skip factions an earlier run already finished.
+    const auto progress_path = config_.output_dir / kProgressFileName;
+    const std::string settings = progress_settings(config_);
+    std::map<std::string, ProgressEntry> done;
+    if (config_.resume) {
+        bool settings_differ = false;
+        done = read_progress(progress_path, settings, settings_differ);
+        if (settings_differ) {
+            std::cout << "[INFO] " << progress_path.filename().string()
+                      << " was made with different settings; starting over\n";
+        } else if (!done.empty()) {
+            std::cout << "[INFO] Resuming: " << done.size()
+                      << " faction(s) already finished in an earlier run\n";
+        }
+    }
+    // Rewrite the file with only the entries that still apply, so stale entries
+    // (other settings, or --fresh) can't be picked up later.
+    {
+        std::ofstream progress(progress_path, std::ios::trunc);
+        progress << "# opr_pipeline progress: finished factions are skipped on the next run."
+                    " Delete this file or pass --fresh to redo everything.\n";
+        progress << "settings\t" << settings << "\n";
+        for (const auto& [name, e] : done) {
+            progress << "done\t" << name << "\t" << e.hash << "\t" << e.units << "\t"
+                     << e.loadouts << "\n";
+        }
+    }
+
     // Process each input file
+    size_t skipped = 0;
     for (const auto& input_file : input_files) {
+        const std::string key = input_file.filename().string();
+        const std::string hash = file_hash(input_file);
+        auto it = done.find(key);
+        if (it != done.end() && it->second.hash == hash) {
+            std::cout << "[SKIP] " << key << " (finished in an earlier run: "
+                      << it->second.units << " units, " << it->second.loadouts << " loadouts)\n";
+            FactionPipelineResult r;
+            r.faction_name = key;
+            r.resumed = true;
+            r.total_units_processed = it->second.units;
+            r.resumed_loadouts = it->second.loadouts;
+            results.push_back(std::move(r));
+            ++skipped;
+            continue;
+        }
+        if (it != done.end()) {
+            std::cout << "[INFO] " << key << " changed since the earlier run; expanding again\n";
+        }
         try {
             auto result = process_json_file(input_file);
+            size_t loadouts = 0;
+            for (const auto& u : result.unit_results) loadouts += u.total_groups;
+            std::ofstream progress(progress_path, std::ios::app);
+            progress << "done\t" << key << "\t" << hash << "\t" << result.total_units_processed
+                     << "\t" << loadouts << "\n";
+            progress.flush();
+            std::cout << "[SAVED] Progress: " << key << " finished\n";
             results.push_back(std::move(result));
         } catch (const std::exception& e) {
             std::cerr << "[ERROR] Failed to process " << input_file.filename().string()
                       << ": " << e.what() << "\n";
         }
+    }
+    if (skipped > 0) {
+        std::cout << "[INFO] Skipped " << skipped << " faction(s) finished in an earlier run\n";
     }
 
     std::cout << "\n" << std::string(60, '=') << "\n";

@@ -19,6 +19,7 @@
  *   -l <limit>  Max loadouts per unit (0 = no limit, default)
  *   -w <n>      Workers per unit (default: 32)
  *   -t <n>      Tasks per unit (default: 256)
+ *   --fresh     Ignore saved progress and expand every faction again
  *   -q          Quiet mode
  *   -h          Show help
  */
@@ -44,7 +45,10 @@ void print_usage(const char* prog) {
     std::cout << "  -l <limit>  Max loadouts per unit (0 = no limit, default)\n";
     std::cout << "  -w <n>      Workers per unit (default: 32)\n";
     std::cout << "  -t <n>      Tasks per unit (default: 256)\n";
-    std::cout << "  -q          Quiet mode\n";
+    std::cout << "  --fresh     Ignore saved progress and expand every faction again\n";
+    std::cout << "  -q          Quiet mode\n\n";
+    std::cout << "Progress is saved to <output>/pipeline_progress.tsv after each faction.\n";
+    std::cout << "Run the same command again after stopping it and finished factions are skipped.\n";
     std::cout << "  -h          Show help\n\n";
     std::cout << "Examples:\n";
     std::cout << "  " << prog << " ./data/Blessed_Sisters_units.json\n";
@@ -80,6 +84,8 @@ int main(int argc, char* argv[]) {
             config.workers_per_unit = std::stoul(argv[++i]);
         } else if (arg == "-t" && i + 1 < argc) {
             config.tasks_per_unit = std::stoul(argv[++i]);
+        } else if (arg == "--fresh") {
+            config.resume = false;
         } else if (arg == "-q") {
             quiet = true;
         } else if (arg == "-h" || arg == "--help") {
@@ -113,8 +119,11 @@ int main(int argc, char* argv[]) {
     // Summary
     size_t total_units = 0;
     size_t total_loadouts = 0;
+    size_t resumed = 0;
     for (const auto& faction_result : results) {
         total_units += faction_result.total_units_processed;
+        total_loadouts += faction_result.resumed_loadouts;
+        if (faction_result.resumed) ++resumed;
         for (const auto& unit_result : faction_result.unit_results) {
             total_loadouts += unit_result.total_groups;
         }
@@ -122,7 +131,9 @@ int main(int argc, char* argv[]) {
 
     if (!quiet) {
         std::cout << "\n=== Summary ===\n";
-        std::cout << "Factions processed: " << results.size() << "\n";
+        std::cout << "Factions processed: " << results.size();
+        if (resumed > 0) std::cout << " (" << resumed << " finished in an earlier run)";
+        std::cout << "\n";
         std::cout << "Units processed: " << total_units << "\n";
         std::cout << "Total loadouts/groups: " << total_loadouts << "\n";
     }

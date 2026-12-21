@@ -265,7 +265,8 @@ TOOLS: List[Tool] = [
              Field("debug", "Debug output", FLAG, "-d"),
          ]),
     Tool("opr_pipeline", DATA, "Expand loadouts (opr_pipeline)", "opr_pipeline", EXE,
-         "Expand every upgrade combination in *_units.json into simulator loadouts.",
+         "Expand every upgrade combination in *_units.json into simulator loadouts. "
+         "Saves progress after each faction, so a stopped run picks up where it left off.",
          fields=[
              Field("input", "Units JSON file or folder", FILE, None, True, filetypes=JSON,
                    help="A *_units.json file, or a folder of them (use the folder button)"),
@@ -276,6 +277,8 @@ TOOLS: List[Tool] = [
              Field("limit", "Max loadouts per unit", INT, "-l", help="0 or blank = no limit"),
              Field("workers", "Workers per unit", INT, "-w", help="Default 32"),
              Field("tasks", "Tasks per unit", INT, "-t", help="Default 256"),
+             Field("fresh", "Start over (ignore saved progress)", FLAG, "--fresh",
+                   help="Progress is saved after each faction; re-running skips finished ones"),
              Field("quiet", "Quiet", FLAG, "-q"),
          ]),
     Tool("merge_factions", DATA, "Merge all factions", "scripts/merge_all_factions.py", SCRIPT,
