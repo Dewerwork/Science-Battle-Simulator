@@ -272,6 +272,9 @@ if(BUILD_TESTING)
         add_test(NAME find_missing_rules COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_find_missing_rules.py $<TARGET_FILE:batch_sim>)
         add_test(NAME gui_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gui_tools.py)
+        add_test(NAME analysis_suite COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_analysis_suite.py
+            $<TARGET_FILE:batch_sim> $<TARGET_FILE:analyze_results>)
         add_executable(test_army_forge_pipeline
             tests/test_army_forge_pipeline.cpp src/pipeline/opr_pipeline.cpp)
         target_include_directories(test_army_forge_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/include)
