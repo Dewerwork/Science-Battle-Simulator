@@ -161,6 +161,7 @@ TXT = [("Text files", "*.txt"), ("All files", "*.*")]
 JSON = [("JSON files", "*.json"), ("All files", "*.*")]
 TXT_JSON = [("Units files", "*.txt *.json"), ("All files", "*.*")]
 BIN = [("Result files", "*.bin"), ("All files", "*.*")]
+TSV = [("TSV files", "*.tsv"), ("All files", "*.*")]
 CSV = [("CSV files", "*.csv"), ("All files", "*.*")]
 XLSX = [("Excel files", "*.xlsx"), ("All files", "*.*")]
 PDF = [("PDF files", "*.pdf"), ("All files", "*.*")]
@@ -562,6 +563,10 @@ TOOLS: List[Tool] = [
              Field("out", "Output folder", DIR, "-o", True, "analysis_out"),
              Field("analyzer", "analyze_results program", FILE, "--analyzer",
                    help="Blank: the build folder the GUI uses (see Settings)"),
+             Field("members", "Members list (reduced runs)", FILE, "--members",
+                   filetypes=TSV,
+                   help="<reduced>.members.tsv from the bucket reducer: every merged unit, "
+                        "faction and points value gets its loadout's results"),
              Field("pairs", "Also write every pairing (large CSV)", FLAG, "--pairs-csv"),
          ]),
     Tool("combat_bin", ANALYZE, "View combat log (.bin)", "parse_combat_bin.py", SCRIPT,

@@ -39,6 +39,15 @@ Head-to-head tables (default, -E or -e results only):
   h2h_traits.csv         which trait differences win matchups (points-adjusted)
   h2h_pairs.csv          every pairing (only with --pairs-csv; large)
 
+Reduced unit files: pass --members <reduced>.members.tsv (written by
+docs/reduce_loadouts_by_bucket.py) and the per-unit tables get one row for
+every unit, faction and points value a simulated loadout stands for, each with
+that loadout's results and its own points (so value, fair points, faction and
+rule tables count the merged units too). units.csv then also has bucket,
+loadouts (how many original loadouts the row covers) and is_representative.
+Head-to-head tables stay one row per simulated loadout; members.csv lists
+which units each simulated loadout stands for.
+
 Usage:
   python scripts/analysis_suite.py results.bin units.txt -o analysis_out
   python scripts/analysis_suite.py h2h.bin units.txt --pairs-csv
@@ -174,25 +183,46 @@ def rule_name(rule: str) -> str:
     return re.sub(r"\s*\(.*\)$", "", rule).strip()
 
 
-def read_unit_text(units_file: Path) -> dict[int, tuple[list[str], list[str]]]:
-    """unit_id (position in file) -> (unit rules, weapon rules)."""
-    lines = units_file.read_text(encoding="utf-8").splitlines()
+def read_unit_lines(units_file: Path) -> list[tuple[str, list[str]]]:
+    """(faction name, loadout lines) groups, for .txt files and the JSON layouts
+    of merge_all_factions.py and the reducers ({"factions": [{"name", "units"}]})."""
+    content = units_file.read_text(encoding="utf-8-sig")
+    if content.lstrip().startswith("{"):
+        data = json.loads(content)
+        if isinstance(data, dict) and isinstance(data.get("factions"), list):
+            return [(f.get("name", ""), [str(u) for u in f.get("units", [])])
+                    for f in data["factions"]]
+        if isinstance(data, dict) and isinstance(data.get("units"), list):
+            return [("", [u for u in data["units"] if isinstance(u, str)])]
+    return [("", content.splitlines())]
+
+
+def read_unit_text(units_file: Path) -> dict[int, dict]:
+    """unit_id (position in file) -> unit rules, weapon rules, bucket, file faction."""
     result, uid = {}, 0
-    for i, line in enumerate(lines):
-        if "[FID:" not in line:
-            continue
+    for faction, lines in read_unit_lines(units_file):
+        for i, line in enumerate(lines):
+            if "[FID:" not in line:
+                continue
+            result[uid] = parse_unit_text(line, lines[i + 1] if i + 1 < len(lines) else "")
+            result[uid]["file_faction"] = faction
+            uid += 1
+    return result
+
+
+def parse_unit_text(line: str, weapons: str) -> dict:
+    if True:
         parts = line.split("|", 2)
         rules = [rule_name(r) for r in split_rules(parts[2])] if len(parts) > 2 else []
-        weapons = lines[i + 1] if i + 1 < len(lines) else ""
         wrules = set()
         for inner in re.findall(r"\(([^()]*(?:\([^()]*\)[^()]*)*)\)", weapons):
             for r in split_rules(inner):
                 name = rule_name(r)
                 if name and not re.fullmatch(r"A\d+", name):
                     wrules.add(name)
-        result[uid] = ([r for r in rules if r], sorted(wrules))
-        uid += 1
-    return result
+        bkt = re.search(r"\[BKT:([0-9A-Fa-f]+)\]", line)
+        return dict(unit_rules=[r for r in rules if r], weapon_rules=sorted(wrules),
+                    bucket=bkt.group(1).upper() if bkt else "")
 
 
 def read_header(path: Path) -> tuple[int, int, int]:
@@ -361,9 +391,17 @@ def load(results: Path, units_file: Path, traits: str | None, analyzer: str | No
     if pairs is not None:   # keep rows in the same order as the pair arrays
         df = df.set_index("unit_id").loc[pairs["unit_ids"]].reset_index()
     text = read_unit_text(units_file)
-    df["unit_rules"] = [text.get(u, ([], []))[0] for u in df.unit_id]
-    df["weapon_rules"] = [text.get(u, ([], []))[1] for u in df.unit_id]
-    df["faction"] = df.faction_id.map(FID_TO_FACTION).fillna(df.faction_id)
+    if len(text) != len(tr):
+        print(f"Warning: found {len(text)} unit headers in {units_file} but the simulator "
+              f"read {len(tr)} units; rule and bucket columns may be misaligned.")
+    blank = dict(unit_rules=[], weapon_rules=[], bucket="", file_faction="")
+    info = [text.get(u, blank) for u in df.unit_id]
+    df["unit_rules"] = [t["unit_rules"] for t in info]
+    df["weapon_rules"] = [t["weapon_rules"] for t in info]
+    df["bucket"] = [t["bucket"] for t in info]
+    file_faction = pd.Series([faction_label(t["file_faction"]) for t in info], index=df.index)
+    df["faction"] = df.faction_id.map(FID_TO_FACTION).fillna(
+        file_faction.where(file_faction != "")).fillna(df.faction_id)
     df = df.rename(columns={"ai_type": "sim_class"})
     df["win_rate"] = 100 * df.wins / df.matchups
     df["game_win_rate"] = 100 * df.games_won / (df.games_won + df.games_lost).clip(lower=1)
@@ -371,6 +409,58 @@ def load(results: Path, units_file: Path, traits: str | None, analyzer: str | No
     df["tough"] = (df.wounds / df.models).round(1)
     df["has_weapons"] = (df.shooting_damage + df.melee_damage) > 0
     return df.drop(columns=["points_bin"]), pairs
+
+
+def faction_label(name: str) -> str:
+    return re.sub(r"^GF\s*-\s*", "", name or "").strip()
+
+
+def expand_members(df: pd.DataFrame, members_file: Path, out: Path) -> pd.DataFrame:
+    """One row per (unit, faction, points) a simulated loadout stands for.
+
+    The members TSV (docs/reduce_loadouts_by_bucket.py) has one row per original
+    loadout: bkt, rep, faction, faction_id, unit, uid, points. Every original
+    loadout in a bucket played exactly the representative's games, so it gets
+    the representative's results; name, faction and points become its own.
+    """
+    m = pd.read_csv(members_file, sep="\t", dtype=str, keep_default_na=False,
+                    quoting=3)
+    need = {"bkt", "rep", "faction", "faction_id", "unit", "points"}
+    if not need <= set(m.columns):
+        sys.exit(f"{members_file}: not a members file (needs columns {sorted(need)})")
+    m["bkt"] = m.bkt.str.upper()
+    m["points"] = pd.to_numeric(m.points, errors="coerce").fillna(0).astype(int)
+    m["rep"] = m.rep == "1"
+    groups = (m.groupby(["bkt", "faction", "faction_id", "unit", "points"], sort=False)
+               .agg(loadouts=("rep", "size"), is_representative=("rep", "any"))
+               .reset_index())
+    if (df.bucket == "").all():
+        sys.exit("The units file has no [BKT:] tags, so --members cannot be matched. "
+                 "Use the reduced file the members list was written with.")
+    known = set(groups.bkt)
+    missing = df[~df.bucket.isin(known)]
+    if len(missing):
+        sys.exit(f"{len(missing)} simulated loadouts have a bucket that is not in "
+                 f"{members_file} (e.g. {missing.name.iloc[0]} [BKT:{missing.bucket.iloc[0]}]). "
+                 "Was the members file written with this reduced file?")
+    unsimulated = groups[~groups.bkt.isin(set(df.bucket))]
+    keep = df.drop(columns=["name", "faction_id", "faction", "points"])
+    x = keep.merge(groups.rename(columns={"bkt": "bucket", "unit": "name",
+                                          "faction": "member_faction"}),
+                   on="bucket", how="inner")
+    x["faction"] = x.faction_id.map(FID_TO_FACTION).fillna(x.member_faction.map(faction_label))
+    x.loc[x.faction == "", "faction"] = x.faction_id
+    x = x.drop(columns=["member_faction"])
+    groups.rename(columns={"bkt": "bucket"}).merge(
+        df[["bucket", "unit_id", "name", "faction", "points"]].rename(columns={
+            "name": "simulated_as", "faction": "simulated_faction",
+            "points": "simulated_points"}), on="bucket", how="left").astype(
+        {"unit_id": "Int64", "simulated_points": "Int64"}).to_csv(out / "members.csv", index=False)
+    print(f"Members: {len(df)} simulated loadouts stand for {len(x)} unit/points rows "
+          f"({int(groups.loadouts.sum())} original loadouts)"
+          + (f"; {len(unsimulated)} rows have no results (their loadout was excluded "
+             "from the run)" if len(unsimulated) else ""))
+    return x
 
 
 # ----------------------------------------------------------------------------- stats
@@ -502,7 +592,8 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
         "objective_rounds", "underdog_win_rate", "underdog_matchups", "overdog_win_rate",
         "overdog_matchups"] + [f"win_rate_vs_{b}" for b in BRACKETS] + [
         "wounds_dealt_vs_cost", "wounds_received_vs_cost", "playstyle", "unit_rules",
-        "weapon_rules"]
+        "weapon_rules"] + [c for c in ("bucket", "loadouts", "is_representative")
+                           if c in df.columns and "loadouts" in df.columns]
     units[unit_cols].sort_values("value_pp", ascending=False).round(3).to_csv(
         out / "units.csv", index=False)
 
@@ -967,6 +1058,8 @@ def main() -> None:
     ap.add_argument("--analyzer", help="path to analyze_results")
     ap.add_argument("--pairs-csv", action="store_true",
                     help="also write h2h_pairs.csv, one row per pairing (large)")
+    ap.add_argument("--members", help="<reduced>.members.tsv from reduce_loadouts_by_bucket.py: "
+                    "give every merged unit, faction and points value its loadout's results")
     args = ap.parse_args()
     global np, pd
     try:
@@ -977,7 +1070,8 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     df, pairs = load(Path(args.results), Path(args.units), args.traits, args.analyzer, out)
-    s = analyse(df, out)
+    per_unit = expand_members(df, Path(args.members), out) if args.members else df
+    s = analyse(per_unit, out)
     if pairs is not None:
         s["head_to_head"] = analyse_h2h(df, pairs, out, args.pairs_csv)
         (out / "summary.json").write_text(json.dumps(s, indent=2, default=float))
