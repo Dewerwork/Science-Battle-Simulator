@@ -9,6 +9,7 @@
 #include "pipeline/opr_pipeline.hpp"
 #include "parser/unit_parser.hpp"
 #include "core/faction_rules.hpp"
+#include "core/spell_registry.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -246,6 +247,12 @@ int main(int argc, char* argv[]) {
         }
         CHECK(files == books.size(), "one merged file per book");
     }
+
+    // --- Casters in all_factions_merged.json keep their spells ------------------
+    // merge_all_factions.py names factions "GF - <book>"; the spell lookup must match.
+    SpellRegistry::instance().initialize();
+    CHECK(SpellRegistry::instance().get_faction_spells("GF - Daemons of War") != nullptr,
+          "spells found for a merged-file faction name");
 
     // --- Grouped mode (-g) prints real loadouts ---------------------------------
     // Each supergroup line must play like one of the unit's raw loadouts. It used to
