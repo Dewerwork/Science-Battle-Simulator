@@ -59,6 +59,25 @@ with tempfile.TemporaryDirectory() as tmp:
     for l in alpha + beta:
         assert "[UID:" not in l and l.count("[BKT:") == 1 and l.count("[FID:") == 1, l
 
+    # Members list: one row per original loadout, pointing at its bucket.
+    members = (Path(tmp) / "all_factions_merged.reduced.json.members.tsv").read_text(encoding="utf-8").splitlines()
+    assert members[0].split("\t") == ["bkt", "rep", "faction", "faction_id", "unit", "uid", "points"], members[0]
+    rows = [m.split("\t") for m in members[1:]]
+    assert len(rows) == 9, len(rows)
+    squad_rows = [r for r in rows if r[4] == "Squad" and r[5] in ("00000001", "00000002")]
+    assert squad_rows[0][0] == squad_rows[1][0] and {r[1] for r in squad_rows} == {"0", "1"}, squad_rows
+
+    # --merge-identical: identical loadouts of other units and factions merge too.
+    subprocess.run([sys.executable, str(script), str(src), "--merge-identical", "-o",
+                    str(Path(tmp) / "ident.json")], check=True, stdout=subprocess.DEVNULL)
+    ident = json.loads((Path(tmp) / "ident.json").read_text(encoding="utf-8"))
+    heads = [l for f in ident["factions"] for l in f["units"] if "pts |" in l]
+    strider = [l for l in heads if l.endswith("| Strider, Tough(3)")]
+    assert len(strider) == 1, strider    # Rider 6, Other Rider 8 and Beta's Rider 9 are one
+    rows = [m.split("\t") for m in (Path(tmp) / "ident.json.members.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+    bkt = {r[0] for r in rows if r[5] in ("00000006", "00000008", "00000009")}
+    assert len(bkt) == 1, rows
+
     # A .txt made by reading the JSON as text is refused, not reduced.
     bad = Path(tmp) / "quoted.txt"
     bad.write_text("\n".join(json.dumps(l) + "," for l in factions["factions"][0]["units"]))

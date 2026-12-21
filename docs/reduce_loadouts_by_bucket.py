@@ -41,6 +41,7 @@ NOOP_RULES = {
 
 TAG_RE = re.compile(r"\s*\[(?:UID|BKT|FID):[0-9A-Fa-f]+\]")
 FID_RE = re.compile(r"\[FID:([0-9A-Fa-f]+)\]")
+UID_RE = re.compile(r"\[UID:([0-9A-Fa-f]+)\]")
 
 
 def rule_token(rule: str) -> str:
@@ -118,16 +119,26 @@ class UnitLoadout:
         m = FID_RE.search(self.name)
         return m.group(1).upper() if m else ""
 
-    def effective_key(self, merge_units: bool = False) -> str:
+    def is_caster(self) -> bool:
+        return any(rule_token(r) == "caster" for r in self.rules)
+
+    def effective_key(self, scope: str = "unit") -> str:
         """Key that is equal only for loadouts the simulator plays identically.
 
-        Faction is always part of it (casters get their faction's spells, and
-        results are reported per faction); the unit name is too unless
-        merge_units is set, so every unit keeps its own results.
+        scope "unit" (default): faction and unit name are part of the key, so
+        every unit keeps entries of its own.
+        "faction": merge identical loadouts of different units in a faction.
+        "identical": merge across units and factions too. A caster keeps its
+        faction in the key: the simulator gives casters their faction's spells,
+        the only place it uses the faction.
         """
-        who = self.faction or self.faction_id()
-        if not merge_units:
-            who += "|" + self.base_name()
+        faction = self.faction or self.faction_id()
+        if scope == "unit":
+            who = faction + "|" + self.base_name()
+        elif scope == "faction" or self.is_caster():
+            who = faction
+        else:
+            who = ""
         stats = f"{who}||Q{self.quality}+|D{self.defense}+|S={self.size}"
 
         # Normalize and sort rules (groups similar rules like Flying/Strider)
@@ -145,9 +156,9 @@ class UnitLoadout:
 
         return f"{stats}||RULES={rules_str}||W={weapons_str}"
 
-    def bucket_hash(self, merge_units: bool = False) -> str:
+    def bucket_hash(self, scope: str = "unit") -> str:
         """Short hash for bucket identification."""
-        return hashlib.sha1(self.effective_key(merge_units).encode()).hexdigest()[:8].upper()
+        return hashlib.sha1(self.effective_key(scope).encode()).hexdigest()[:8].upper()
 
 
 # Regex patterns for parsing
@@ -377,12 +388,12 @@ def parse_loadout_file(filepath: Path) -> List[UnitLoadout]:
 
 
 def bucket_loadouts(loadouts: List[UnitLoadout],
-                    merge_units: bool = False) -> Dict[str, List[UnitLoadout]]:
+                    scope: str = "unit") -> Dict[str, List[UnitLoadout]]:
     """Group loadouts by their effective key."""
     buckets: Dict[str, List[UnitLoadout]] = defaultdict(list)
 
     for lo in loadouts:
-        key = lo.effective_key(merge_units)
+        key = lo.effective_key(scope)
         buckets[key].append(lo)
 
     return buckets
@@ -393,7 +404,7 @@ def select_representative(bucket: List[UnitLoadout]) -> UnitLoadout:
 
     Members play identically, so the cheapest one is the one worth taking.
     """
-    return min(bucket, key=lambda x: (x.points, x.name))
+    return min(bucket, key=lambda x: (x.points, x.faction, x.base_name(), x.name))
 
 
 def format_bucket_header(rep: UnitLoadout, bucket_size: int, bucket_hash: str) -> str:
@@ -415,8 +426,13 @@ def format_weapons_line(weapons: List[Weapon]) -> str:
     return ", ".join(str(w) for w in weapons)
 
 
-def reduce_loadouts(input_path: Path, output_path: Path,
-                    merge_units: bool = False) -> Dict[str, Any]:
+def members_path(output_path: Path) -> Path:
+    return output_path.with_name(output_path.name + ".members.tsv") \
+        if output_path.suffix == "" else output_path.with_suffix(output_path.suffix + ".members.tsv")
+
+
+def reduce_loadouts(input_path: Path, output_path: Path, scope: str = "unit",
+                    write_members: bool = True) -> Dict[str, Any]:
     """Main reduction function."""
     print(f"Reading loadouts from: {input_path}")
     is_factions_json, groups = read_loadout_groups(input_path)
@@ -436,7 +452,10 @@ def reduce_loadouts(input_path: Path, output_path: Path,
 
     # Bucket all loadouts
     print("\nBucketing loadouts by effective rules...")
-    buckets = bucket_loadouts(loadouts, merge_units)
+    keys = [lo.effective_key(scope) for lo in loadouts]
+    buckets: Dict[str, List[UnitLoadout]] = defaultdict(list)
+    for key, lo in zip(keys, loadouts):
+        buckets[key].append(lo)
     print(f"  Created {len(buckets)} buckets from {len(loadouts)} loadouts")
 
     # Select representatives and build output, in input order, per faction
@@ -444,9 +463,12 @@ def reduce_loadouts(input_path: Path, output_path: Path,
     bucket_stats = []
 
     used_hashes: set = set()
+    bucket_tag: Dict[str, str] = {}
+    rep_of: Dict[str, UnitLoadout] = {}
     for key, bucket in buckets.items():
         rep = select_representative(bucket)
-        bucket_hash = rep.bucket_hash(merge_units)
+        rep_of[key] = rep
+        bucket_hash = rep.bucket_hash(scope)
         # 8 hex digits = 32 bits; with millions of buckets a few collide.
         # Re-salt so every bucket in the file gets its own tag.
         salt = 0
@@ -454,6 +476,7 @@ def reduce_loadouts(input_path: Path, output_path: Path,
             salt += 1
             bucket_hash = hashlib.sha1(f"{key}#{salt}".encode()).hexdigest()[:8].upper()
         used_hashes.add(bucket_hash)
+        bucket_tag[key] = bucket_hash
 
         # Track stats
         points_range = (min(lo.points for lo in bucket), max(lo.points for lo in bucket))
@@ -491,6 +514,21 @@ def reduce_loadouts(input_path: Path, output_path: Path,
         out = [l for lines in faction_lines.values() for l in lines]
         output_path.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
     print(f"\nWrote {len(buckets)} bucketed loadouts to: {output_path}")
+
+    if write_members:
+        # One row per original loadout: which bucket stands for it. The analysis
+        # step (scripts/analysis_suite.py --members) uses it to give every original
+        # loadout its bucket's results under its own unit, faction and points.
+        mpath = members_path(output_path)
+        clean = lambda t: str(t).replace("\t", " ").replace("\n", " ")  # noqa: E731
+        with mpath.open("w", encoding="utf-8", newline="\n") as f:
+            f.write("bkt\trep\tfaction\tfaction_id\tunit\tuid\tpoints\n")
+            for key, lo in zip(keys, loadouts):
+                uid = UID_RE.search(lo.name)
+                f.write(f"{bucket_tag[key]}\t{int(rep_of[key] is lo)}\t{clean(lo.faction)}\t"
+                        f"{lo.faction_id()}\t{clean(lo.base_name())}\t"
+                        f"{uid.group(1) if uid else ''}\t{lo.points}\n")
+        print(f"Wrote the members of every bucket to: {mpath}")
 
     # Calculate and display stats
     reduction_pct = (1 - len(buckets) / len(loadouts)) * 100 if loadouts else 0
@@ -554,11 +592,23 @@ def main():
         help="Output file path (default: <input>.reduced.json for a merged-factions "
              "JSON, else <input>.reduced.txt). A .json output keeps faction names."
     )
-    parser.add_argument(
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
         "--merge-units",
         action="store_true",
-        help="Also merge identical loadouts of different units in a faction "
-             "(fewer loadouts, but those units then have no results of their own)"
+        help="Also merge identical loadouts of different units in a faction"
+    )
+    scope.add_argument(
+        "--merge-identical",
+        action="store_true",
+        help="Merge identical loadouts across units and factions too (casters stay "
+             "per faction: spells). Give the analysis the .members.tsv file so every "
+             "unit gets its results back."
+    )
+    parser.add_argument(
+        "--no-members",
+        action="store_true",
+        help="Don't write <output>.members.tsv (the list of loadouts in each bucket)"
     )
 
     args = parser.parse_args()
@@ -576,7 +626,8 @@ def main():
         ext = ".json" if head.lstrip().startswith("{") and '"factions"' in head else ".txt"
         output_path = input_path.parent / f"{stem}.reduced{ext}"
 
-    reduce_loadouts(input_path, output_path, args.merge_units)
+    scope = "identical" if args.merge_identical else "faction" if args.merge_units else "unit"
+    reduce_loadouts(input_path, output_path, scope, not args.no_members)
     return 0
 
 

@@ -293,7 +293,10 @@ TOOLS: List[Tool] = [
                    filetypes=[("Loadouts", "*.json *.txt"), ("All files", "*.*")]),
              Field("out", "Output file", SAVE, "-o",
                    help="Default: <input>.reduced.json for all_factions_merged.json, else .reduced.txt"),
-             Field("merge_units", "Also merge across units", FLAG, "--merge-units"),
+             Field("merge", "Merge", MODE, modes={
+                 "Same unit only": [], "Across units in a faction": ["--merge-units"],
+                 "Across units and factions": ["--merge-identical"]},
+                 default="Same unit only"),
          ]),
     Tool("reduce_rules", DATA, "Reduce by rule buckets",
          "docs/reduce_loadouts_by_special_rules_buckets.py", SCRIPT,
