@@ -9,11 +9,13 @@
 #include "pipeline/opr_pipeline.hpp"
 #include "parser/unit_parser.hpp"
 #include "core/faction_rules.hpp"
+#include "core/spell_registry.hpp"
 
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -244,6 +246,63 @@ int main(int argc, char* argv[]) {
             std::cout << "\n";
         }
         CHECK(files == books.size(), "one merged file per book");
+    }
+
+    // --- Casters in all_factions_merged.json keep their spells ------------------
+    // merge_all_factions.py names factions "GF - <book>"; the spell lookup must match.
+    SpellRegistry::instance().initialize();
+    CHECK(SpellRegistry::instance().get_faction_spells("GF - Daemons of War") != nullptr,
+          "spells found for a merged-file faction name");
+
+    // --- Grouped mode (-g) prints real loadouts ---------------------------------
+    // Each supergroup line must play like one of the unit's raw loadouts. It used to
+    // print a weapon group's summed attacks next to its "Nx" count, so the simulator
+    // multiplied attacks twice ("5x razor claws (A10)" for five A2 models).
+    {
+        auto weapon_profile = [](const Unit& u) {
+            std::map<std::string, int> m;
+            for (u8 i = 0; i < u.weapon_count; ++i) {
+                const auto& w = u.weapons[i];
+                m["r" + std::to_string(w.range) + "a" + std::to_string(w.attacks) + "ap" +
+                  std::to_string(w.ap)] += w.count;
+            }
+            std::string s = std::to_string(u.model_count) + ":";
+            for (const auto& [k, c] : m) s += k + "x" + std::to_string(c) + ";";
+            return s;
+        };
+        auto profiles = [&](const std::string& out_dir, bool raw) {
+            PipelineConfig cfg;
+            cfg.input_path = dir.string();
+            cfg.output_dir = out_dir;
+            cfg.raw_loadout_mode = raw;
+            cfg.max_loadouts_per_unit = 0;
+            OprPipeline p(cfg);
+            p.run();
+            std::map<std::string, std::set<std::string>> by_unit;  // unit name -> profiles
+            for (const auto& entry : fs::recursive_directory_iterator(out_dir)) {
+                if (!entry.path().filename().string().ends_with(".final.merged.txt")) continue;
+                for (const auto& u : UnitParser::parse_file(entry.path().string()).units) {
+                    std::string name(u.name.view());
+                    name = name.substr(0, name.find(" - SG"));
+                    name = name.substr(0, name.find(" [UID:"));
+                    by_unit[name].insert(weapon_profile(u));
+                }
+            }
+            return by_unit;
+        };
+        auto raw = profiles((dir / "raw_output").string(), true);
+        auto grouped = profiles((dir / "grouped_output").string(), false);
+        CHECK(!grouped.empty(), "grouped mode wrote loadouts");
+        size_t lines = 0, bad = 0;
+        for (const auto& [unit, ps] : grouped) {
+            for (const auto& p : ps) {
+                ++lines;
+                if (!raw[unit].count(p)) {
+                    if (++bad <= 3) std::cerr << "grouped " << unit << " " << p << " is no raw loadout\n";
+                }
+            }
+        }
+        CHECK(bad == 0, bad << " of " << lines << " grouped weapon profiles match no raw loadout");
     }
 
     if (failures) {

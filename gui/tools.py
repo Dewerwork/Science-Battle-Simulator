@@ -283,10 +283,14 @@ TOOLS: List[Tool] = [
          "all_factions_merged.json, tagging units with faction IDs.",
          fields=[Field("dir", "Pipeline output directory", DIR, None, True, "pipeline_output")]),
     Tool("reduce_bucket", DATA, "Reduce identical loadouts", "docs/reduce_loadouts_by_bucket.py",
-         SCRIPT, "Group effectively identical units in a loadout file.",
+         SCRIPT, "Merge loadouts the simulator plays identically (same faction and unit). "
+         "Give it all_factions_merged.json; the .json output keeps faction names.",
          fields=[
-             Field("input", "Loadout file", FILE, None, True, filetypes=TXT),
-             Field("out", "Output file", SAVE, "-o", help="Default: <input>.reduced.txt"),
+             Field("input", "Loadout file (.json or .txt)", FILE, None, True,
+                   filetypes=[("Loadouts", "*.json *.txt"), ("All files", "*.*")]),
+             Field("out", "Output file", SAVE, "-o",
+                   help="Default: <input>.reduced.json for all_factions_merged.json, else .reduced.txt"),
+             Field("merge_units", "Also merge across units", FLAG, "--merge-units"),
          ]),
     Tool("reduce_rules", DATA, "Reduce by rule buckets",
          "docs/reduce_loadouts_by_special_rules_buckets.py", SCRIPT,
