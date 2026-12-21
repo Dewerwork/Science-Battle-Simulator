@@ -129,6 +129,11 @@ def resolve_command(settings: Settings, tool: T.Tool, values: Dict[str, object])
             if f.kind in (T.FILE, T.SAVE, T.DIR) and v and not Path(v).is_absolute():
                 values[f.name] = str(settings.root / v)
     args = T.build_args(tool, values)
+    if tool.id == "analysis_suite" and "--analyzer" not in args:
+        # The script only looks in <repo>/build; hand it the build the GUI uses.
+        exe = find_executable(settings, "analyze_results")
+        if exe is not None:
+            args += ["--analyzer", str(exe)]
     return program_argv(settings, tool) + args
 
 

@@ -516,7 +516,7 @@ TOOLS: List[Tool] = [
              units_file(),
              Field("out", "Output folder", DIR, "-o", True, "analysis_out"),
              Field("analyzer", "analyze_results program", FILE, "--analyzer",
-                   help="Blank: looked for in build/ and build/Release/"),
+                   help="Blank: the build folder the GUI uses (see Settings)"),
              Field("pairs", "Also write every pairing (large CSV)", FLAG, "--pairs-csv"),
          ]),
     Tool("combat_bin", ANALYZE, "View combat log (.bin)", "parse_combat_bin.py", SCRIPT,
