@@ -65,4 +65,32 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, str(script), str(bad)], capture_output=True, text=True)
     assert r.returncode != 0 and "JSON-quoted" in (r.stdout + r.stderr), r
 
+# --- Special-rules reducer with docs/special_rules_buckets.xlsx -------------------
+try:
+    import pandas  # noqa: F401
+    import openpyxl  # noqa: F401
+except ImportError:
+    print("pandas/openpyxl not installed: special-rules reducer checks skipped")
+else:
+    sr_script = root / "docs" / "reduce_loadouts_by_special_rules_buckets.py"
+    L = lambda uid, pts, rules, weapons="Claws (A2)": [  # noqa: E731
+        f"Beast [UID:{uid:08X}] {A} [1] Q4+ D4+ | {pts}pts | {rules}", weapons, ""]
+    lines = (L(1, 50, "Bloodborn, Tough(3)") + L(2, 55, "Primal, Tough(3)")        # same rule
+             + L(3, 50, "Bloodborn, Tough(6)")                                     # other value
+             + L(4, 50, "Bloodborn, Tough(3), Transport(6)")                       # no effect
+             + L(5, 50, "Flying, Tough(3)") + L(6, 50, "Strider, Tough(3)")        # differ
+             + L(7, 50, "Tough(3)", "Claws (A2, Blast(3))") + L(8, 50, "Tough(3)", "Claws (A2, Blast(6))"))
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "all_factions_merged.json"
+        src.write_text(json.dumps({"factions": [{"name": "GF - Alpha", "units": lines}]}), encoding="utf-8")
+        subprocess.run([sys.executable, str(sr_script), str(src)], check=True, stdout=subprocess.DEVNULL)
+        out = json.loads((Path(tmp) / "all_factions_merged.bucket_reduced.json").read_text(encoding="utf-8"))
+        assert [f["name"] for f in out["factions"]] == ["GF - Alpha"], out
+        heads = [l for l in out["factions"][0]["units"] if "pts |" in l]
+        # 1, 2 and 4 merge (Primal = Bloodborn, Transport does nothing); the rest stay apart.
+        assert len(heads) == 6, heads
+        assert any("| 50pts | Bloodborn, Tough(3)" in l for l in heads), heads
+        weapons = [l for l in out["factions"][0]["units"] if l.startswith("Claws")]
+        assert "Claws (A2, Blast(3))" in weapons and "Claws (A2, Blast(6))" in weapons, weapons
+
 print("loadout reducer checks passed")
