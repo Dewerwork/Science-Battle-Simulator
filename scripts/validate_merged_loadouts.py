@@ -260,6 +260,15 @@ def parse_merged_file(filepath: str) -> List[UnitEntry]:
             data = json.loads(content)
 
             # Parse JSON format from merge_all_factions.py
+            units = data.get("units") if isinstance(data, dict) else None
+            if isinstance(units, list) and units and isinstance(units[0], dict):
+                raise SystemExit(
+                    f"ERROR: {path} is a structured unit list from bucket_reduced_to_json.py "
+                    "(one object per unit) and holds no loadout lines. Validate the "
+                    ".reduced.json or .bucket_reduced.json that the reducers write instead.")
+            if not (isinstance(data, dict) and isinstance(data.get("factions"), list)):
+                raise SystemExit(f"ERROR: {path}: unsupported JSON layout (expected a "
+                                 "'factions' list of loadout lines).")
             line_number = 1
             for faction in data.get("factions", []):
                 faction_name = faction.get("name", "Unknown")

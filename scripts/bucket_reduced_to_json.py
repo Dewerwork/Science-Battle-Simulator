@@ -240,7 +240,7 @@ def main():
     parser.add_argument(
         "-o", "--output",
         type=Path,
-        help="Output JSON file path (default: input with .json extension)"
+        help="Output JSON file path (default: <input>.structured.json; a plain .json name would clash with the reducers' own .bucket_reduced.json loadout files)"
     )
 
     args = parser.parse_args()
@@ -252,7 +252,7 @@ def main():
 
     output_path = args.output
     if output_path is None:
-        output_path = input_path.with_suffix(".json")
+        output_path = input_path.with_suffix(".structured.json")
 
     convert_to_json(input_path, output_path)
     return 0

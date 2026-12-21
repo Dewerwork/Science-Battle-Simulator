@@ -558,6 +558,22 @@ def parse_lines_to_loadouts(lines: List[str]) -> List[UnitLoadout]:
     return loadouts
 
 
+def check_loadout_json(filepath: Path, data) -> None:
+    """Stop with a clear message when a JSON file holds no loadout lines."""
+    if isinstance(data, dict) and isinstance(data.get("factions"), list):
+        return
+    units = data.get("units") if isinstance(data, dict) else None
+    if isinstance(units, list) and units and isinstance(units[0], dict):
+        raise SystemExit(
+            f"Error: {filepath} is a structured unit list from scripts/bucket_reduced_to_json.py "
+            "(one object per unit), which is for reading only and holds no loadout lines. "
+            "Run this script on all_factions_merged.reduced.json (from "
+            "reduce_loadouts_by_bucket.py) or on all_factions_merged.json.")
+    raise SystemExit(
+        f"Error: {filepath}: unsupported JSON layout (expected a 'factions' list of loadout "
+        "lines, as written by merge_all_factions.py or reduce_loadouts_by_bucket.py).")
+
+
 def parse_loadout_file(filepath: Path) -> List[UnitLoadout]:
     """Parse a .json or .txt file containing unit loadouts."""
     loadouts = []
@@ -567,6 +583,7 @@ def parse_loadout_file(filepath: Path) -> List[UnitLoadout]:
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
 
+        check_loadout_json(filepath, data)
         for faction in data.get("factions", []):
             faction_name = faction.get("name", "Unknown")
             lines = faction.get("units", [])
