@@ -24,6 +24,7 @@ namespace battle {
 // Integrates aura processing for faction rules and modifier effects.
 
 class GameRunner {
+    friend class ArmyBattle;   // plays each army activation as a duel (army/army_battle.hpp)
 #ifdef BATTLE_TEST_DICE
     friend struct BattleScenarios;
     friend struct P1Scenarios;
@@ -109,6 +110,7 @@ public:
                     game_result.winner = GameWinner::UnitA;
                 }
                 // Swap stats
+                std::swap(game_result.out_round_a,game_result.out_round_b);
                 std::swap(game_result.a_destroyed,game_result.b_destroyed);
                 std::swap(game_result.a_routed,game_result.b_routed);
                 std::swap(game_result.stats.first_blood_a,game_result.stats.first_blood_b);
@@ -333,6 +335,7 @@ private:
         bool b_ooa = state_.state_b.is_out_of_action();
 
         state_.update_objective_control();
+        state_.note_losses();
 
         bool a_controls = state_.unit_a_controls_objective();
         bool b_controls = state_.unit_b_controls_objective();

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Grimdark army builder</title>
+<meta name="claude:search" content="A tabletop wargame army list builder for Grimdark Future. Pick a faction, 2,000 or 4,000 points, lean towards scoring or killing, and keep or leave out units; it returns one legal army list with a reason for every unit. Teal control panel, roster of unit rows, points strip and enemy coverage bars.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101b1b);--ink:light-dark(#142222,#eaf1f0);--dim:light-dark(#4c5f5f,#a5b8b6);--line:light-dark(#cfdad9,#2c4141);--field:light-dark(#0e4a4c,#0b3638);--on:#f3fbfa;--hot:light-dark(#c8420a,#ff8a4f);--tint:light-dark(#e4f0ef,#1a2d2d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Impact,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,50px)}h2{font-size:30px}h3{font-size:22px}
+p{margin:0;max-width:68ch}
+.band{padding:clamp(22px,3vw,40px) max(5vw,16px)}.in{max-width:1240px;margin:auto}
+header{background:var(--field);color:var(--on)}
+form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:20px;align-items:end}
+label,fieldset{display:block;font-weight:600;border:0;padding:0;margin:0}legend{padding:0}
+select,button{font:inherit;min-height:44px;border-radius:4px}
+select{width:100%;margin-top:6px;padding:0 10px;font-size:16px;background:var(--bg);color:var(--ink);border:0}
+input[type=range]{width:100%;height:44px;accent-color:#ff8a4f;margin:0}
+.ends{display:flex;justify-content:space-between;font-weight:400;font-size:14px}
+.pick{display:flex;margin-top:6px}.pick label{flex:1;position:relative}.pick input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0}
+.pick span{display:grid;place-items:center;height:44px;border:1px solid var(--on)}.pick input:checked+span{background:var(--on);color:#0e4a4c}
+:focus-visible,.pick input:focus-visible+span{outline:3px solid #ff8a4f;outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.chips:empty{display:none}
+.chips button{background:none;color:var(--on);border:1px solid var(--on);padding:0 12px;text-align:left;cursor:pointer}
+.sum{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:end;justify-content:space-between}
+.sum button,.act button{background:none;border:1px solid var(--line);color:var(--ink);padding:0 14px;cursor:pointer}
+.sum button:hover,.act button:hover{border-color:var(--ink)}
+.strip{display:flex;gap:2px;height:64px;margin:18px 0 6px}.strip i{display:grid;place-items:center;background:var(--field);color:var(--on);font:600 15px "Barlow Condensed",sans-serif;overflow:hidden}.strip i.h{background:var(--hot);color:light-dark(#fff,#101b1b)}
+.key{font-size:14px;color:var(--dim)}
+.two{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:48px;margin-top:22px;align-items:start}
+ul{list-style:none;margin:0;padding:0}
+li{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}
+li.join{margin-left:24px;border-top-style:dashed}
+.pts{font:700 24px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.why{font-weight:500}.gear{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.act{grid-column:1/-1;display:flex;gap:8px;margin-top:6px}.act button{font-size:14px}
+.act button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+aside{background:var(--tint);padding:22px}aside h3{margin-bottom:10px}aside h3:not(:first-child){margin-top:26px}
+.bar{display:grid;grid-template-columns:1fr auto;font-size:15px;margin-bottom:10px}.bar b{height:10px;grid-column:1/-1;background:linear-gradient(var(--field),var(--field)) no-repeat 0/var(--w) 100%,var(--line);position:relative}.bar b::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--hot)}
+.msg{padding:20px;background:var(--tint);margin-top:20px}
+footer{background:var(--field);color:var(--on)}footer p+p{margin-top:12px}footer a{color:inherit}
+@media(max-width:900px){form{grid-template-columns:1fr 1fr}.two{grid-template-columns:minmax(0,1fr);gap:28px}}
+@media(max-width:480px){form{grid-template-columns:minmax(0,1fr)}.strip{height:48px}}
+</style></head><body>
+<header class="band"><div class="in">
+<h1>Grimdark army builder</h1>
+<p>One legal Grimdark Future list, picked from what each unit added in millions of simulated games.</p>
+<form id="form">
+<label for="faction">Faction<select id="faction"></select></label>
+<fieldset><legend>Points</legend><div class="pick"><label><input type="radio" name="points" id="p2000" value="2000" checked><span>2,000</span></label><label><input type="radio" name="points" id="p4000" value="4000"><span>4,000</span></label></div></fieldset>
+<label for="lean">Lean towards<input type="range" id="lean" min="0" max="100" step="10" value="50"><span class="ends"><span>Scoring</span><span>Killing</span></span></label>
+<label for="add">Must include<select id="add"></select></label>
+</form>
+<div class="chips" id="chips"></div>
+</div></header>
+<main class="band"><div class="in">
+<div class="sum"><h2 id="title">Loading units</h2><button id="copy" type="button">Copy list</button></div>
+<div id="result" hidden><div class="strip" id="strip" aria-hidden="true"></div><p class="key" id="key"></p>
+<div class="two"><ul id="list"></ul><aside>
+<h3>What it can kill</h3><div id="cover"></div><p class="key">The marker is an average legal list of the same size, any faction.</p>
+<h3>List building limits</h3><div id="limits"></div></aside></div></div>
+<p class="msg" id="msg" role="status">Loading units</p>
+</div></main>
+<footer class="band"><div class="in">
+<h2>How far to trust it</h2><br>
+<p>Lists at the middle setting won about 92% of simulated 2,000 point games against random legal lists from all 48 factions, and about 96% at 4,000 points. Random lists are an easy opponent. Those games have 3 to 5 objectives, morale, special rules and joined Heroes, but no terrain, no transports and no human player. Lists have not been tested on a real table.</p>
+<p>Killing and scoring mostly go together in these games, so moving the slider often changes only a few units. The full killing setting removes slightly more enemy points and wins a few percent fewer games.</p>
+<p>Check the final list in <a href="https://army-forge.onepagerules.com">Army Forge</a>. This is an unofficial fan tool, not made or endorsed by One Page Rules. Aircraft and a few other units the simulator can't play are missing.</p>
+</div></footer>
+<script src="opt.js"></script>
+<script>{
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), num = n => n.toLocaleString("en-US");
+const KEY = "army-builder", cache = {};
+let index = [], data = null, last = null, turn = 0, state = { faction: "", points: 2000, lean: 50, must: [], out: [] };
+try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+const seeded = s => () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+const get = async path => { const r = await fetch(path); if (!r.ok) throw Error(r.status); return r.json(); };
+const label = u => `${u.u}${u.n > 1 ? ` [${u.n}]` : ""}`;
+const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
+
+function reason(u, i, r) {
+  const parts = [], pool = r.pool.filter(x => x.hero === u.hero && x.kills.some(k => k));
+  const rel = data.types.map((t, k) => u.kills[k] / u.p / (mean(pool.map(x => x.kills[k] / x.p)) || 1));
+  const best = rel.indexOf(Math.max(...rel));
+  if (rel[best] > 1.15) parts.push(`${rel[best].toFixed(1)}x the damage per point of this faction's usual ${u.hero ? "Hero" : "unit"} against ${data.types[best].toLowerCase()}`);
+  const near = pool.filter(x => Math.abs(x.p - u.p) <= u.p * .25), rank = near.filter(x => x.hold > u.hold).length / near.length;
+  if (near.length > 5 && rank < .25) parts.push("holds an objective better than most choices at its price");
+  if (r.host[i] >= 0) {
+    const host = r.list[r.host[i]], S = data.sizes[state.points].syn, good = u.auras.filter(a => (S[a]?.[host.kind] ?? 0) > .003);
+    if (good.length) parts.push(`its ${good.join(" and ")} did well on units like the ${host.u}`);
+  }
+  const per = x => (x.win) / x.p, top = pool.filter(x => per(x) > per(u)).length / pool.length;
+  if (!parts.length || top < .1) parts.push(top < .1 ? `among the top ${Math.max(1, Math.ceil(top * 100))}% of the faction for games won per point` : top < .5 ? "adds more wins than its points usually buy" : "fills the remaining points and slots best");
+  const s = parts.slice(0, 2).join("; "); return s[0].toUpperCase() + s.slice(1) + ".";
+}
+function order(r) {
+  const rows = [], heroOf = r.list.map((_, i) => r.host.indexOf(i));
+  r.list.map((u, i) => i).filter(i => r.host[i] < 0).sort((a, b) => r.list[b].p - r.list[a].p)
+    .forEach(i => { rows.push(i); if (heroOf[i] >= 0) rows.push(heroOf[i]); });
+  return rows;
+}
+function draw(r) {
+  const pts = r.list.reduce((s, u) => s + u.p, 0), rows = order(r), count = (n, max, what) => `<div class="bar"><span>${what}</span><span>${num(n)} of ${num(max)}</span></div>`;
+  $("title").textContent = `${state.faction}, ${num(pts)} points`;
+  $("strip").innerHTML = rows.map(i => { const u = r.list[i]; return `<i class="${u.hero ? "h" : ""}" style="flex:${u.p}">${u.p / state.points > .035 ? u.p : ""}</i>`; }).join("");
+  $("key").textContent = `Each block is one unit, sized by points. Heroes are orange.`;
+  $("list").innerHTML = rows.map(i => { const u = r.list[i], kept = state.must.some(k => k === u.i);
+    return `<li class="${r.host[i] >= 0 ? "join" : ""}"><h3>${esc(label(u))}</h3><span class="pts">${u.p}</span>
+<p class="why" style="grid-column:1/-1">${r.host[i] >= 0 ? `Joins the ${esc(r.list[r.host[i]].u)}. ` : u.double ? `Combined unit, two of ${u.n / 2}. ` : ""}${esc(reason(u, i, r))}</p>
+<p class="gear" style="grid-column:1/-1">${esc(u.weapons)}<br>${esc(u.rules)}</p>
+<div class="act"><button type="button" data-keep="${u.i}" aria-pressed="${kept}">${kept ? "Kept" : "Keep"}</button><button type="button" data-out="${esc(u.u)}">Leave out</button></div></li>`; }).join("");
+  $("cover").innerHTML = data.types.map((t, k) => `<div class="bar"><span>${esc(t)}</span><span>${Math.round(r.coverage[k] * 100)}%</span><b style="--w:${Math.min(100, r.coverage[k] * 50)}%"></b></div>`).join("");
+  const copies = {}; r.list.forEach(u => copies[u.u] = (copies[u.u] || 0) + 1);
+  $("limits").innerHTML = count(pts, state.points, "Points") + count(r.list.filter(u => u.hero).length, r.lim.heroes, "Heroes") + count(r.free, r.lim.units, "Units, joined Heroes not counted") + count(Math.max(...Object.values(copies)), r.lim.copies, "Most copies of one unit") + count(r.list.reduce((s, u) => s + u.w, 0), r.lim.tough, "Models and Tough");
+  last = { r, rows, pts };
+}
+const asText = () => `${state.faction}, ${last.pts} points\n\n` + last.rows.map(i => { const u = last.r.list[i]; return `${last.r.host[i] >= 0 ? "  joined by " : ""}${label(u)}, ${u.p} pts\n    ${u.weapons}\n    ${u.rules}`; }).join("\n");
+function chips() {
+  $("chips").innerHTML = state.must.map((i, k) => { const a = data.units[i]; return a ? `<button type="button" data-drop="${k}">Keep ${esc(a[1])}, ${a[4]} pts ✕</button>` : ""; }).join("") + state.out.map(n => `<button type="button" data-back="${esc(n)}">Without ${esc(n)} ✕</button>`).join("");
+}
+const say = t => { $("msg").textContent = t; $("msg").hidden = !t; $("result").hidden = !!t; $("copy").hidden = !!t; };
+async function run() {
+  const me = ++turn; save();
+  try {
+    const slug = index.find(x => x[0] === state.faction)[1];
+    if (data?.faction !== state.faction) { say("Loading units"); $("title").textContent = state.faction; }
+    const d = cache[slug] ??= await get(`data/${slug}.json`);
+    if (me !== turn) return;
+    data = d;
+  } catch { if (me === turn) say("The unit data did not load. Reload the page to try again."); return; }
+  const cap = state.points * .35, names = [...new Set(data.units.map(a => a[1]))].sort();
+  $("add").innerHTML = `<option value="">Add a unit</option>` + names.map(n => data.units.some(a => a[1] === n && a[4] <= cap) ? `<option>${esc(n)}</option>` : "").join("");
+  chips(); $("title").textContent = "Building the list";
+  await new Promise(f => setTimeout(f, 30)); if (me !== turn) return;
+  const r = buildList(data, state.faction, state.points, state.lean / 100, { must: state.must, leaveOut: state.out, rnd: seeded(7) });
+  if (!r || !r.list.length) { $("title").textContent = state.faction; say("No legal list fits those choices. Remove one of the units you kept, or allow one you left out."); return; }
+  say(""); draw(r);
+}
+function fields() { $("faction").value = state.faction; $("p" + state.points).checked = true; $("lean").value = state.lean; }
+$("form").addEventListener("submit", e => e.preventDefault());
+$("faction").addEventListener("change", e => { state.faction = e.target.value; state.must = []; state.out = []; run(); });
+$("form").addEventListener("change", e => {
+  if (e.target.name === "points") { state.points = +e.target.value; run(); }
+  if (e.target.id === "lean") { state.lean = +e.target.value; run(); }
+  if (e.target.id === "add" && e.target.value) {   // the build of that unit that wins most for its points
+    const S = data.sizes[state.points], slope = mean(data.units.map((a, i) => S.win[i] / a[4])), n = e.target.value;
+    const ids = data.units.map((a, i) => i).filter(i => data.units[i][1] === n && !data.units[i][9] && data.units[i][4] <= state.points * .35);
+    state.out = state.out.filter(x => x !== n); state.must.push(ids.reduce((b, i) => S.win[i] - slope * data.units[i][4] > S.win[b] - slope * data.units[b][4] ? i : b)); run();
+  }
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const s = b.dataset;
+  if (s.keep) { const i = +s.keep, k = state.must.indexOf(i); k < 0 ? state.must.push(i) : state.must.splice(k, 1); run(); }
+  if (s.out) { state.must = state.must.filter(i => data.units[i][1] !== s.out); state.out.push(s.out); run(); }
+  if (s.drop) { state.must.splice(+s.drop, 1); run(); }
+  if (s.back) { state.out = state.out.filter(n => n !== s.back); run(); }
+});
+$("copy").addEventListener("click", async () => { let t = "Copied"; try { await navigator.clipboard.writeText(asText()); } catch { t = "Copy was blocked"; } $("copy").textContent = t; setTimeout(() => $("copy").textContent = "Copy list", 1600); });
+get("data/index.json").then(x => { index = x; $("faction").innerHTML = x.map(([f]) => `<option>${esc(f)}</option>`).join("");
+  if (!x.some(([f]) => f === state.faction)) state.faction = "Battle Brothers"; fields(); run(); })
+  .catch(() => say("The unit data did not load. Reload the page to try again."));
+}</script></body></html>
