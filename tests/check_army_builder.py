@@ -93,14 +93,29 @@ def main():
         _, _, games, a, b, draws, *_ = map(float, (tmp / "o").read_text().split())
         assert a + b + draws == games and abs(a - b) < 4 * (a + b) ** 0.5, (a, b, draws)
 
+        # army_games.py: lists as the page copies them, all against all
+        text = ""
+        for army in [a for a in lists if not a["must"]][:3]:
+            text += f"== {army['faction']}, {army['points']} points\n"
+            for i, (head, weapons) in enumerate(army["units"]):
+                if army["host"][i] < 0:
+                    text += f"{head}\n{weapons}\n"
+                    text += "".join(f"+ {h}\n{w}\n" for (h, w), host in zip(army["units"], army["host"]) if host == i)
+        (tmp / "lists.txt").write_text(text, encoding="utf-8")
+        run(sys.executable, ROOT / "scripts/army_games.py", tmp / "lists.txt", "-o", tmp / "games", "-n", "20", "--bin", battles.parent)
+        rows = (tmp / "games_lists.csv").read_text(encoding="utf-8").splitlines()
+        assert len(rows) == 4 and len((tmp / "games_matchups.csv").read_text(encoding="utf-8").splitlines()) == 4, rows
+        wins = [float(r.split(",")[-6]) for r in rows[1:]]
+        assert abs(sum(wins) - 150) < 0.2 and wins == sorted(wins, reverse=True), wins   # three lists share the wins
+
     # The data that ships with the page
     data = ROOT / "web/army-builder/data"
     index = json.loads((data / "index.json").read_text(encoding="utf-8"))
     for faction, file in index:
         d = json.loads((data / f"{file}.json").read_text(encoding="utf-8"))
-        assert d["faction"] == faction and d["units"]
+        assert d["faction"] == faction and d["units"] and len(d["units"][0]) == 14
         for s in d["sizes"].values():
-            assert all(len(s[k]) == len(d["units"]) for k in ("win", "obj", "kill"))
+            assert all(len(s[k]) == len(d["units"]) for k in ("win", "surv", "kill"))
     print(len(lists), "lists are legal;", len(index), "factions ship with the page")
 
 

@@ -284,6 +284,22 @@ TOOLS: List[Tool] = [
                    help="Progress is saved after each faction; re-running skips finished ones"),
              Field("quiet", "Quiet", FLAG, "-q"),
          ]),
+    Tool("army_data", DATA, "Rebuild army builder data", "scripts/build_army_data.py", SCRIPT,
+         "Makes the unit data the army builder page uses (web/army-builder/data): duels of "
+         "every loadout against six kinds of enemy, then full games between legal armies. "
+         "About 25 minutes for all 48 books on 4 cores. Needs numpy and Node.js.",
+         fields=[
+             Field("input", "Reduced loadouts (.json)", FILE, None, True,
+                   filetypes=[("Loadouts", "*.json"), ("All files", "*.*")],
+                   help="What 'Reduce identical loadouts' wrote"),
+             Field("out", "Data folder", DIR, "-o", help="Blank: web/army-builder/data"),
+             Field("work", "Folder for in-between files", DIR, "--work", default="army_data_work"),
+             Field("bin", "Build folder", DIR, "--bin",
+                   help="Blank: build (or build/Release) in the repository"),
+             Field("armies", "Random armies per faction and size", INT, "--armies",
+                   help="Default 4000"),
+             Field("resume", "Reuse finished duels and games (same input only)", FLAG, "--resume"),
+         ]),
     Tool("merge_factions", DATA, "Merge all factions", "scripts/merge_all_factions.py", SCRIPT,
          "Combine every *.final.merged.txt in the pipeline output into "
          "all_factions_merged.json, tagging units with faction IDs.",
@@ -409,6 +425,20 @@ TOOLS: List[Tool] = [
              threads(),
              Field("resume", "Resume from checkpoint", FLAG, "-r"),
              Field("quiet", "Quiet", FLAG, "-q"),
+         ]),
+    Tool("army_games", SIM, "Full games between army lists", "scripts/army_games.py", SCRIPT,
+         "Whole armies on a 72 x 48 inch table with 3 to 5 objectives, every list against "
+         "every other. Lists are text files as the army builder page copies them. Reports "
+         "winning, damaging and surviving per list, and every pairing. No terrain or transports.",
+         fields=[
+             Field("lists", "Army list files", LIST, None, True,
+                   help="One file per line; a file may hold several lists"),
+             Field("out", "Results prefix", TEXT, "-o", default="army_games",
+                   help="Writes <prefix>_lists.csv and <prefix>_matchups.csv"),
+             Field("games", "Games per pair of lists", INT, "-n", help="Default 200"),
+             Field("seed", "Dice seed", INT, "--seed", help="Default 1"),
+             Field("bin", "Build folder", DIR, "--bin",
+                   help="Blank: build (or build/Release) in the repository"),
          ]),
     Tool("screen_sim", SIM, "Screening round (screen_sim)", "screen_sim", EXE,
          "For loadout sets too big for all-vs-all. Every loadout plays a panel (each "

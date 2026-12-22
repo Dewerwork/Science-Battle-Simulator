@@ -130,6 +130,12 @@ class CommandLines(unittest.TestCase):
         self.assertEqual(self.build("army_forge", mode="Every official book", books="x"),
                          ["--all", "-o", "army_data"])
 
+    def test_army_tools(self):
+        self.assertEqual(self.build("army_games", lists="a.txt\nb.txt", games="50"),
+                         ["a.txt", "b.txt", "-o", "army_games", "-n", "50"])
+        self.assertEqual(self.build("army_data", input="r.json", resume=True),
+                         ["r.json", "--work", "army_data_work", "--resume"])
+
     def test_analyze_elo(self):
         self.assertEqual(self.build("analyze_elo", results="r.bin", units="u.txt", n="all"),
                          ["elo", "r.bin", "u.txt", "all"])

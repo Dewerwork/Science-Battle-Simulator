@@ -9,7 +9,7 @@ programs army_profiles and army_battles (--bin). See docs/ARMY_BUILDER.md.
 1. Every loadout plays a few duels against six kinds of enemy; each unit's best builds
    for each job go on, plus versions of squads combined into one double-sized unit.
 2. Random legal armies play full games. A regression gives what each build adds to its
-   army: games won, objectives, enemy points destroyed.
+   army: games won, enemy points destroyed, own points lost.
 3. Armies that are good by those numbers play each other, and the regression is redone
    with both rounds. This is repeated for each army size.
 """
@@ -246,7 +246,8 @@ def random_armies(job):
 
 def battles(args, work, name, matches):
     """Every army of <name>.armies plays `matches` others on average twice as often, two games each.
-    Returns the armies and per army: games, and averages of won, objectives, enemy objectives, killed."""
+    Returns the armies and per army: games, and averages of won, objectives, enemy objectives,
+    enemy points destroyed, own points lost."""
     armies = [[(int(w.split(">")[0]), int(w.split(">")[1]) if ">" in w else -1) for w in line.split()]
               for line in (work / f"{name}.armies").read_text().splitlines()]
     rnd, n = random.Random(9), len(armies)
@@ -254,22 +255,24 @@ def battles(args, work, name, matches):
         for _ in range(matches):
             foes = rnd.sample(range(n), n)
             f.writelines(f"{i} {j} 2\n" for i, j in enumerate(foes))
-    subprocess.run([args.bin / "army_battles", work / "units.txt", work / f"{name}.armies", work / f"{name}.pairs",
-                    work / f"{name}.tsv"], check=True)
+    if not (args.resume and (work / f"{name}.tsv").exists()):
+        subprocess.run([args.bin / "army_battles", work / "units.txt", work / f"{name}.armies", work / f"{name}.pairs",
+                        work / f"{name}.part"], check=True)
+        (work / f"{name}.part").replace(work / f"{name}.tsv")
     o = np.loadtxt(work / f"{name}.tsv", ndmin=2)
-    games, y = np.zeros(n), np.zeros((n, 4))
-    for side, cols in ((0, [3, 6, 7, 9]), (1, [4, 7, 6, 8])):
+    games, y = np.zeros(n), np.zeros((n, 5))
+    for side, cols in ((0, [3, 6, 7, 9, 8]), (1, [4, 7, 6, 8, 9])):
         who, m = o[:, side].astype(int), o[:, cols] * o[:, [2]]
         m[:, 0] = o[:, cols[0]] + o[:, 5] / 2
         games += np.bincount(who, o[:, 2], n)
-        for k in range(4):
+        for k in range(5):
             y[:, k] += np.bincount(who, m[:, k], n)
     return armies, games, y / games[:, None]
 
 
 def contributions(units, rounds):
     """Ridge regression per faction: a level per round, a common value per point, an effect per build."""
-    value = np.zeros((len(units), 4))
+    value = np.zeros((len(units), 5))
     points, faction = np.array([u["p"] for u in units], float), np.array([u["f"] for u in units])
     for f in sorted(set(faction)):
         ids = np.nonzero(faction == f)[0]
@@ -323,22 +326,26 @@ def learn(args, work, units, points, kills):
     by_faction = defaultdict(list)
     for i, u in enumerate(units):
         by_faction[u["f"]].append(i)
-    with Pool() as pool:
-        armies = pool.map(random_armies, [(units, ids, points, args.armies) for ids in by_faction.values()], 1)
     first, second = f"random{points}", f"good{points}"
-    (work / f"{first}.armies").write_text("\n".join(a for some in armies for a in some) + "\n")
+    if not (args.resume and (work / f"{first}.tsv").exists()):
+        with Pool() as pool:
+            armies = pool.map(random_armies, [(units, ids, points, args.armies) for ids in by_faction.values()], 1)
+        (work / f"{first}.armies").write_text("\n".join(a for some in armies for a in some) + "\n")
     rounds = [battles(args, work, first, 5)]
     value = contributions(units, rounds)
     (work / "values.json").write_text(json.dumps(value[:, 0].tolist()))
-    subprocess.run([args.node, ROOT / "scripts/varied_lists.js", work / "units.json", work / "values.json", str(points),
-                    str(max(1, args.armies // 13)), work / f"{second}.armies"], check=True)
+    if not (args.resume and (work / f"{second}.tsv").exists()):
+        subprocess.run([args.node, ROOT / "scripts/varied_lists.js", work / "units.json", work / "values.json", str(points),
+                        str(max(1, args.armies // 13)), work / f"{second}.armies"], check=True)
     rounds.append(battles(args, work, second, 20))
     value = contributions(units, rounds)
     pairs, alone = synergy(units, rounds, value)
 
-    # Put the three goals on one scale: the spread they give between random armies.
+    # Winning, surviving and damaging on one scale: the spread they
+    # give between random armies.
     armies = rounds[0][0]
-    goals = np.c_[value[:, 0], value[:, 1] - value[:, 2], value[:, 3]]
+    points = np.array([u["p"] for u in units], float)
+    goals = np.c_[value[:, 0], points - value[:, 4], value[:, 3]]      # surviving: its points still on the table
     spread = np.array([goals[[u for u, _ in a]].sum(axis=0) for a in armies]).std(axis=0)
     goals *= spread[0] / np.maximum(spread, 1e-9)
     typical = np.mean([kills[[u for u, _ in a]].sum(axis=0) for a in armies], axis=0)
@@ -348,8 +355,10 @@ def learn(args, work, units, points, kills):
 # --- Run ---------------------------------------------------------------------
 
 def profiles(args, work, field, games, name, files):
-    subprocess.run([args.bin / "army_profiles", f"{field}.txt", f"{field}.types", str(games), work / name, *files],
-                   check=True, stdout=subprocess.DEVNULL)
+    if not (args.resume and (work / name).exists()):
+        subprocess.run([args.bin / "army_profiles", f"{field}.txt", f"{field}.types", str(games), work / f"{name}.part", *files],
+                       check=True, stdout=subprocess.DEVNULL)
+        (work / f"{name}.part").replace(work / name)
     with open(work / name, encoding="utf-8") as f:
         for line in f:
             p = line.rstrip("\n").split("\t")
@@ -365,12 +374,17 @@ def main():
     ap.add_argument("loadouts", help="the .json that reduce_loadouts wrote")
     ap.add_argument("-o", "--output", type=Path, default=ROOT / "web/army-builder/data")
     ap.add_argument("--work", type=Path, default=Path("army_data_work"), help="folder for in-between files")
-    ap.add_argument("--bin", type=Path, default=ROOT / "build", help="folder with army_profiles and army_battles")
-    ap.add_argument("--node", default="node")
+    ap.add_argument("--bin", type=Path, default=ROOT / "build", help="build folder with army_profiles and army_battles")
+    ap.add_argument("--node", default="node", help="the Node.js program")
     ap.add_argument("--armies", type=int, default=4000, help="random armies per faction and size")
+    ap.add_argument("--resume", action="store_true", help="reuse finished duels and games in the --work folder (same input only)")
     ap.add_argument("--points", type=int, nargs="+", default=[2000, 4000])
     args = ap.parse_args()
     work, args.bin = args.work, args.bin.resolve()
+    if not any((args.bin / n).exists() for n in ("army_battles", "army_battles.exe")):
+        if not any((args.bin / "Release" / n).exists() for n in ("army_battles", "army_battles.exe")):
+            sys.exit(f"army_battles was not found in {args.bin}. Build the project, or point --bin at its folder.")
+        args.bin = args.bin / "Release"                 # where Visual Studio puts it
     (work / "books").mkdir(parents=True, exist_ok=True)
 
     books = read_books(args.loadouts)
@@ -391,10 +405,10 @@ def main():
     units = army_units(builds, max(args.points))
     write_loadouts(work / "units.txt", [(u["f"], u["h"], u["wp"]) for u in units])
     (work / "units.json").write_text(json.dumps(units), encoding="utf-8")
-    kills, hold = np.zeros((len(units), len(TYPES))), np.zeros(len(units))
+    kills, hold, left = np.zeros((len(units), len(TYPES))), np.zeros(len(units)), np.zeros(len(units))
     for _, i, row in profiles(args, work, work / "field", 2, "stage2.tsv", [work / "units.txt"]):
         if row is not None:
-            kills[i, :len(row) // 3], hold[i] = row[0::3], row[1::3].mean()
+            kills[i, :len(row) // 3], hold[i], left[i] = row[0::3], row[1::3].mean(), 1 - row[2::3].mean()
 
     sizes = {}
     for points in args.points:
@@ -410,9 +424,9 @@ def main():
         text = " ".join(units[i]["h"] for i in ids)
         data = dict(faction=faction, types=TYPES, sizes={}, units=[
             [u["f"], u["u"], u["h"], u["wp"], u["p"], u["n"], u["t"], int(u["hero"]), int(u["uniq"]), u["c"], attack_kind(u["wp"]),
-             [round(float(k)) for k in kills[i]], round(float(hold[i]), 2)] for i in ids for u in [units[i]]])
+             [round(float(k)) for k in kills[i]], round(float(hold[i]), 2), round(float(left[i]), 2)] for i in ids for u in [units[i]]])
         for points, s in sizes.items():
-            columns = {k: [round(float(v), 4) for v in s["goals"][ids, c]] for c, k in enumerate(("win", "obj", "kill"))}
+            columns = {k: [round(float(v), 4) for v in s["goals"][ids, c]] for c, k in enumerate(("win", "surv", "kill"))}
             data["sizes"][points] = columns | dict(alone=s["alone"], typ=s["typ"], syn={a: v for a, v in s["syn"].items() if a in text})
         (args.output / f"{slug(faction)}.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
         index.append([faction, slug(faction)])
