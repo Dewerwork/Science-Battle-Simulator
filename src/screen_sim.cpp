@@ -11,7 +11,7 @@
 //      choose the panel;
 //   2. play every loadout against the panel, saving results as it goes so an
 //      interrupted run continues where it stopped;
-//   3. write the finalists.
+//   3. write the finalists: most wins, ties broken by damage.
 // See docs/SCREENING.md.
 
 #include "core/faction_rules.hpp"
@@ -158,6 +158,13 @@ struct Record {                      // one per loadout in the .screen.bin file
 };
 static_assert(sizeof(Record) == 8);
 
+struct Damage {                      // wounds against the whole panel
+    u64 dealt = 0, taken = 0, games = 0;
+    // Per game: a match runs two or three games, and needing the third is no merit.
+    f64 dealt_per_game() const { return f64(dealt) / f64(std::max<u64>(games, 1)); }
+    f64 taken_per_game() const { return f64(taken) / f64(std::max<u64>(games, 1)); }
+};
+
 struct FileHeader {
     std::array<char, 8> magic{'S', 'C', 'R', 'E', 'E', 'N', '0', '1'};
     u64 fingerprint = 0;             // input, panel, matches, seed and rules
@@ -245,7 +252,9 @@ void usage(const char* prog) {
     std::cout
         << "screen_sim - every loadout against a fixed panel, then the best per unit to a finals file\n\n"
         << "Usage: " << prog << " <loadouts.json|.txt> [options]\n\n"
-        << "The panel is each unit's cheapest, middle and most expensive loadout.\n\n"
+        << "The panel is each unit's cheapest, middle and most expensive loadout.\n"
+        << "The best are the loadouts that win most. Ties go to the one that deals the most\n"
+        << "damage, then takes the least, then wins most for its points.\n\n"
         << "Options:\n"
         << "  -o, --output <prefix>  Prefix of the output files (default: the input without extension)\n"
         << "  --top <n>              Finalists per unit (default: 5)\n"
@@ -369,7 +378,7 @@ int run(const Options& opt) {
     // ---- 2. Screening
     for (u64* f : {&fingerprint, &old_fingerprint}) *f = mix(*f ^ mix(opt.matches) ^ mix(mix(opt.seed)));
     // Loadout i against the whole panel. The dice depend only on i and the seed.
-    const auto screen = [&](u64 i, const Unit& unit) {
+    const auto screen = [&](u64 i, const Unit& unit, Damage* damage = nullptr) {
         DiceRoller dice(mix(opt.seed ^ mix(i + 1)));
         GameRunner runner(dice);
         Record mine;
@@ -380,6 +389,11 @@ int run(const Options& opt) {
                 const auto m = swap ? runner.run_match(panel[o], unit) : runner.run_match(unit, panel[o]);
                 if (m.overall_winner == GameWinner::Draw) ++mine.draws;
                 else if ((m.overall_winner == GameWinner::UnitB) == swap) ++mine.wins;
+                if (damage) {
+                    damage->dealt += swap ? m.total_wounds_dealt_b : m.total_wounds_dealt_a;
+                    damage->taken += swap ? m.total_wounds_dealt_a : m.total_wounds_dealt_b;
+                    damage->games += m.games_played;
+                }
             }
         return mine;
     };
@@ -469,7 +483,8 @@ int run(const Options& opt) {
     out.close();
     if (results.size() != info.size()) throw std::runtime_error("the input changed during the run");
 
-    // ---- 3. Finalists: most win rate above what the points buy
+    // ---- 3. Finalists: most wins, then most damage dealt, least damage taken, and
+    // last the win rate above what the points buy
     const auto strength = [&](size_t i) {   // log odds of winning, kept finite at 0% and 100%
         const f64 w = results[i].wins + 0.5 * results[i].draws;
         return std::log((w + 0.5) / (f64(per_loadout) - w + 0.5));
@@ -480,26 +495,57 @@ int run(const Options& opt) {
             if (info[i].ranked && info[i].armed)
                 add(info[i].points, strength(i), 1.0 / f64(units[info[i].unit].rankable));
     });
-    struct Finalist { f64 value; size_t index; };
-    std::vector<std::vector<Finalist>> best(units.size());
-    const auto better = [](const Finalist& a, const Finalist& b) {
-        return a.value != b.value ? a.value > b.value : a.index < b.index;
+    std::vector<std::vector<size_t>> best(units.size());
+    for (size_t i = 0; i < info.size(); ++i)
+        if (info[i].ranked) best[info[i].unit].push_back(i);
+    // The results file has no damage. The dice of a loadout are fixed, so playing the
+    // same matches again gives it, and only loadouts that can still make the cut need it.
+    std::unordered_map<size_t, Damage> damage;
+    for (auto& v : best) {
+        if (v.size() > opt.top) {
+            const auto more_wins = [&](size_t a, size_t b) { return results[a].wins > results[b].wins; };
+            std::nth_element(v.begin(), v.begin() + (opt.top - 1), v.end(), more_wins);
+            const u32 cut = results[v[opt.top - 1]].wins;
+            std::erase_if(v, [&](size_t i) { return results[i].wins < cut; });
+        }
+        for (size_t i : v) damage[i];
+    }
+    std::cout << "Playing " << damage.size() << " loadouts again to measure their damage\n" << std::flush;
+    std::atomic<u64> changed{0};
+    for_each_slab(opt.input, 100000, [&](u64 first, std::vector<Loadout>& slab) {
+        std::vector<size_t> wanted;
+        for (size_t i = 0; i < slab.size(); ++i)
+            if (damage.contains(first + i)) wanted.push_back(i);
+        parallel_for(opt.threads, wanted.size(), [&](size_t k) {
+            const size_t i = wanted[k];
+            const Unit unit = *UnitParser::parse_unit(slab[i].header, slab[i].weapons, slab[i].faction);
+            const Record again = screen(first + i, unit, &damage.at(first + i));
+            const Record& saved = results[first + i];
+            if (again.wins != saved.wins || again.draws != saved.draws) ++changed;
+        });
+    });
+    if (changed)
+        std::cout << "  Note: " << changed << " of them won a different number of matches than in the saved\n"
+                  << "  results (made by another build of the simulator). The saved wins are used.\n";
+    const auto better = [&](size_t a, size_t b) {
+        if (results[a].wins != results[b].wins) return results[a].wins > results[b].wins;
+        const Damage &da = damage.at(a), &db = damage.at(b);
+        if (da.dealt_per_game() != db.dealt_per_game()) return da.dealt_per_game() > db.dealt_per_game();
+        if (da.taken_per_game() != db.taken_per_game()) return da.taken_per_game() < db.taken_per_game();
+        const f64 va = strength(a) - curve.at(info[a].points), vb = strength(b) - curve.at(info[b].points);
+        return va != vb ? va > vb : a < b;
     };
-    for (size_t i = 0; i < info.size(); ++i) {
-        if (!info[i].ranked) continue;
-        auto& v = best[info[i].unit];
-        const Finalist f{strength(i) - curve.at(info[i].points), i};
-        if (v.size() == opt.top && !better(f, v.back())) continue;
-        v.insert(std::upper_bound(v.begin(), v.end(), f, better), f);
-        if (v.size() > opt.top) v.pop_back();
+    for (auto& v : best) {
+        std::sort(v.begin(), v.end(), better);
+        if (v.size() > opt.top) v.resize(opt.top);
     }
     std::unordered_map<u64, u32> rank;
     for (const auto& v : best)
-        for (size_t r = 0; r < v.size(); ++r) rank[v[r].index] = static_cast<u32>(r + 1);
+        for (size_t r = 0; r < v.size(); ++r) rank[v[r]] = static_cast<u32>(r + 1);
 
     std::vector<Loadout> finalists;
     std::ofstream tsv(file(".finalists.tsv"), std::ios::binary);
-    tsv << "faction\tunit\trank_in_unit\tpoints\twin_rate\texpected_win_rate\tvalue_pp\tunit_loadouts\theader\tweapons\n";
+    tsv << "faction\tunit\trank_in_unit\tpoints\twin_rate\texpected_win_rate\tvalue_pp\tdamage_dealt\tdamage_taken\tunit_loadouts\theader\tweapons\n";
     for_each_slab(opt.input, 100000, [&](u64 first, std::vector<Loadout>& slab) {
         for (size_t i = 0; i < slab.size(); ++i) {
             auto it = rank.find(first + i);
@@ -510,6 +556,7 @@ int run(const Options& opt) {
             const f64 expected = 100.0 / (1.0 + std::exp(-curve.at(in.points)));
             tsv << slab[i].faction << '\t' << units[in.unit].name << '\t' << it->second << '\t' << in.points
                 << '\t' << std::fixed << std::setprecision(2) << win << '\t' << expected << '\t' << win - expected
+                << '\t' << damage.at(first + i).dealt_per_game() << '\t' << damage.at(first + i).taken_per_game()
                 << '\t' << units[in.unit].rankable << '\t' << slab[i].header << '\t' << slab[i].weapons << '\n';
             finalists.push_back(std::move(slab[i]));
         }
