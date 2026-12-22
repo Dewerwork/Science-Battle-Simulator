@@ -1190,18 +1190,19 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             }
             continue;
         }
+        if (auto single = find_single_use(token)) {
+            unit.add_single_use(*single);
+            continue;
+        }
         auto rule = parse_rule(rule_sv);
-        // Weapon rules granted to the unit ("in Melee", "when Shooting", Marks and Buffs)
+        // Weapon rules granted to the unit ("in Melee", "when Shooting")
         // live on the weapons they affect, because the resolver reads them per weapon.
-        const bool melee_only = token.ends_with("inmeleeaura") || token.ends_with("inmelee") ||
-                                token.ends_with("inmeleebuff");
+        const bool melee_only = token.ends_with("inmeleeaura") || token.ends_with("inmelee");
         const bool ranged_only = token.ends_with("whenshootingaura") || token.ends_with("whenshooting");
-        const bool all_weapons = token == "rendingmark" || token == "unstoppablemark" ||
-                                 token == "shredmark" || token == "banemark";
-        if (rule && (melee_only || ranged_only || all_weapons)) {
+        if (rule && (melee_only || ranged_only)) {
             for (u8 i = 0; i < unit.weapon_count; ++i) {
                 auto& w = unit.weapons[i];
-                if ((!all_weapons && w.is_melee() != melee_only) || w.has_rule(rule->id)) continue;
+                if (w.is_melee() != melee_only || w.has_rule(rule->id)) continue;
                 if (w.rule_count == w.rules.size()) unit.reject_input(rule_sv);
                 else w.add_rule(rule->id,rule->value);
             }

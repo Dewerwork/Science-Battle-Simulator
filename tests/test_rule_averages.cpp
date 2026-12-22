@@ -24,7 +24,7 @@ struct P2Scenarios {
         auto u = parsed.units.front();
         if (!u.input_issue.view().empty())
             throw std::runtime_error("unrecognized rule in: " + header + " / " + weapons);
-        return u;
+        return u.with_single_use();  // these checks measure Buffs and Marks while they are on
     }
 
     double mean(const std::string& arules, const std::string& weapon, const std::string& drules,

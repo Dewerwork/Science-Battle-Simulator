@@ -2676,11 +2676,13 @@ public:
                 auto prevent = [&](RuleId id, u8 target) {
                     const bool granted = unit.modifiers().use(id);
                     if (!granted && !unit.has_rule(id)) return false;
+                    if (id == RuleId::Regeneration) unit.state->single_use_events |= USE_REGENERATE;
                     const u8 roll = dice_.roll_d6();
                     if (logger_) (id == RuleId::Regeneration ? regen_rolls : other_rolls).push_back(roll);
                     return roll >= target;
                 };
                 if (plague) {
+                    unit.state->single_use_events |= USE_SELF_REPAIR;
                     const u8 roll = dice_.roll_d6();
                     if (logger_) plague_rolls.push_back(roll);
                     if (roll >= plague_target) continue;
@@ -2850,6 +2852,7 @@ public:
         }
 
         // Roll morale test
+        unit.state->single_use_events |= USE_MORALE;
         u8 roll = dice_.roll_d6();
         u8 target = unit.quality();
 
@@ -2899,6 +2902,7 @@ public:
         }
 
         // Failed morale
+        unit.state->single_use_events |= USE_MORALE_FAIL;
         UnitStatus new_status = old_status;
         const char* result_desc = "";
 

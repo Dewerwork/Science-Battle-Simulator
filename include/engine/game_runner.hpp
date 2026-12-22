@@ -43,7 +43,7 @@ public:
 
     // Run a single game between two units
     GameResult run_game(const Unit& unit_a, const Unit& unit_b) {
-        state_.init(unit_a, unit_b);
+        start_game(unit_a, unit_b);
 
         // Store original positions before deployment
         i8 orig_pos_a = state_.pos_a;
@@ -136,6 +136,73 @@ public:
     }
 
 private:
+    // Single-use Buffs and Marks switch rules on and off during a game, so a unit that
+    // has any plays as a copy; the loadout itself is shared between threads.
+    struct SingleUseSide {
+        const Unit* base = nullptr;  // null: no single-use rules
+        Unit live;
+        u8 active = 0;               // bit i: base->single_use[i] is switched on
+    };
+    SingleUseSide single_use_a_, single_use_b_;
+
+    void start_game(const Unit& unit_a, const Unit& unit_b) {
+        auto side = [](SingleUseSide& s, const Unit& unit) -> const Unit& {
+            s.active = 0;
+            s.base = unit.single_use_count ? &unit : nullptr;
+            if (s.base) s.live = unit;
+            return s.base ? s.live : unit;
+        };
+        const Unit& a = side(single_use_a_, unit_a);
+        const Unit& b = side(single_use_b_, unit_b);
+        state_.init(a, b);
+    }
+
+    // Once per activation, before attacking: switch on the bearer's Buffs, or its Marks
+    // and Debuffs on the enemy. Unused ones stay on and don't stack.
+    void switch_on_single_use(bool a, bool on_enemy) {
+        auto& side = a ? single_use_a_ : single_use_b_;
+        if (!side.base) return;
+        u8 active = side.active;
+        for (u8 i = 0; i < side.base->single_use_count; ++i) {
+            const auto& rule = single_use_rules[side.base->single_use[i]];
+            if (rule.on_enemy != on_enemy || (active >> i & 1)) continue;
+            active |= static_cast<u8>(1u << i);
+            if (logger_) logger_->on_rule_triggered(rule.name, "switched_on", a);
+        }
+        if (active != side.active) side.live.set_single_use(*side.base, side.active = active);
+    }
+
+    // Switch off what the events since the last call have used up.
+    void use_up(bool a, u32 events = 0) {
+        auto& side = a ? single_use_a_ : single_use_b_;
+        auto& raised = (a ? state_.state_a : state_.state_b).single_use_events;
+        events |= raised;
+        raised = 0;
+        if (!side.active || !events) return;
+        u8 active = side.active;
+        for (u8 i = 0; i < side.base->single_use_count; ++i) {
+            const auto& rule = single_use_rules[side.base->single_use[i]];
+            if (!(active >> i & 1) || !(rule.used_by & events)) continue;
+            active &= static_cast<u8>(~(1u << i));
+            if (logger_) logger_->on_rule_triggered(rule.name, "used_up", a);
+        }
+        if (active != side.active) side.live.set_single_use(*side.base, side.active = active);
+    }
+
+    // One shooting attack with all weapons.
+    CombatResult shoot(bool a, i8 distance, bool moved, bool rushed = false, bool crossing = false) {
+        UnitView unit = state_.view(a), enemy = state_.view(!a);
+        u32 own = USE_ATTACK | USE_SHOOT, theirs = USE_ATTACKED | USE_TARGETED;
+        if (distance > 9) { own |= USE_SHOOT_FAR; theirs |= USE_SHOT_FAR; }
+        if (rushed) own |= USE_RUSH_SHOT;
+        if (!moved && RegistryCombatResolver::tough_majority(enemy)) own |= USE_SLAY;
+        if (RegistryCombatResolver::stationary_target(enemy)) theirs |= distance > 12 ? USE_GUARDED | USE_ENTRENCHED : USE_GUARDED;
+        auto result = combat_.resolve_shooting_phased(unit, enemy, distance, moved, crossing);
+        use_up(a, own);
+        use_up(!a, theirs);
+        return result;
+    }
+
     int approach = -1;
     bool reach_effects_done_ = false;      // 18" debuffs already applied in this activation
     bool spotted_this_activation_ = false; // Spotter token roll already made in this activation
@@ -164,12 +231,15 @@ private:
             enemy.state->push_pending = false;
         }
         state_.stats.record_wounds(a, wounds-enemy.total_wounds_remaining(), count-enemy.alive_count());
+        use_up(a);
+        use_up(!a);
     }
 
     void melee_morale(UnitView loser, bool a, u16 suffered, u16 inflicted) {
         const auto before = loser.total_wounds_remaining();
         const auto models = loser.alive_count();
         combat_.check_morale(loser,true,suffered,inflicted,a);
+        use_up(a);
         if (loser.is_routed()) state_.stats.record_wounds(!a,before,models);
         loser.state->pending_morale = false;
     }
@@ -350,6 +420,7 @@ private:
             mod.duration = ModifierDuration::ONE_USE;
             enemy.modifiers().add_modifier(mod);
         }
+        switch_on_single_use(is_unit_a, true);
     }
 
     // Checked at the start of the action and again after moving ("before attacking").
@@ -509,6 +580,7 @@ private:
         }
         // Once-per-activation debuffs on the enemy apply to its next Morale Test / move.
         // "Before attacking": checked now and, if the enemy is not in reach yet, again after moving.
+        if (!unit.is_shaken()) switch_on_single_use(is_unit_a, false);
         reach_effects_done_ = false;
         reach_debuffs(is_unit_a);
         // Speed Feat: once per game, +2" Advance and +4" Rush/Charge, used on the first move.
@@ -606,6 +678,8 @@ private:
 
         if (enemy.state->pending_morale && !enemy.is_out_of_action())
             combat_.check_morale(enemy,false,0,0,!is_unit_a);
+        use_up(is_unit_a);
+        use_up(!is_unit_a);
         enemy.state->pending_morale = false;
         unit.state->instinct = false;
         if (had_enemy && enemy.is_destroyed()) record_kill(unit,enemy);
@@ -684,6 +758,7 @@ private:
 
         // Breath Attack: Once per activation, before attacking
         process_breath_attack(is_unit_a);
+        use_up(!is_unit_a);
 
         if (state_.in_melee) {
             // Fight in melee
@@ -691,7 +766,7 @@ private:
         } else {
             // Shoot if possible (use effective_max_range for Darkborn bonus)
             if (state_.can_shoot(is_unit_a) && !enemy.is_out_of_action()) {
-                CombatResult result = combat_.resolve_shooting_phased(unit, enemy, dist, false);
+                CombatResult result = shoot(is_unit_a, dist, false);
                 escape(is_unit_a, false);
                 state_.stats.record_wounds(is_unit_a, result.wounds_dealt, result.models_killed);
 
@@ -715,6 +790,7 @@ private:
             cast(unit, enemy, dist, is_unit_a);
             // Breath Attack: Once per activation, before attacking
             process_breath_attack(is_unit_a);
+        use_up(!is_unit_a);
             execute_melee_round(is_unit_a, false);
             return;
         }
@@ -743,11 +819,12 @@ private:
 
         // Breath Attack: Once per activation, before attacking
         process_breath_attack(is_unit_a);
+        use_up(!is_unit_a);
 
         // Shoot if possible (use effective_max_range for Darkborn bonus)
         if (state_.can_shoot(is_unit_a) && !enemy.is_out_of_action()) {
             if (unit.has_rule(RuleId::Cumbersome) && unit.state->moved) return;
-            CombatResult result = combat_.resolve_shooting_phased(unit, enemy, dist, true);
+            CombatResult result = shoot(is_unit_a, dist, true);
             escape(is_unit_a, false);
             state_.stats.record_wounds(is_unit_a, result.wounds_dealt, result.models_killed);
 
@@ -778,7 +855,7 @@ private:
         if (state_.present(!is_unit_a)) cast(unit,enemy,state_.distance_between(),is_unit_a);
         else cast_without_opponent(unit,enemy,is_unit_a);
         if (state_.can_shoot(is_unit_a) && (unit.has_rule(RuleId::QuickShot) || unit.has_rule(RuleId::QuickShotMark) || unit.modifiers().use(RuleId::QuickShotMark))) {
-            auto result = combat_.resolve_shooting_phased(unit,enemy,state_.distance_between(),true);
+            auto result = shoot(is_unit_a,state_.distance_between(),true,true);
             state_.stats.record_wounds(is_unit_a,result.wounds_dealt,result.models_killed);
             enemy.state->pending_morale |= result.wounds_dealt > 0;
             escape(is_unit_a,false);
@@ -831,6 +908,7 @@ private:
 
         // Breath Attack: Once per activation, before attacking
         process_breath_attack(is_unit_a);
+        use_up(!is_unit_a);
 
         // Resolve charge (attacker strikes first), passing charge distance for Reinforced rule
         execute_melee_round(is_unit_a, true, charge_dist);
@@ -887,6 +965,22 @@ private:
         const WeaponFilter charge_filter = unwieldy_last ? WeaponFilter::SKIP_UNWIELDY : WeaponFilter::ALL;
         const auto attacking_bearers = attacker.alive_count();
         const auto defending_bearers = defender.alive_count();
+        // Everything one side does in this melee is one attack for its single-use rules.
+        u32 attacker_events = 0, defender_events = 0;
+        const u32 guarded_a = RegistryCombatResolver::stationary_target(attacker) ? USE_GUARDED : 0;
+        const u32 guarded_d = RegistryCombatResolver::stationary_target(defender) ? USE_GUARDED : 0;
+        const u32 charge_events = !is_charging ? 0 :
+            USE_CHARGE | (RegistryCombatResolver::tough_majority(defender) ? USE_SLAY : 0);
+        auto attacker_strikes = [&](u8 brace, WeaponFilter filter) {
+            attacker_events |= USE_ATTACK | USE_MELEE | charge_events;
+            defender_events |= USE_ATTACKED | guarded_d | (is_charging ? USE_TARGETED : 0);
+            return combat_.resolve_melee_phased(attacker, defender, is_charging, brace, filter, charge_distance);
+        };
+        auto defender_strikes = [&](WeaponFilter filter) {
+            defender_events |= USE_ATTACK | USE_MELEE;
+            attacker_events |= USE_ATTACKED | guarded_a;
+            return combat_.resolve_melee_phased(defender, attacker, false, 0, filter);
+        };
 
         if (use_counter_attack_order) {
             // Counter-Attack ordering (unit rule):
@@ -894,8 +988,7 @@ private:
             // 2. Attacker's all weapons strike
 
             // Phase 1: ALL defender weapons strike first
-            CombatResult def_result = combat_.resolve_melee_phased(
-                defender, attacker, false, 0, WeaponFilter::ALL);
+            CombatResult def_result = defender_strikes(WeaponFilter::ALL);
             state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
             attacker_wounds += def_result.wounds_dealt;
 
@@ -911,8 +1004,7 @@ private:
 
             // Phase 2: Attacker's all weapons (if not destroyed)
             if (!attacker.is_out_of_action()) {
-                CombatResult atk_result = combat_.resolve_melee_phased(
-                    attacker, defender, is_charging, brace_dice, charge_filter, charge_distance);
+                CombatResult atk_result = attacker_strikes(brace_dice, charge_filter);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
 
@@ -929,8 +1021,7 @@ private:
             // 3. Defender's remaining (non-Counter) weapons strike
 
             // Phase 1: Defender's Counter weapons
-            CombatResult counter_result = combat_.resolve_melee_phased(
-                defender, attacker, false, 0, WeaponFilter::COUNTER_ONLY);
+            CombatResult counter_result = defender_strikes(WeaponFilter::COUNTER_ONLY);
             state_.stats.record_wounds(!is_unit_a, counter_result.wounds_dealt, counter_result.models_killed);
             attacker_wounds += counter_result.wounds_dealt;
 
@@ -940,8 +1031,7 @@ private:
 
             // Phase 2: Attacker's all weapons (if not destroyed)
             if (!attacker.is_out_of_action()) {
-                CombatResult atk_result = combat_.resolve_melee_phased(
-                    attacker, defender, is_charging, brace_dice, charge_filter, charge_distance);
+                CombatResult atk_result = attacker_strikes(brace_dice, charge_filter);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
 
@@ -954,8 +1044,7 @@ private:
 
             // Phase 3: Defender's non-Counter weapons (if not destroyed)
             if (!defender.is_out_of_action() && !attacker.is_out_of_action()) {
-                CombatResult def_result = combat_.resolve_melee_phased(
-                    defender, attacker, false, 0, WeaponFilter::SKIP_COUNTER);
+                CombatResult def_result = defender_strikes(WeaponFilter::SKIP_COUNTER);
                 state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
                 attacker_wounds += def_result.wounds_dealt;
 
@@ -967,8 +1056,7 @@ private:
             }
         } else {
             // Normal order: attacker first (Brace reduces Impact)
-            CombatResult atk_result = combat_.resolve_melee_phased(
-                attacker, defender, is_charging, brace_dice, charge_filter, charge_distance);
+            CombatResult atk_result = attacker_strikes(brace_dice, charge_filter);
             state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
             defender_wounds = atk_result.wounds_dealt;
 
@@ -988,8 +1076,7 @@ private:
                         logger_->on_fatigue_changed(!is_unit_a, true, "shaken_unit_strikes_back");
                     }
                 }
-                CombatResult def_result = combat_.resolve_melee_phased(
-                    defender, attacker, false, 0, WeaponFilter::ALL);
+                CombatResult def_result = defender_strikes(WeaponFilter::ALL);
                 state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
                 attacker_wounds = def_result.wounds_dealt;
 
@@ -1004,12 +1091,14 @@ private:
         if (unwieldy_last && !attacker.is_out_of_action() && !defender.is_out_of_action()) {
             // The charger's Unwieldy weapons strike after everything else, in the same melee.
             attacker.set_fatigued(attacker_fatigued_before);
-            CombatResult late = combat_.resolve_melee_phased(
-                attacker, defender, is_charging, 0, WeaponFilter::UNWIELDY_ONLY, charge_distance);
+            CombatResult late = attacker_strikes(0, WeaponFilter::UNWIELDY_ONLY);
             state_.stats.record_wounds(is_unit_a, late.wounds_dealt, late.models_killed);
             defender_wounds = static_cast<u16>(defender_wounds + late.wounds_dealt);
             attacker.set_fatigued(true);
         }
+
+        use_up(is_unit_a, attacker_events);
+        use_up(!is_unit_a, defender_events);
 
         // Both sides finish their strikes first. Each starting bearer triggers
         // once, whether killed during a strike or removed voluntarily below.
@@ -1051,6 +1140,8 @@ private:
         };
         attacker_wounds += automatic_hits(attacker,!is_unit_a,to_attacker);
         defender_wounds += automatic_hits(defender,is_unit_a,to_defender);
+        use_up(is_unit_a);
+        use_up(!is_unit_a);
 
         if (logger_) {
             logger_->on_melee_end(is_unit_a, defender_wounds, attacker_wounds,
@@ -1078,6 +1169,7 @@ private:
 
         if (defender.state->pending_morale && !defender.is_out_of_action()) {
             combat_.check_morale(defender,false,0,0,!is_unit_a);
+            use_up(!is_unit_a);
             defender.state->pending_morale = false;
         }
 
@@ -1172,6 +1264,7 @@ private:
         if (!wounds) return;
         auto loss = combat_.apply_wounds(state_.view(!a), wounds);
         state_.stats.record_wounds(a,loss.wounds_dealt,loss.models_killed);
+        use_up(!a);
     }
 
     void travel(bool a, int speed, bool rush = false) {
@@ -1187,7 +1280,7 @@ private:
             }
             inflict(a,crossing_wounds);
             if (strike && state_.present(!a)) {
-                auto result = combat_.resolve_shooting_phased(u,state_.view(!a),1,true,true);
+                auto result = shoot(a,1,true,false,true);
                 state_.stats.record_wounds(a,result.wounds_dealt,result.models_killed);
             }
         } else if (RuleAwareAI::uses_ranged_plan(state_,a)) {

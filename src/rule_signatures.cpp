@@ -10,6 +10,8 @@
 //   U<id>:<v>                  unit rule added
 //   M<id>:<v> / R<id>:<v>      rule added to the melee / ranged weapon
 //   MAP<n> / RAP<n>            AP of the melee / ranged weapon
+//   O<id>:<scope>.<near>.<n>   single-use Buff or Mark: grants rule <id> to the unit (0), its melee
+//                              weapons (1) or all weapons (2), needs the enemy near (1), used up by event n
 //   MCOPY                      ranged weapon also fights in melee (Assault)
 //   !<token>                   rejected: the simulator doesn't support it here
 // <v> is X when it is the value given in the name, so "Tough(X)" reads U<tough>:X.
@@ -53,6 +55,11 @@ std::string effect(const Unit& base, const Unit& u) {
         bool had = false;
         for (u8 j = 0; j < base.rule_count; ++j) had |= base.rules[j] == u.rules[i];
         if (!had) parts.push_back("U" + std::to_string(int(u.rules[i].id)) + ":" + val(u.rules[i].value));
+    }
+    for (u8 i = 0; i < u.single_use_count; ++i) {
+        const auto& r = single_use_rules[u.single_use[i]];
+        parts.push_back("O" + std::to_string(int(r.grants)) + ":" + std::to_string(int(r.scope)) +
+                        (r.on_enemy ? ".1." : ".0.") + std::to_string(r.used_by));
     }
     // Weapons: base has [ranged gun, melee blade]; Assault adds a melee copy of the gun.
     const Weapon* gun = nullptr;

@@ -229,7 +229,9 @@ public:
     }
 
     // Run a single game with full logging
-    GameResult run_game(const Unit& unit_a, const Unit& unit_b) {
+    GameResult run_game(const Unit& base_a, const Unit& base_b) {
+        // This runner has no activation bookkeeping for single-use Buffs and Marks: always on.
+        const Unit unit_a = base_a.with_single_use(), unit_b = base_b.with_single_use();
         state_.init(unit_a, unit_b);
 
         // Apply deployment rules (Scout, Ambush, etc.)

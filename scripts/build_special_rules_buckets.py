@@ -99,6 +99,10 @@ def readable(effect: str, ids: dict[int, str]) -> str:
             if v != "0":
                 name += f"({v})"
             out.append(name + {"U": "", "M": "[melee]", "R": "[ranged]"}[where])
+        elif m := re.fullmatch(r"O(\d+):(\d)\.(\d)\.\d+", tok):  # single-use Buff, Mark or Debuff
+            num, scope, near = m.groups()
+            out.append(ids.get(int(num), f"Rule{num}") + "[once" + ("", " melee", " weapons")[int(scope)]
+                       + (" near" if near == "1" else "") + "]")
         elif tok.startswith("!"):
             out.append("unsupported")
         elif tok.startswith(("Q=", "D=", "T=")):

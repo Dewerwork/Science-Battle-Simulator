@@ -40,6 +40,11 @@ all of its builds.
 - **Stopping and continuing.** Results are saved every few seconds. Run the same
   command again to continue. It refuses to continue with other loadouts or options;
   use `--fresh` to start over.
+- **After the Buffs change.** Buffs, Marks and Debuffs became single use in December
+  2026. A screening made before that is updated when you run the same command: only
+  the loadouts that have such a rule (0.3% of the full set) are played again. The
+  others also met a few panel opponents that have one, which moved their win rate by
+  0.03 points on average, against 0.5 of dice noise. `--fresh` plays everything again.
 - **Memory.** `batch_sim` holds every unit in memory (about 9 KB each, 85 GB for
   the full set). `screen_sim` reads the file in pieces and needs well under 1 GB.
 

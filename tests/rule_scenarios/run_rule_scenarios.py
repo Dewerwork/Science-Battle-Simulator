@@ -103,9 +103,22 @@ UPDATE att SET self_moved = EXISTS (
     SELECT 1 FROM movements v WHERE v.matchup_id = att.matchup_id AND v.iteration = att.iteration
       AND v.game = att.game AND v.round = att.round AND v.unit = att.attacker
       AND v.move_type IN ('advance', 'rush', 'charge') AND v.distance_moved <> 0);
+-- boosted = a single-use Buff, Mark or Debuff is switched on during this attack:
+-- switched on in this or an earlier activation and not used up in between (using
+-- it up is logged after the attack). Always 1 in scenarios without such a rule.
+CREATE TABLE single AS
+SELECT matchup_id, iteration, game, round * 2 + (attacker = 'B') AS act, effect = 'switched_on' AS up
+FROM rule_triggers WHERE effect IN ('switched_on', 'used_up');
+CREATE INDEX ix_single ON single(matchup_id, iteration, game, up, act);
+ALTER TABLE att ADD COLUMN boosted;
+UPDATE att SET boosted = matchup_id NOT IN (SELECT matchup_id FROM single) OR EXISTS (
+    SELECT 1 FROM single n WHERE n.matchup_id = att.matchup_id AND n.iteration = att.iteration AND n.game = att.game
+      AND n.up = 1 AND n.act <= att.round * 2 + (att.attacker = 'B') AND NOT EXISTS (
+        SELECT 1 FROM single u WHERE u.matchup_id = att.matchup_id AND u.iteration = att.iteration AND u.game = att.game
+          AND u.up = 0 AND u.act >= n.act AND u.act < att.round * 2 + (att.attacker = 'B')));
 
 CREATE TABLE roll AS
-SELECT a.scenario, a.owner, a.role, a.fresh, a.enemy_fresh, a.fought_earlier, a.enemy_moved, a.weapon, a.distance, a.defender_wounds_remaining + a.wounds_allocated AS defender_wounds_before, r.*
+SELECT a.scenario, a.boosted, a.owner, a.role, a.fresh, a.enemy_fresh, a.fought_earlier, a.enemy_moved, a.weapon, a.distance, a.defender_wounds_remaining + a.wounds_allocated AS defender_wounds_before, r.*
 FROM rolls r JOIN att a USING ({KEY}, round, attacker, attack_seq)
 WHERE r.phase <> 'morale';
 CREATE INDEX ix_roll ON roll(matchup_id, iteration, game, round, attacker, attack_seq, phase);
@@ -117,7 +130,7 @@ CREATE TABLE trig AS
 SELECT m.matchup_name AS scenario, t.*,
        CASE WHEN g.positions_swapped = 1 THEN (CASE t.attacker WHEN 'A' THEN 'B' ELSE 'A' END)
             ELSE t.attacker END AS active,
-       a.weapon, a.owner, a.role, a.fresh, a.hits, a.hit_sixes, a.total_hits, a.wounds, a.wounds_allocated
+       a.weapon, a.owner, a.role, a.fresh, a.boosted, a.hits, a.hit_sixes, a.total_hits, a.wounds, a.wounds_allocated
 FROM rule_triggers t JOIN matchups m USING (matchup_id) JOIN games g USING ({KEY})
 LEFT JOIN att a ON t.phase = 'combat' AND a.matchup_id = t.matchup_id AND a.iteration = t.iteration
      AND a.game = t.game AND a.round = t.round AND a.attacker = t.attacker AND a.attack_seq = t.attack_seq;

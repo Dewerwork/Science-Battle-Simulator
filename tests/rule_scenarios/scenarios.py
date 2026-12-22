@@ -700,11 +700,12 @@ for r in ("Battleborn", "Steadfast", "Honor Code", "Steadfast Aura"):
 
 # =====================================================================
 # Batch 4: aura, buff, mark and "in melee / when shooting" versions
-# Buffs and marks say "once (next time the effect would apply)". The simulator
-# applies them all game and treats "a friendly unit" as the bearer's own unit
-# (agreed approximations, Dec 2026), so these checks expect the effect always.
+# Buffs and marks say "once (next time the effect would apply)": the bearer switches
+# them on in its activation and the next use switches them off. "A friendly unit" is
+# the bearer's own unit. The block at the end of this file limits their checks to
+# attacks with the effect on, and adds checks for attacks with it off.
 # =====================================================================
-ONCE = " [sim: applies all game, to its own unit]"
+ONCE = " [sim: to its own unit]"
 REGEN_B = unit("Def", "Regeneration", FIST)
 WOUNDS_WITH_ONES = "wounds_allocated <> total_hits - saves + " + ONES
 
@@ -1193,12 +1194,15 @@ add("Slayer Mark", "Pick one enemy unit, which friendly units get Slayer against
     unit("Att", "Slayer Mark", blade()), BIG,
     saves_on(6, A_CHARGE, "Charging a Tough(3)+ target: "), saves_on(4, A_BACK, "Striking back: "))
 add("Entrenched Buff", "Pick one friendly unit, which gets Entrenched: as long as they haven't moved during this round, enemy units shooting at them from over 12\" away get -1 to hit rolls." + ONCE,
-    unit("Att", "Immobile", gun(rng=30)), unit("Def", "Entrenched Buff", FIST),
-    hits_on(5, A_SHOOT + " AND distance > 12 AND enemy_moved = 0", "Over 12\", target has not moved: "),
-    hits_on(4, A_SHOOT + " AND (distance <= 12 OR enemy_moved = 1)", "12\" or closer, or target moved: "))
+    unit("Att", "Immobile", gun(rng=30)), unit("Def", "Immobile, Entrenched Buff", FIST),
+    hits_on(5, A_SHOOT + " AND distance > 12 AND enemy_moved = 0", "Over 12\", target has not moved: "))
+add("Entrenched Buff", "As above: not after moving.", unit("Att", "Immobile", gun(rng=30)), unit("Def", "Entrenched Buff", FIST),
+    hits_on(4, A_SHOOT + " AND (distance <= 12 OR enemy_moved = 1)", "12\" or closer, or target moved: "), name="Entrenched_Buff_moving")
 add("Guarded Buff", "Pick one friendly unit, which gets Guarded: +1 to Defense rolls, as long as during this round this unit hasn't activated yet or activated but didn't move during its activation." + ONCE,
-    unit("Att", "Immobile", gun(rng=30)), unit("Def", "Guarded Buff", FIST),
-    saves_on(3, A_SHOOT + " AND enemy_moved = 0", "Target has not moved: "), saves_on(4, A_SHOOT + " AND enemy_moved = 1", "Target moved: "))
+    unit("Att", "Immobile", gun(rng=30)), unit("Def", "Immobile, Guarded Buff", FIST),
+    saves_on(3, A_SHOOT + " AND enemy_moved = 0", "Target has not moved: "))
+add("Guarded Buff", "As above: not after moving.", unit("Att", "Immobile", gun(rng=30)), unit("Def", "Guarded Buff", FIST),
+    saves_on(4, A_SHOOT + " AND enemy_moved = 1", "Target moved: "), name="Guarded_Buff_moving")
 add("Versatile Defense Aura", "This model and its unit get Versatile Defense: when attacked, pick one effect: +1 to Defense rolls, or enemies get -1 to hit rolls, as long as the unit hasn't activated yet or didn't move during its activation.",
     unit("Att", "Immobile", gun(rng=30)), unit("Def", "Versatile Defense Aura", FIST),
     Check("Target has not moved: exactly one of -1 to hit or +1 Defense", A_SHOOT + " AND enemy_moved = 0", "(hit_target = 5) + (defense_target = 3) <> 1"),
@@ -1504,3 +1508,62 @@ add("Crossing Strike", "Once per activation, when this model moves through enemy
     Check("Only while passing through the enemy (logged at 1\"), as a shooting attack", ZAP, "distance <> 1 OR is_melee <> 0"),
     once_per("round", ZAP),
     Check("Only in its own activation, after moving", ZAP, "active <> 'A' OR self_moved <> 1"))
+
+# =====================================================================
+# Single-use Buffs, Marks and Debuffs: "gets X once (next time the effect would apply)"
+# =====================================================================
+FIST_FRESH = "att WHERE {s} AND weapon = 'FistB' AND fresh = 1"
+OFF = {  # what an attack looks like while the effect is off
+    ("Precision Fighter Buff", "Precision Fighting Mark", "Precision Attacks Buff"): hits_on(4, A_MELEE),
+    ("Precision Shooting Mark",): hits_on(4, A_SHOOT),
+    ("Piercing Shooting Mark",): saves_on(4, A_SHOOT),
+    ("Defense Debuff",): saves_on(4, A_MELEE),
+    ("Precision Debuff",): Check("the enemy hits on 4+", FIST_FRESH, "hit_target <> 4"),
+    ("Piercing Debuff",): Check("the enemy keeps AP(2)", "att WHERE {s} AND weapon = 'FistB' AND total_hits > 0", "defense_target <> 6"),
+    ("Bane in Melee Buff", "Bane Mark"): no_rerolls(),
+    ("Rending Mark",): Check("no rending hits", A_MELEE, "rending_hits <> 0"),
+    ("Shred Mark",): Check("no extra wounds", A_MELEE + " AND defender_wounds_remaining > 0", "wounds_allocated <> total_hits - saves"),
+    ("Relentless Mark",): no_extra(A_FAR),
+    ("Unstoppable Mark",): saves_on(5, A_MELEE),
+    ("Regeneration Buff",): no_wound_rolls(),
+    ("Enhanced Self-Repair Buff",): Check("Self-Repair works on 6+", A_MELEE + " AND wounds > 0", "regen_target <> 6"),
+    ("Stealth Buff",): hits_on(4, A_FAR),
+    ("Entrenched Buff",): hits_on(4, A_SHOOT),
+    ("Guarded Buff",): saves_on(4, A_SHOOT),
+}
+SINGLE_USE = [r for names in OFF for r in names] + [
+    "Furious Buff", "Furious Mark", "Thrust in Melee Buff", "Enhanced Primal Buff", "Precision Shooter Buff",
+    "Unpredictable Fighter Mark", "Unpredictable Shooter Mark", "Slayer Mark", "Increased Shooting Range Buff",
+    "Increased Shooting Range Mark", "Quick Shot Mark"]
+
+
+def only_when(check, boosted):
+    """The same check on attacks with the single-use effect on (1) or off (0)."""
+    rows = check.rows
+    for table in ("att", "roll", "trig"):
+        rows = rows.replace(f"{table} WHERE {{s}}", f"{table} WHERE {{s}} AND boosted = {boosted}")
+    return Check(check.what if boosted else "While it is off: " + check.what, rows, check.bad, check.min_rows)
+
+
+for scen in SCENARIOS:
+    # A test in a round where the buff was used up had it on (one test in the round).
+    if scen.rule in ("Bravery Buff", "No Retreat Buff"):
+        test_with_buff = (" AND EXISTS (SELECT 1 FROM rule_triggers t WHERE t.effect = 'used_up' AND t.matchup_id = mor.matchup_id "
+                          "AND t.iteration = mor.iteration AND t.game = mor.game AND t.round = mor.round) AND NOT EXISTS (SELECT 1 FROM mor p "
+                          "WHERE " + SAME_ROUND.format("mor") + " AND p.who = 'B' AND p.morale_seq <> mor.morale_seq)")
+        scen.checks = [Check(c.what, c.rows + test_with_buff, c.bad, 10) if c.rows.startswith("mor WHERE") else c for c in scen.checks
+                       if "never Shaken" not in c.what]
+        scen.checks.append(Check("Used up by a test", trg(scen.rule, "used_up"), "0", 10))
+    if scen.rule not in SINGLE_USE or scen.name != scen.rule.replace(" ", "_"):
+        continue
+    scen.checks = [c if "strike_back" in c.rows else only_when(c, 1) for c in scen.checks]
+    scen.checks += [only_when(c, 0) for names, c in OFF.items() if scen.rule in names]
+    scen.checks.append(Check("Used up by the next use", trg(scen.rule, "used_up"), "0"))
+    scen.checks.append(Check("Never used more often than it was switched on",
+                             trg(scen.rule, "used_up"), "(SELECT COUNT(*) FROM trig p WHERE " + SAME_GAME.format("trig") +
+                             " AND p.effect = 'used_up') > (SELECT COUNT(*) FROM trig p WHERE " + SAME_GAME.format("trig") +
+                             " AND p.effect = 'switched_on')"))
+MARK_FAR = A_SHOOT + " AND distance > 18"
+for mark, plain in (("Precision Shooting Mark", hits_on(4, MARK_FAR, "Over 18\": ")), ("Piercing Shooting Mark", saves_on(4, MARK_FAR, "Over 18\": "))):
+    add(mark, "As above: the enemy must be within 18\".", unit("Att", "Immobile, " + mark, gun(rng=30)), STATUE,
+        plain, never("Never switched on out of reach", trg(mark, "switched_on")), name=mark.replace(" ", "_") + "_out_of_reach")

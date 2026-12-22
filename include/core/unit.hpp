@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/single_use.hpp"
 #include "core/types.hpp"
 #include "core/model.hpp"
 #include <array>
@@ -20,6 +21,7 @@ struct Unit {
     }
     std::string_view ranking_issue() const {
         if (!input_issue.view().empty()) return input_issue.view();
+        if (single_use_count && !with_single_use().single_use_fits()) return "too many rules";
         if (has_rule(RuleId::Hero) && model_count > 1) return "attached Hero";
         if (has_rule(RuleId::Spawn)) return "Spawn";
         if (has_rule(RuleId::Split)) return "Split";
@@ -47,6 +49,8 @@ struct Unit {
     u8  model_count  = 0;    // Total models in unit
     u8  rule_count   = 0;    // Number of unit-wide rules
     u8  weapon_count = 0;    // Total weapons stored
+    u8  single_use_count = 0;
+    std::array<u8, 8> single_use{};  // Single-use Buffs and Marks: indexes into single_use_rules
     u8  quality      = 4;    // Base quality (Q value)
     u8  defense      = 4;    // Base defense (D value)
 
@@ -100,6 +104,54 @@ struct Unit {
         for (u8 i = 0; i < rule_count; ++i)
             if (rules[i].id == id && rules[i].value > value) value = rules[i].value;
         return value;
+    }
+
+    // Single-use Buffs, Marks and Debuffs (single_use.hpp)
+    void add_single_use(u8 index) {
+        for (u8 i = 0; i < single_use_count; ++i) if (single_use[i] == index) return;
+        if (single_use_count == single_use.size()) reject_input(single_use_rules[index].name);
+        else single_use[single_use_count++] = index;
+    }
+
+    // Set this copy of `base` to have only the single-use rules in `active` (one bit each).
+    void set_single_use(const Unit& base, u8 active) {
+        rules = base.rules;
+        rule_count = base.rule_count;
+        rule_mask = base.rule_mask;
+        for (u8 w = 0; w < weapon_count; ++w) weapons[w] = base.weapons[w];
+        for (u8 i = 0; i < single_use_count; ++i) {
+            if (!(active >> i & 1)) continue;
+            const auto& rule = single_use_rules[single_use[i]];
+            if (rule.scope == SingleUseScope::Unit) {
+                if (!has_rule(rule.grants)) add_rule(rule.grants);
+                continue;
+            }
+            for (u8 w = 0; w < weapon_count; ++w)
+                if ((rule.scope == SingleUseScope::AllWeapons || weapons[w].is_melee()) && !weapons[w].has_rule(rule.grants))
+                    weapons[w].add_rule(rule.grants);
+        }
+    }
+
+    // A copy with every single-use rule switched on.
+    Unit with_single_use() const {
+        Unit copy = *this;
+        copy.set_single_use(*this, 0xFF);
+        return copy;
+    }
+
+    // Whether every single-use rule found room (call on with_single_use()).
+    bool single_use_fits() const {
+        for (u8 i = 0; i < single_use_count; ++i) {
+            const auto& rule = single_use_rules[single_use[i]];
+            if (rule.scope == SingleUseScope::Unit) {
+                if (!has_rule(rule.grants)) return false;
+                continue;
+            }
+            for (u8 w = 0; w < weapon_count; ++w)
+                if ((rule.scope == SingleUseScope::AllWeapons || weapons[w].is_melee()) && !weapons[w].has_rule(rule.grants))
+                    return false;
+        }
+        return true;
     }
 
     // Bucket hash helpers

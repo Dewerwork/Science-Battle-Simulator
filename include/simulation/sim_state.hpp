@@ -53,6 +53,7 @@ struct UnitSimState {
     u8 advance_spell = 0, rush_spell = 0, range_spell = 0;
     bool defense_penalty = false, morale_penalty = false;
     bool choose_ap = false, instinct = false;
+    u32 single_use_events = 0;  // SingleUseEvent bits raised by the resolver since the last check
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
 
     // Spell casting state (Caster(X) rule)
@@ -79,6 +80,7 @@ struct UnitSimState {
         shot_used = cast_window = push_pending = defense_penalty = morale_penalty = false;
         resources = {};
         shooting_ap = 0;
+        single_use_events = 0;
         scourge = 0;
         speed_spell = advance_spell = rush_spell = range_spell = 0;
         group_caster = unit.has_rule(RuleId::CasterGroup);
