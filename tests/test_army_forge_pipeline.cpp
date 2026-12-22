@@ -6,6 +6,7 @@
 // tests/data/army_forge first. Checks that structured upgrade groups expand into the
 // loadouts the army book allows, then that every generated loadout parses cleanly.
 
+#include "pipeline/legal_loadouts.hpp"
 #include "pipeline/opr_pipeline.hpp"
 #include "parser/unit_parser.hpp"
 #include "core/faction_rules.hpp"
@@ -77,6 +78,125 @@ static void check_points(const UnitPipelineResult& r, const Gear& gear,
     if (l) CHECK(l->points == points, what << ": points " << l->points << " != " << points);
 }
 
+// --- Only loadouts a player could build ---------------------------------------
+
+static WeaponData weapon(const std::string& name, int attacks, int count = 1) {
+    WeaponData w;
+    w.name = name;
+    w.range = "-";
+    w.attacks = attacks;
+    w.count = count;
+    return w;
+}
+
+static GearData arm(const std::string& name, int attacks, int count = 1) {
+    return {"weapon", name, count, {}, {weapon(name, attacks)}};
+}
+
+static UpgradeGroup section(const std::string& variant, const std::vector<std::string>& targets,
+                            const std::string& affects, int value,
+                            const std::vector<std::pair<int, std::vector<GearData>>>& options) {
+    UpgradeGroup g;
+    g.variant = variant;
+    g.targets = targets;
+    g.affects_type = affects;
+    g.affects_value = value;
+    for (const auto& [pts, gear] : options) {
+        UpgradeOption o;
+        o.pts = pts;
+        o.gear = gear;
+        g.options.push_back(o);
+    }
+    return g;
+}
+
+// "sword 2, axe 1 @ 110" for every loadout
+static std::set<std::string> described(const UnitData& unit) {
+    std::set<std::string> out;
+    for (const auto& l : expand_legal_loadouts(unit)) {
+        std::string text;
+        for (const auto& [key, n] : l.weapons) {
+            const auto start = key.find("N=") + 2;
+            text += (text.empty() ? "" : ", ") + key.substr(start, key.find('|', start) - start) + " " + std::to_string(n);
+        }
+        for (const auto& r : l.rules) text += ", " + r;
+        CHECK(out.insert(text + " @ " + std::to_string(l.points)).second, "listed twice: " << text);
+    }
+    return out;
+}
+
+static void check_exactly(const UnitData& unit, const std::set<std::string>& want, const std::string& what) {
+    const auto got = described(unit);
+    for (const auto& w : want) CHECK(got.count(w), what << ": missing " << w);
+    for (const auto& g : got) CHECK(want.count(g), what << ": should not exist: " << g);
+}
+
+static void test_legal_expansion() {
+    UnitData base;
+    base.name = "Squad";
+    base.size = 1;
+    base.base_points = 100;
+    base.has_gear = true;
+    base.gear = {arm("claw", 3)};
+
+    UnitData u = base;   // a gun can only be swapped by someone who bought it, whatever the order
+    u.options = {section("replace", {"Big Gun"}, "", 0, {{7, {arm("huge gun", 9)}}}),
+                 section("replace", {"Claw"}, "", 0, {{10, {arm("big gun", 5)}}, {5, {arm("sword", 4)}}})};
+    check_exactly(u, {"claw 1 @ 100", "big gun 1 @ 110", "sword 1 @ 105", "huge gun 1 @ 117"}, "swap needs the gun");
+
+    u = base;            // two sections can't both use up the same weapon
+    u.options = {section("replace", {"Claw"}, "", 0, {{5, {arm("sword", 4)}}}),
+                 section("replace", {"Claw"}, "", 0, {{6, {arm("axe", 2)}}})};
+    check_exactly(u, {"claw 1 @ 100", "sword 1 @ 105", "axe 1 @ 106"}, "one claw, one swap");
+
+    u = base;            // two out of three models may swap gear that another upgrade gave them
+    u.size = 3;
+    u.gear = {arm("rifle", 1, 3)};
+    u.options = {section("replace", {"Rifles"}, "all", 0, {{30, {arm("pistol", 1)}}}),
+                 section("replace", {"Pistol"}, "any", 0, {{5, {arm("blaster", 2)}}})};
+    check_exactly(u, {"rifle 3 @ 100", "pistol 3 @ 130", "blaster 1, pistol 2 @ 135",
+                      "blaster 2, pistol 1 @ 140", "blaster 3 @ 145"}, "some models swap");
+
+    u = base;            // the sergeant keeps a special weapon when the others change theirs
+    u.size = 3;
+    u.gear = {arm("rifle", 1, 3)};
+    u.options = {section("replace", {"Rifle"}, "exactly", 1, {{10, {arm("cannon", 6)}}}),
+                 section("replace", {"Rifles"}, "all", 0, {{15, {arm("pistol", 1)}}})};
+    check_exactly(u, {"rifle 3 @ 100", "cannon 1, rifle 2 @ 110", "pistol 3 @ 115", "cannon 1, pistol 2 @ 125"},
+                  "replace all takes what is left");
+
+    u = base;            // replacing an item takes its rules away; Tough adds up
+    u.own_rules = {"Hero", "Tough(3)"};
+    u.gear = {arm("claw", 3), {"item", "Combat Shield", 1, {"Defense(2)"}, {}}};
+    u.options = {section("replace", {"Combat Shield"}, "", 0, {{4, {arm("axe", 2)}}}),
+                 section("upgrade", {}, "", 0, {{50, {{"item", "Bike", 1, {"Fast", "Tough(3)"}, {arm("bike gun", 2).weapons}}}}})};
+    check_exactly(u, {"claw 1, Hero, Defense(2), Tough(3) @ 100", "axe 1, claw 1, Hero, Tough(3) @ 104",
+                      "bike gun 1, claw 1, Hero, Defense(2), Fast, Tough(6) @ 150",
+                      "axe 1, bike gun 1, claw 1, Hero, Fast, Tough(6) @ 154"}, "items");
+
+    u = base;            // an attachment needs its weapon
+    u.gear = {arm("claw", 3)};
+    u.options = {section("replace", {"Claw"}, "", 0, {{10, {arm("rifle", 1)}}}),
+                 section("attachment", {"Rifle"}, "", 0, {{3, {arm("bayonet", 1)}}})};
+    u.options[1].select_type = "exactly";
+    u.options[1].select_value = 1;
+    check_exactly(u, {"claw 1 @ 100", "rifle 1 @ 110", "bayonet 1, rifle 1 @ 113"}, "attachment");
+
+    u = base;            // "up to three models with one each (only one of each option)"
+    u.size = 5;
+    u.options = {section("upgrade", {}, "up to", 2, {{1, {{"rule", "A", 1, {"A"}, {}}}}, {2, {{"rule", "B", 1, {"B"}, {}}}},
+                                                     {4, {{"rule", "C", 1, {"C"}, {}}}}})};
+    u.options[0].select_type = "exactly";
+    u.options[0].select_value = 1;
+    u.options[0].limit = "one";
+    CHECK(described(u).size() == 7, "none, three singles, three pairs");
+
+    u.gear = {arm("claw", 3)};
+    std::vector<std::string> unmatched;
+    u.options = {section("replace", {"No Such Thing"}, "", 0, {{1, {arm("x", 1)}}})};
+    CHECK(expand_legal_loadouts(u, 0, &unmatched).size() == 1 && unmatched.size() == 1, "unknown target reported");
+}
+
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         std::cerr << "usage: test_army_forge_pipeline <converted json dir>\n";
@@ -102,6 +222,25 @@ int main(int argc, char* argv[]) {
         std::cerr << "FATAL: book not found: " << needle << "\n";
         std::exit(2);
     };
+
+    test_legal_expansion();
+
+    // --- A real unit whose upgrades build on each other -----------------------
+    {
+        const auto& u = find_unit(book("Alien_Hives"), "Hive Lord");
+        auto r = pipeline.process_unit(u);
+        // Combining the groups freely gave 1,088,640, nearly all with guns nobody bought.
+        CHECK(r.raw_loadouts.size() == 5130, "Hive Lord: " << r.raw_loadouts.size() << " loadouts");
+        for (const auto& l : r.raw_loadouts) {
+            int big = 0;
+            const auto gear = gear_of(l);
+            for (const auto& [name, n] : gear)
+                if (name.find("cannon") != std::string::npos || name.find("bug-spewer") != std::string::npos ||
+                    name.find("launcher") != std::string::npos || name.starts_with("great ") ||
+                    name.find("ravager gun") != std::string::npos) big += n;
+            if (big > 1) { CHECK(big <= 1, "Hive Lord with several main weapons"); break; }
+        }
+    }
 
     const auto& hdf = book("Human_Defense_Force");
 

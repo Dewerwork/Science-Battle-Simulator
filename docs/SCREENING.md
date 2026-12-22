@@ -1,7 +1,7 @@
 # Screening round and finals
 
-All 48 books expand to 9.4 million different loadouts. All-vs-all would be about
-9 x 10^13 matches (more than a year), so big sets are ranked in two runs:
+All 48 books expand to 2.27 million different loadouts. All-vs-all would be about
+5 x 10^12 matches (over a month), so big sets are ranked in two runs:
 
 1. **Screening** (`screen_sim`): every loadout plays the same panel of opponents.
    The best 5 loadouts of each unit go through.
@@ -45,7 +45,7 @@ all of its builds.
   the loadouts that have such a rule (0.3% of the full set) are played again. The
   others also met a few panel opponents that have one, which moved their win rate by
   0.03 points on average, against 0.5 of dice noise. `--fresh` plays everything again.
-- **Memory.** `batch_sim` holds every unit in memory (about 9 KB each, 85 GB for
+- **Memory.** `batch_sim` holds every unit in memory (about 9 KB each, 20 GB for
   the full set). `screen_sim` reads the file in pieces and needs well under 1 GB.
 
 ## Limits

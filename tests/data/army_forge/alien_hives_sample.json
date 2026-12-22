@@ -68,6 +68,99 @@
    "hasCustomRule": false,
    "disabledSections": [],
    "hasBalanceInvalid": false
+  },
+  {
+   "id": "lmZtl0E",
+   "cost": 330,
+   "name": "Hive Lord",
+   "size": 1,
+   "bases": {
+    "round": "120x92",
+    "square": "100x60"
+   },
+   "items": [],
+   "rules": [
+    {
+     "id": "dIQ3SGl2J2Ew",
+     "name": "Fear",
+     "rating": 2,
+     "label": "Fear(2)"
+    },
+    {
+     "id": "T08VkBuVmNZ_",
+     "name": "Hero",
+     "label": "Hero"
+    },
+    {
+     "id": "cgCroTrOmiv-",
+     "name": "Hive Bond",
+     "label": "Hive Bond"
+    },
+    {
+     "id": "a0YtInGiUDd6",
+     "name": "Tough",
+     "rating": 12,
+     "label": "Tough(12)"
+    }
+   ],
+   "valid": true,
+   "defense": 2,
+   "product": {
+    "imageUrl": "https://af-images.s3.eu-north-1.amazonaws.com/army-books/unitProduct/wSqOtdtsSY0o6xKTHdle1.jpg",
+    "imageUrls": [
+     "army-books/unitProduct/w7qor7b2kuifcyvk/Z5eXOGwgA-eiCPsl5usew.png",
+     "army-books/unitProduct/w7qor7b2kuifcyvk/mO2sSABb4-eI2-_z9JJe5.png",
+     "army-books/unitProduct/w7qor7b2kuifcyvk/niDqiOExOialnRoWsntSf.png",
+     "army-books/unitProduct/w7qor7b2kuifcyvk/RdZ1ah3Ksp2J7vzOB0GFw.png",
+     "army-books/unitProduct/w7qor7b2kuifcyvk/hG1mBW67yNap0Id9jc-Vu.png",
+     "army-books/unitProduct/w7qor7b2kuifcyvk/pysXsUfgWj8deoxwmvkuL.png",
+     "army-books/unitProduct/w7qor7b2kuifcyvk/PUn4gZ2mOpGA3gAEzPDUr.png"
+    ],
+    "storeLink": "",
+    "description": "The Hive Lords are powerful beings, with four massive arms that can wield a variety of fearsome bioweapons. Upon first encounter, many outsiders mistook them for  towering brutes, controlling their Hivemates through force.\n\nHowever, those outsiders were mistaken; the Hive Lords are designed to allow their powerful forms to withstand lengthy communion with their Hiveship’s Child. They serve as the stewards of their people’s most ancient memories and their precious hope for the future.",
+    "avatarImageUrl": "army-books/unitProduct/w7qor7b2kuifcyvk/_AtPbTeMq3Ddf-q0kh3tU.png",
+    "storeLinksDigital": [
+     {
+      "url": "https://www.myminifactory.com/object/3d-print-hive-lord-alien-hives-167499",
+      "label": "Hive Lord"
+     }
+    ],
+    "storeLinksPhysical": [
+     {
+      "url": "https://www.etsy.com/ca/listing/1777809806/hive-lord-shredder-cannon-serrated?ga_search_query=hive%2Blord&ref=shop_items_search_2&logging_key=082232053c7d5eacd89078161f41dcc7b95d0bf1%3A1777809806",
+      "label": "Hive Lord (Shredder Cannon, Serrated Blades)"
+     },
+     {
+      "url": "https://www.etsy.com/ca/listing/1792007949/hive-lord-piercing-spikes-serrated?ga_search_query=hive%2Blord&ref=shop_items_search_1&logging_key=ffdbba66025e55636549471cff2c949afb4b4eba%3A1792007949",
+      "label": "Hive Lord (Piercing Spikes, Serrated Blades)"
+     }
+    ]
+   },
+   "quality": 3,
+   "weapons": [
+    {
+     "id": "MJw1pm9t",
+     "name": "Claws",
+     "type": "ArmyBookWeapon",
+     "count": 4,
+     "range": 0,
+     "attacks": 3,
+     "weaponId": "VTPC5jNB",
+     "specialRules": [],
+     "attacksMultiplier": 1,
+     "label": "4x Claws (A3)",
+     "originalCount": 4
+    }
+   ],
+   "upgrades": [
+    "A1",
+    "7ob7CvQy"
+   ],
+   "genericName": "Heavy Beast Leader||||",
+   "sizeSkirmish": 1,
+   "hasCustomRule": false,
+   "disabledSections": [],
+   "hasBalanceInvalid": false
   }
  ],
  "upgradePackages": [
@@ -1174,6 +1267,1230 @@
      "affects": {
       "type": "all"
      },
+     "select": {
+      "type": "exactly",
+      "value": 1
+     }
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  },
+  {
+   "uid": "A1",
+   "hint": "Hive Lord",
+   "sections": [
+    {
+     "id": "RAk8Jsn",
+     "uid": "snUmp8Az8p",
+     "label": "Replace 4x Claws",
+     "options": [
+      {
+       "uid": "swF0EgSJZ0",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "lmZtl0E",
+         "exactCost": 2.94,
+         "questCost": 10
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 2,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "VTPC5jNB",
+         "specialRules": [],
+         "attacksMultiplier": 1,
+         "label": "2x Claws (A3)"
+        },
+        {
+         "id": null,
+         "name": "Great Smashing Club",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "3WYS3PoG",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 6
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Great Smashing Club (A1, AP(2), Blast(6))"
+        }
+       ],
+       "label": "2x Claws (A3), Great Smashing Club (A1, AP(2), Blast(6))",
+       "parentSectionId": "snUmp8Az8p",
+       "id": "swF0EgSJZ0"
+      },
+      {
+       "uid": "dNDGHs3u60",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 40,
+         "unitId": "lmZtl0E",
+         "exactCost": 42.17,
+         "questCost": 125
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Assault Bug-Spewer Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 12,
+         "attacks": 3,
+         "weaponId": "mqtyewQI",
+         "specialRules": [
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 3,
+         "label": "Assault Bug-Spewer Cannon (12\", A3, Blast(3), Assault)"
+        },
+        {
+         "id": null,
+         "name": "Claws",
+         "type": "ArmyBookWeapon",
+         "count": 2,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "S652usl0",
+         "specialRules": [],
+         "attacksMultiplier": 3,
+         "label": "2x Claws (A3)"
+        }
+       ],
+       "label": "Assault Bug-Spewer Cannon (12\", A3, Blast(3), Assault), 2x Claws (A3)",
+       "parentSectionId": "snUmp8Az8p",
+       "id": "dNDGHs3u60"
+      },
+      {
+       "uid": "Yab7NY_V8v",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 50,
+         "unitId": "lmZtl0E",
+         "exactCost": 52.19,
+         "questCost": 155
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Bug-Spewer Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 24,
+         "attacks": 2,
+         "weaponId": "c4H2F6M-",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 1
+          },
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 6
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Bug-Spewer Cannon (24\", A2, AP(1), Blast(6))"
+        },
+        {
+         "id": null,
+         "name": "Stomp",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 4,
+         "weaponId": "3nCS5qqO",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 1
+          }
+         ],
+         "attacksMultiplier": 4,
+         "label": "Stomp (A4, AP(1))"
+        }
+       ],
+       "label": "Bug-Spewer Cannon (24\", A2, AP(1), Blast(6)), Stomp (A4, AP(1))",
+       "parentSectionId": "snUmp8Az8p",
+       "id": "Yab7NY_V8v"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "4x Claws"
+     ]
+    },
+    {
+     "id": "lLVzlDF",
+     "uid": "9ZOE5",
+     "label": "Replace Bug-Spewer Cannon",
+     "options": [
+      {
+       "uid": "6WrDyMW",
+       "cost": 40,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 65,
+         "unitId": "lmZtl0E",
+         "exactCost": 63.42,
+         "questCost": 190
+        }
+       ],
+       "gains": [
+        {
+         "id": "oSYSHdvD",
+         "name": "Ripper Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 12,
+         "weaponId": "-fVQ_3RB",
+         "specialRules": [
+          {
+           "id": "RHkw66BqDjUp",
+           "name": "Fragment",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 4,
+         "label": "Ripper Cannon (30\", A12, Fragment)"
+        }
+       ],
+       "label": "Ripper Cannon (30\", A12, Fragment)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "9ZOE5",
+       "parentSectionId": "9ZOE5",
+       "id": "6WrDyMW"
+      },
+      {
+       "uid": "-IBC2-S",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 65,
+         "unitId": "lmZtl0E",
+         "exactCost": 63.01,
+         "questCost": 190
+        }
+       ],
+       "gains": [
+        {
+         "id": "3fX6RWox",
+         "name": "Heavy Hook-Claw Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 2,
+         "weaponId": "thVNlk8f",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 6
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Heavy Hook-Claw Launcher (30\", A2, AP(3), Blast(6))"
+        }
+       ],
+       "label": "Heavy Hook-Claw Launcher (30\", A2, AP(3), Blast(6))",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "9ZOE5",
+       "parentSectionId": "9ZOE5",
+       "id": "-IBC2-S"
+      },
+      {
+       "uid": "vXiiHoDIM3",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 65,
+         "unitId": "lmZtl0E",
+         "exactCost": 65.32,
+         "questCost": 195
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Heavy Ravager Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 18,
+         "attacks": 12,
+         "weaponId": "8Tfm6GKY",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 4,
+         "label": "Heavy Ravager Cannon (18\", A12, AP(2))"
+        }
+       ],
+       "label": "Heavy Ravager Cannon (18\", A12, AP(2))",
+       "parentSectionId": "9ZOE5",
+       "id": "vXiiHoDIM3"
+      },
+      {
+       "uid": "bLTR3d8Aog",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 75,
+         "unitId": "lmZtl0E",
+         "exactCost": 74.71,
+         "questCost": 225
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Shredder Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 12,
+         "weaponId": "Ugl8E8aU",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 4,
+         "label": "Shredder Cannon (30\", A12, Rending)"
+        }
+       ],
+       "label": "Shredder Cannon (30\", A12, Rending)",
+       "parentSectionId": "9ZOE5",
+       "id": "bLTR3d8Aog"
+      },
+      {
+       "uid": "O-auvUz",
+       "cost": 90,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 75,
+         "unitId": "lmZtl0E",
+         "exactCost": 75.86,
+         "questCost": 230
+        }
+       ],
+       "gains": [
+        {
+         "id": "n9z5bxlZ",
+         "name": "Heavy Acid Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 30,
+         "attacks": 2,
+         "weaponId": "65B0ir0O",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 6
+          },
+          {
+           "id": "QXyt-zV_bjpg",
+           "name": "Unstoppable",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Heavy Acid Launcher (30\", A2, AP(3), Deadly(6), Unstoppable)"
+        }
+       ],
+       "label": "Heavy Acid Launcher (30\", A2, AP(3), Deadly(6), Unstoppable)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "9ZOE5",
+       "parentSectionId": "9ZOE5",
+       "id": "O-auvUz"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Bug-Spewer Cannon"
+     ]
+    },
+    {
+     "id": "e1p9OPI",
+     "uid": "5m-TRe92aM",
+     "label": "Replace Assault Bug-Spewer Cannon",
+     "options": [
+      {
+       "uid": "570BeOEe6n",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 45,
+         "unitId": "lmZtl0E",
+         "exactCost": 45.43,
+         "questCost": 135
+        }
+       ],
+       "gains": [
+        {
+         "id": "h33pHSt",
+         "name": "Assault Shredder Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 9,
+         "attacks": 9,
+         "weaponId": "VMzQ-UCz",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 3,
+         "label": "Assault Shredder Cannon (9\", A9, Rending, Assault)"
+        }
+       ],
+       "label": "Assault Shredder Cannon (9\", A9, Rending, Assault)",
+       "parentSectionId": "5m-TRe92aM",
+       "id": "570BeOEe6n"
+      },
+      {
+       "uid": "0Jme_TWXse",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 60,
+         "unitId": "lmZtl0E",
+         "exactCost": 60.41,
+         "questCost": 180
+        }
+       ],
+       "gains": [
+        {
+         "id": "1ho1NNS",
+         "name": "Assault Ripper Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 15,
+         "attacks": 9,
+         "weaponId": "LZjSZYg7",
+         "specialRules": [
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "RHkw66BqDjUp",
+           "name": "Fragment",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 3,
+         "label": "Assault Ripper Cannon (15\", A9, Assault, Fragment)"
+        }
+       ],
+       "label": "Assault Ripper Cannon (15\", A9, Assault, Fragment)",
+       "parentSectionId": "5m-TRe92aM",
+       "id": "0Jme_TWXse"
+      },
+      {
+       "uid": "BzW3ikke3v",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 75,
+         "unitId": "lmZtl0E",
+         "exactCost": 72.71,
+         "questCost": 220
+        }
+       ],
+       "gains": [
+        {
+         "id": "16QudFf",
+         "name": "Assault Hook-Claw Launcher",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 15,
+         "attacks": 3,
+         "weaponId": "g0mlzp4q",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 3,
+         "label": "Assault Hook-Claw Launcher (15\", A3, AP(2), Blast(3), Assault)"
+        }
+       ],
+       "label": "Assault Hook-Claw Launcher (15\", A3, AP(2), Blast(3), Assault)",
+       "parentSectionId": "5m-TRe92aM",
+       "id": "BzW3ikke3v"
+      },
+      {
+       "uid": "9i1yY5DNNc",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 85,
+         "unitId": "lmZtl0E",
+         "exactCost": 82.73,
+         "questCost": 250
+        }
+       ],
+       "gains": [
+        {
+         "id": "HJzJsvr",
+         "name": "Assault Heavy Ravager Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 9,
+         "attacks": 9,
+         "weaponId": "w_7jFahv",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 3,
+         "label": "Assault Heavy Ravager Cannon (9\", A9, AP(2), Assault)"
+        }
+       ],
+       "label": "Assault Heavy Ravager Cannon (9\", A9, AP(2), Assault)",
+       "parentSectionId": "5m-TRe92aM",
+       "id": "9i1yY5DNNc"
+      },
+      {
+       "uid": "35HLLGYcPJ",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 90,
+         "unitId": "lmZtl0E",
+         "exactCost": 89.11,
+         "questCost": 265
+        }
+       ],
+       "gains": [
+        {
+         "id": "XhCUhRy",
+         "name": "Assault Acid Cannon",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 15,
+         "attacks": 3,
+         "weaponId": "F4GYL4Ny",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          },
+          {
+           "id": "FF5ddXgx75lI",
+           "name": "Assault",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "QXyt-zV_bjpg",
+           "name": "Unstoppable",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 3,
+         "label": "Assault Acid Cannon (15\", A3, AP(2), Deadly(3), Assault, Unstoppable)"
+        }
+       ],
+       "label": "Assault Acid Cannon (15\", A3, AP(2), Deadly(3), Assault, Unstoppable)",
+       "parentSectionId": "5m-TRe92aM",
+       "id": "35HLLGYcPJ"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Assault Bug-Spewer Cannon"
+     ]
+    },
+    {
+     "id": "zgl22Dd",
+     "uid": "lZTAfiWnX3",
+     "label": "Replace Great Smashing Club",
+     "options": [
+      {
+       "uid": "_BcpX4qoUl",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 10,
+         "unitId": "lmZtl0E",
+         "exactCost": 11.66,
+         "questCost": 35
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Great Slashing Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 6,
+         "weaponId": "_gcoQtc0",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Great Slashing Blade (A6, Rending)"
+        }
+       ],
+       "label": "Great Slashing Blade (A6, Rending)",
+       "parentSectionId": "lZTAfiWnX3",
+       "id": "_BcpX4qoUl"
+      },
+      {
+       "uid": "cSn2fbCfhU",
+       "cost": 35,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 20,
+         "unitId": "lmZtl0E",
+         "exactCost": 18.2,
+         "questCost": 55
+        }
+       ],
+       "gains": [
+        {
+         "id": "vc6co2a",
+         "name": "Great Piercing Spike",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "hUBq2gxY",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 4
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 6
+          },
+          {
+           "id": "0TfnG5G4JEv0",
+           "name": "Ignores Regeneration",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Great Piercing Spike (A1, AP(4), Deadly(6), Ignores Regeneration)"
+        }
+       ],
+       "label": "Great Piercing Spike (A1, AP(4), Deadly(6), Ignores Regeneration)",
+       "parentSectionId": "lZTAfiWnX3",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "9ZOE5",
+       "id": "cSn2fbCfhU"
+      },
+      {
+       "uid": "-TjSfYPtrg",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 25,
+         "unitId": "lmZtl0E",
+         "exactCost": 25.87,
+         "questCost": 80
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Great Serrated Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 6,
+         "weaponId": "uJkpwR7Y",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 2,
+         "label": "Great Serrated Blade (A6, AP(2))"
+        }
+       ],
+       "label": "Great Serrated Blade (A6, AP(2))",
+       "parentSectionId": "lZTAfiWnX3",
+       "id": "-TjSfYPtrg"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "targets": [
+      "Great Smashing Club"
+     ]
+    },
+    {
+     "id": "_B4gRSU",
+     "uid": "IQd7evV",
+     "label": "Replace any Claws",
+     "options": [
+      {
+       "uid": "TKt7umwong",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "lmZtl0E",
+         "exactCost": 1.9,
+         "questCost": 5
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Smashing Club",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "ZT6l8FIq",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 1
+          },
+          {
+           "id": "w_vX0mi58KKt",
+           "name": "Blast",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Smashing Club (A1, AP(1), Blast(3))"
+        }
+       ],
+       "label": "Smashing Club (A1, AP(1), Blast(3))",
+       "parentSectionId": "IQd7evV",
+       "id": "TKt7umwong"
+      },
+      {
+       "uid": "_FS5XrasVO",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "lmZtl0E",
+         "exactCost": 3.52,
+         "questCost": 10
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Toxin Whip",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "ci1oltRW",
+         "specialRules": [
+          {
+           "id": "Naqc5mga9Uha",
+           "name": "Bane",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Toxin Whip (A3, Bane)"
+        }
+       ],
+       "label": "Toxin Whip (A3, Bane)",
+       "parentSectionId": "IQd7evV",
+       "id": "_FS5XrasVO"
+      },
+      {
+       "uid": "YYeZ_c0",
+       "cost": 5,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 5,
+         "unitId": "lmZtl0E",
+         "exactCost": 7.3,
+         "questCost": 20
+        }
+       ],
+       "gains": [
+        {
+         "id": "0y9cb-Vc",
+         "name": "Slashing Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "Lz9vzlqX",
+         "specialRules": [
+          {
+           "id": "cavWDboL4ubs",
+           "name": "Rending",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Slashing Blade (A3, Rending)"
+        }
+       ],
+       "label": "Slashing Blade (A3, Rending)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "IQd7evV",
+       "parentSectionId": "IQd7evV",
+       "id": "YYeZ_c0"
+      },
+      {
+       "uid": "Hew0ygN",
+       "cost": 15,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "lmZtl0E",
+         "exactCost": 14.4,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "id": "uQ7iWUaN",
+         "name": "Serrated Blade",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 3,
+         "weaponId": "YekzfsCo",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 2
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Serrated Blade (A3, AP(2))"
+        }
+       ],
+       "label": "Serrated Blade (A3, AP(2))",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "IQd7evV",
+       "parentSectionId": "IQd7evV",
+       "id": "Hew0ygN"
+      },
+      {
+       "uid": "DJF-b8piLW",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 20,
+         "unitId": "lmZtl0E",
+         "exactCost": 18.95,
+         "questCost": 55
+        }
+       ],
+       "gains": [
+        {
+         "id": null,
+         "name": "Piercing Spike",
+         "type": "ArmyBookWeapon",
+         "count": 1,
+         "range": 0,
+         "attacks": 1,
+         "weaponId": "pAMElMbS",
+         "specialRules": [
+          {
+           "id": "17crjK7P6_w6",
+           "name": "AP",
+           "type": "ArmyBookRule",
+           "rating": 4
+          },
+          {
+           "id": "_mrPya5SXSqW",
+           "name": "Deadly",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "attacksMultiplier": 1,
+         "label": "Piercing Spike (A1, AP(4), Deadly(3))"
+        }
+       ],
+       "label": "Piercing Spike (A1, AP(4), Deadly(3))",
+       "parentSectionId": "IQd7evV",
+       "id": "DJF-b8piLW"
+      }
+     ],
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "replace",
+     "affects": {
+      "type": "any"
+     },
+     "targets": [
+      "Claws"
+     ]
+    },
+    {
+     "id": "wHpONql",
+     "uid": "HawCg",
+     "label": "Upgrade with one",
+     "options": [
+      {
+       "uid": "PCzz8N_RdC",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 35,
+         "unitId": "lmZtl0E",
+         "exactCost": 34.2,
+         "questCost": 105
+        }
+       ],
+       "gains": [
+        {
+         "name": "Wings",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "-QJdqJEKjIpE",
+           "name": "Flying",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Wings (Flying)",
+         "count": 1
+        }
+       ],
+       "label": "Wings (Flying)",
+       "parentSectionId": "HawCg",
+       "id": "PCzz8N_RdC"
+      },
+      {
+       "uid": "a7-Dy",
+       "cost": 65,
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 80,
+         "unitId": "lmZtl0E",
+         "exactCost": 79.8,
+         "questCost": 240
+        }
+       ],
+       "gains": [
+        {
+         "name": "Raider Wings",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "6mJw5IdqSqNC",
+           "name": "Ambush",
+           "type": "ArmyBookRule"
+          },
+          {
+           "id": "-QJdqJEKjIpE",
+           "name": "Flying",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Raider Wings (Ambush, Flying)",
+         "count": 1
+        }
+       ],
+       "label": "Raider Wings (Ambush, Flying)",
+       "parentPackageUid": "A1",
+       "parentSectionUid": "HawCg",
+       "parentSectionId": "HawCg",
+       "id": "a7-Dy"
+      }
+     ],
+     "isHeroUpgrade": false,
+     "parentPackageUid": "A1",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "upgrade",
+     "select": {
+      "type": "exactly",
+      "value": 1
+     }
+    }
+   ],
+   "calcErrors": false,
+   "calcErrorReason": 0
+  },
+  {
+   "uid": "7ob7CvQy",
+   "hint": "Specialists - Hive Lord",
+   "sections": [
+    {
+     "id": "xrWxYLR",
+     "uid": "KmpaBEsW",
+     "label": "Upgrade with one",
+     "options": [
+      {
+       "uid": "37RpQAC4",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "lmZtl0E",
+         "exactCost": 15.12,
+         "questCost": 45
+        }
+       ],
+       "gains": [
+        {
+         "name": "Combat Bio-Engineer",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "JoOCVPx1xT1G",
+           "name": "Furious",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Combat Bio-Engineer (Furious)",
+         "count": 1
+        }
+       ],
+       "label": "Combat Bio-Engineer (Furious)",
+       "parentSectionId": "KmpaBEsW",
+       "parentPackageUid": "Ixteszvy",
+       "parentSectionUid": "6Z5SF",
+       "id": "37RpQAC4"
+      },
+      {
+       "uid": "PKMzF8zi",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 15,
+         "unitId": "lmZtl0E",
+         "exactCost": 15.96,
+         "questCost": 50
+        }
+       ],
+       "gains": [
+        {
+         "name": "Brood Leader",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "UlIf59PuvI53",
+           "name": "Rapid Charge",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Brood Leader (Rapid Charge)",
+         "count": 1
+        }
+       ],
+       "label": "Brood Leader (Rapid Charge)",
+       "parentSectionId": "KmpaBEsW",
+       "parentPackageUid": "Ixteszvy",
+       "parentSectionUid": "6Z5SF",
+       "id": "PKMzF8zi"
+      },
+      {
+       "uid": "NoK_mkbV",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 45,
+         "unitId": "lmZtl0E",
+         "exactCost": 44.25,
+         "questCost": 135
+        }
+       ],
+       "gains": [
+        {
+         "name": "Psychic Synapses",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "47CAqf7ySlfc",
+           "name": "Caster",
+           "type": "ArmyBookRule",
+           "rating": 3
+          }
+         ],
+         "label": "Psychic Synapses (Caster(3))",
+         "count": 1
+        }
+       ],
+       "label": "Psychic Synapses (Caster(3))",
+       "parentSectionId": "KmpaBEsW",
+       "parentPackageUid": "Ixteszvy",
+       "parentSectionUid": "6Z5SF",
+       "id": "NoK_mkbV"
+      },
+      {
+       "uid": "IUubTEBnm7",
+       "type": "ArmyBookUpgradeOption",
+       "costs": [
+        {
+         "cost": 50,
+         "unitId": "lmZtl0E",
+         "exactCost": 49.25,
+         "questCost": 150
+        }
+       ],
+       "gains": [
+        {
+         "name": "Hive Protector",
+         "type": "ArmyBookItem",
+         "bases": null,
+         "content": [
+          {
+           "id": "8KujvrTG8k9p",
+           "name": "Regeneration",
+           "type": "ArmyBookRule"
+          }
+         ],
+         "label": "Hive Protector (Regeneration)",
+         "count": 1
+        }
+       ],
+       "label": "Hive Protector (Regeneration)",
+       "parentSectionId": "KmpaBEsW",
+       "id": "IUubTEBnm7"
+      }
+     ],
+     "isHeroUpgrade": true,
+     "parentPackageUid": "Ixteszvy",
+     "type": "ArmyBookUpgradeSection",
+     "variant": "upgrade",
      "select": {
       "type": "exactly",
       "value": 1

@@ -218,6 +218,7 @@ target_compile_options(export_game PRIVATE ${COMMON_FLAGS})
 add_executable(opr_pipeline
     src/opr_pipeline_main.cpp
     src/pipeline/opr_pipeline.cpp
+    src/pipeline/legal_loadouts.cpp
 )
 target_include_directories(opr_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(opr_pipeline PRIVATE battle_core Threads::Threads)
@@ -299,7 +300,7 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_analysis_suite.py
             $<TARGET_FILE:batch_sim> $<TARGET_FILE:analyze_results>)
         add_executable(test_army_forge_pipeline
-            tests/test_army_forge_pipeline.cpp src/pipeline/opr_pipeline.cpp)
+            tests/test_army_forge_pipeline.cpp src/pipeline/opr_pipeline.cpp src/pipeline/legal_loadouts.cpp)
         target_include_directories(test_army_forge_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/include)
         target_link_libraries(test_army_forge_pipeline PRIVATE battle_core Threads::Threads)
         add_test(NAME army_forge_importer COMMAND ${Python3_EXECUTABLE}

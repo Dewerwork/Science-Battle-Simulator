@@ -191,9 +191,19 @@ struct WeaponData {
     std::string to_key() const;  // Generate weapon key for signatures
 };
 
+// A piece of equipment as Army Forge lists it, so an item keeps its rules and weapons together.
+struct GearData {
+    std::string kind;                  // "weapon" | "item" | "rule"
+    std::string name;
+    int count = 1;
+    std::vector<std::string> rules;    // of an item, or the bare rule itself
+    std::vector<WeaponData> weapons;   // the weapon itself, or the weapons inside an item
+};
+
 struct UpgradeOption {
     std::string text;
     int pts = 0;
+    std::vector<GearData> gear;              // what it adds (Army Forge data only)
     std::vector<WeaponData> weapons;         // Structured weapon data from JSON (array)
     std::vector<std::string> rules_granted;  // Pre-parsed special rules from JSON
 };
@@ -211,6 +221,8 @@ struct UpgradeGroup {
     int affects_value = 0;
     std::string select_type;           // "any" | "exactly" | "up to" | ""
     int select_value = 0;
+    std::string limit;                 // "one": only one of each option
+    bool model = false;                // the section is worded per model
 
     bool is_structured() const { return !variant.empty(); }
 };
@@ -225,6 +237,11 @@ struct UnitData {
     std::vector<std::string> special_rules;
     std::vector<WeaponData> weapons;
     std::vector<UpgradeGroup> options;
+
+    // Army Forge data only: base equipment, and the rules that don't come from it.
+    std::vector<GearData> gear;
+    std::vector<std::string> own_rules;
+    bool has_gear = false;             // false: older JSON, upgrade groups expand independently
 };
 
 // ==============================================================================
@@ -417,6 +434,9 @@ private:
     std::vector<WeaponGroup> group_weapons_by_rules(const std::string& stage1_sig);
 
     // Raw loadout mode
+    RawLoadout finish_raw_loadout(const UnitData& unit, size_t combo_idx, int points,
+                                  const std::vector<std::string>& all_rules,
+                                  const std::map<std::string, int>& weapons);
     RawLoadout build_raw_loadout(const UnitData& unit, size_t combo_idx,
                                   const std::vector<std::vector<Variant>>& group_variants,
                                   int base_pts, const std::vector<std::string>& base_rules,
