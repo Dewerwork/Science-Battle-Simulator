@@ -755,6 +755,8 @@ private:
             }
             if (uctx.attacking) {
                 // These use live state, distance or wound-level timing below.
+                if (rule.id == RuleId::Demolish && uctx.attacking->table.on)
+                    continue; // needs terrain near the target, see resolve_weapon_attack_phased
                 if (rule.id == RuleId::MeleeShrouding)
                     continue; // -2" charge range in every v3.6.1 army book (game_state), not a hit modifier.
                 switch (rule.id) {
@@ -1191,7 +1193,6 @@ private:
     ) {
         // A mark is bound to this challenger in the two-unit game. Apply only
         // to the next eligible weapon, leaving unrelated grants untouched.
-        (void)weapon_index;
         std::optional<Weapon> granted;
         if (attacker.modifiers().modifier_count()) {
             attacker.modifiers().for_active([&](ActiveModifier& m) {
@@ -1253,9 +1254,11 @@ private:
 
         const bool shooting = combat_type == CombatType::SHOOTING;
         const bool offensive = shooting || is_charge;
+        const bool closest = offensive && !attacker.state->table.far_target;   // "the closest valid target"
+        const TableState& ground = defender.state->table;
         const bool stationary = !defender.state->activated || !defender.state->moved;
         const bool choice = attacker.has_rule(RuleId::VersatileExpert) ||
-            (attacker.has_rule(RuleId::Watchborn) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedWatchborn)));
+            (attacker.has_rule(RuleId::Watchborn) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedWatchborn)));
         if (choice && !attacker.state->choose_ap) ++ctx.hit_modifier;
         auto& resources = attacker.state->resources;
         auto hit_delta = [&](const char* name, int delta) {
@@ -1289,7 +1292,9 @@ private:
             ++ctx.hit_modifier;
         if (attacker.state->instinct && offensive) ++ctx.hit_modifier;
         if (attacker.has_rule(RuleId::PrecisionGrowth)) ctx.hit_modifier += attacker.state->growth/2;
+        if (attacker.state->table.near_terrain && attacker.has_rule(RuleId::GroundedPrecisionAura)) hit_delta("Grounded Precision",1);
         if (!weapon.has_rule(RuleId::Lock_On) && !weapon.has_rule(RuleId::Unstoppable)) {
+            if (ground.grounded_evasion && ground.near_terrain) hit_delta("Grounded Evasion",-1);
             if (defender.has_rule(RuleId::Changebound) &&
                 ((offensive && stationary) || defender.has_rule_with_modifiers(RuleId::EnhancedChangebound))) --ctx.hit_modifier;
             if (!shooting && defender.has_rule(RuleId::Dodge) && !defender.is_fatigued()) --ctx.hit_modifier;
@@ -1368,10 +1373,10 @@ private:
         apply_all_phase_effects(CombatSubPhase::HIT_BONUSES, ctx);
         // Only original rolls trigger further effects. Fresh attacks can miss.
         const bool ferocious_on = attacker.has_rule(RuleId::Ferocious) &&
-            (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedFerocious));
+            (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedFerocious));
         const bool devout_on = attacker.has_rule(RuleId::Devout) &&
-            (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedDevout));
-        if ((attacker.has_rule(RuleId::TargetingVisor) && (shooting || attacker.has_rule_with_modifiers(RuleId::EnhancedTargetingVisor))) ||
+            (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedDevout));
+        if ((attacker.has_rule(RuleId::TargetingVisor) && ((shooting && closest) || attacker.has_rule_with_modifiers(RuleId::EnhancedTargetingVisor))) ||
             ferocious_on || devout_on)
             ctx.hits += hit_result.sixes;
         // Ferocious Boost / Devout Boost: extra hits on unmodified 5-6 instead of only 6,
@@ -1489,6 +1494,7 @@ private:
         if (shooting && !moved && tough_majority(defender) && attacker.has_rule(RuleId::RangedSlayerAura))
             ctx.effective_ap += 2;
         if (shooting && attacker.has_rule(RuleId::PiercingShootingMark)) ++ctx.effective_ap;
+        if (ground.on && ground.near_terrain && weapon.has_rule(RuleId::Demolish)) ++ctx.effective_ap;
         if (sergeant_attack_) ++ctx.effective_ap;  // Sergeant: AP(+1) on that model's attacks
         if (disintegrate && tough_majority(defender)) ctx.effective_ap += 2;
         if (weapon.has_rule(RuleId::Hazardous))  // Hazardous weapons count as AP(4).
@@ -1500,7 +1506,7 @@ private:
         if (weapon.has_rule(RuleId::Destructive) && defender.above_half_for_decimate()) ++ctx.effective_ap;
         if (weapon.has_rule(RuleId::Decimate) && defender.above_half_for_decimate()) ctx.forces_defense_reroll = true;
         if (attacker.has_rule(RuleId::PiercingGrowth)) ctx.effective_ap += attacker.state->growth/2;
-        if (attacker.has_rule(RuleId::Havocbound) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedHavocbound)))
+        if (attacker.has_rule(RuleId::Havocbound) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedHavocbound)))
             ++ctx.effective_ap;
         if (choice && attacker.state->choose_ap) ++ctx.effective_ap;
         if (shooting && attacker.state->ambushed && attacker.has_rule(RuleId::AmbushingPiercingShot))
@@ -1519,6 +1525,15 @@ private:
             ctx.defense_modifier += applies;
             defense_bonus += applies;
             if (logger_) logger_->on_defense_modifier("Sturdy",applies,applies ? "defense_roll" : "moved");
+        }
+        if (shooting && ground.in_cover && !(attacker.state->table.ignores_cover >> weapon_index & 1) &&
+            !weapon.has_rule(RuleId::Blast) && !weapon.has_rule(RuleId::Demolish)) {
+            ++ctx.defense_modifier;
+            ++defense_bonus;
+        }
+        if (ground.grounded_defense && ground.near_terrain) {
+            ++ctx.defense_modifier;
+            ++defense_bonus;
         }
         if (attacker.has_rule(RuleId::DefenseDebuff)) --ctx.defense_modifier;
         if (defender.has_rule(RuleId::VersatileDefenseAura) && stationary &&
@@ -1549,7 +1564,7 @@ private:
                           (!shooting && attacker.has_rule(RuleId::BaneInMelee));
         ctx.forces_defense_reroll |= bane || (weapon.has_rule(RuleId::Smash)
             && weapon.is_ranged() && 2 * distance > weapon.range);
-        bool warbound_active = (attacker.has_rule(RuleId::Warbound) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedWarbound))) || weapon.has_rule(RuleId::Shred);
+        bool warbound_active = (attacker.has_rule(RuleId::Warbound) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedWarbound))) || weapon.has_rule(RuleId::Shred);
         u32 extra_wounds_from_ones = 0;
 
         // Roll defense for normal hits
@@ -2388,7 +2403,9 @@ public:
         }
     }
 
-    CombatResult resolve_shooting_phased(UnitView attacker, UnitView defender, i8 distance, bool moved, bool crossing = false) {
+    // weapon_mask: one bit per weapon index, for units that split their fire.
+    CombatResult resolve_shooting_phased(UnitView attacker, UnitView defender, i8 distance, bool moved, bool crossing = false,
+                                         u32 weapon_mask = ~0u) {
         CombatResult result;
 
         u8 models_shooting = attacker.alive_count();
@@ -2425,6 +2442,7 @@ public:
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
             if (w.has_rule(RuleId::CrossingStrike) != crossing || !w.is_ranged() || (range_of(w)) < static_cast<u8>(distance)) continue;
+            if (!(weapon_mask >> i & 1) || !w.count) continue;
 
             // Limited: skip if already used this game
             if (w.has_rule(RuleId::Limited)) {
@@ -2436,7 +2454,7 @@ public:
                 if (logger_) logger_->on_rule_triggered("Limited", "using_one_time_weapon", i);
             }
 
-            u8 models_with_weapon = std::min(w.count, models_shooting);
+            u8 models_with_weapon = attacker.state->table.armed(w.count, models_shooting);
             if (models_with_weapon == 0) continue;
 
             // Sergeant: one model's attacks with this profile get AP(+1).
@@ -2597,6 +2615,7 @@ public:
             const bool unwieldy = w.has_rule(RuleId::Unwieldy);
             if (weapon_filter == WeaponFilter::SKIP_UNWIELDY && unwieldy) continue;
             if (weapon_filter == WeaponFilter::UNWIELDY_ONLY && !unwieldy) continue;
+            if (!w.count) continue;
 
             // Limited: skip if already used
             if (w.has_rule(RuleId::Limited)) {
@@ -2608,7 +2627,7 @@ public:
                 if (logger_) logger_->on_rule_triggered("Limited", "using_one_time_weapon", i);
             }
 
-            u8 models_with_weapon = std::min(w.count, models_fighting);
+            u8 models_with_weapon = attacker.state->table.armed(w.count, models_fighting);
             if (models_with_weapon == 0) continue;
 
             // Sergeant: one model's attacks with this profile get AP(+1).
@@ -2855,6 +2874,7 @@ public:
         unit.state->single_use_events |= USE_MORALE;
         u8 roll = dice_.roll_d6();
         u8 target = unit.quality();
+        if (unit.state->table.morale_quality) target = std::min(target, unit.state->table.morale_quality);
 
         if (unit.state->morale_penalty) {
             if (logger_) logger_->on_rule_triggered("Spell","morale_penalty",1);
@@ -2883,13 +2903,16 @@ public:
         }
 
         bool passed = roll >= target;
+        // A full game follows "Shaken units always fail Morale Tests" to the letter.
+        const bool always_fails = unit.state->table.on && unit.is_shaken();
+        if (always_fails) passed = false;
 
         if (logger_) {
             logger_->on_morale_roll(roll, target, passed);
         }
 
         // Fearless: reroll failed test, pass on 4+
-        if (!passed && (unit.modifiers().use(RuleId::Fearless) || unit.has_rule(RuleId::Fearless))) {
+        if (!passed && !always_fails && (unit.modifiers().use(RuleId::Fearless) || unit.has_rule(RuleId::Fearless))) {
             u8 fearless_roll = dice_.roll_d6();
             bool fearless_passed = fearless_roll >= 4;
             passed = fearless_passed;

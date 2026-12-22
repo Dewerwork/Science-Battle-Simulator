@@ -1,0 +1,192 @@
+#pragma once
+
+// ArmyUnit - one unit of an army as it stands on the table: a squad, a single model,
+// or a squad with a Hero in it.
+//
+// OPR treats a joined Hero as part of the unit: it moves, shoots and fights with it, dies
+// last, and uses the unit's Defense until everyone else is gone. So the two loadouts become
+// one body of models and weapons, and each part attacks with its own Quality and rules.
+
+#include "army/loadout_lines.hpp"
+#include "rules/movement_rules.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace battle {
+
+struct ArmyUnit {
+    struct Part {
+        const Unit* unit = nullptr;       // the whole body's models and weapons, but only this part's armed
+        u8 first = 0, count = 0;          // its models
+        int advance = 6, rush = 12, charge = 12;
+    };
+    Unit body;                            // what enemies attack
+    std::array<std::unique_ptr<Unit>, 2> owned;
+    std::array<Part, 2> parts;
+    int part_count = 1;
+    int entry = 0, hero_entry = -1;       // positions in the army list
+    f64 points = 0;
+
+    // Things the duels have no use for, read from the loadout's text.
+    int transport = 0;                    // spaces inside
+    int size = 0;                         // spaces it takes, 0 if it can't be transported
+    u32 ignores_cover = 0, indirect = 0;  // bit per weapon index
+    bool grounded_defense = false, grounded_evasion = false, spell_boost = false;
+
+    template <class F> bool any_part(F f) const {
+        for (int p = 0; p < part_count; ++p) if (f(*parts[size_t(p)].unit)) return true;
+        return false;
+    }
+    bool every_part_has(RuleId id) const { return !any_part([&](const Unit& u) { return !u.has_rule(id); }); }
+};
+
+namespace army_detail {
+
+inline std::string rules_of(const std::string& header) { return header.substr(header.rfind('|') + 1); }
+
+// Items of a comma-separated list, leaving commas inside brackets alone.
+inline std::vector<std::string> items(const std::string& text) {
+    std::vector<std::string> out;
+    std::string item;
+    int depth = 0;
+    auto flush = [&] {
+        const auto a = item.find_first_not_of(' '), b = item.find_last_not_of(' ');
+        if (a != item.npos) out.push_back(item.substr(a, b - a + 1));
+        item.clear();
+    };
+    for (char c : text) {
+        depth += (c == '(') - (c == ')');
+        if (c == ',' && !depth) flush();
+        else item += c;
+    }
+    flush();
+    return out;
+}
+
+inline Unit parse(const LoadoutLines& lines) {
+    auto u = lines.parse();
+    if (!u) throw std::runtime_error("can't read this unit: " + lines.header);
+    return *u;
+}
+
+// An aura covers the model's whole unit, so a Hero and the squad it joins share theirs.
+inline LoadoutLines with_auras_of(LoadoutLines own, const LoadoutLines& other) {
+    const auto mine = items(rules_of(own.header));
+    for (const auto& r : items(rules_of(other.header)))
+        if (r.ends_with(" Aura") && std::find(mine.begin(), mine.end(), r) == mine.end()) own.header += ", " + r;
+    return own;
+}
+
+inline void set_moves(ArmyUnit::Part& p) {
+    using Move = MovementContext::MoveType;
+    // The Teleport rule moves the unit in a step of its own, see ArmyBattle.
+    p.advance = MovementCalculator::calculate_move_distance(*p.unit, nullptr, Move::ADVANCE);
+    p.rush = MovementCalculator::calculate_move_distance(*p.unit, nullptr, Move::RUSH);
+    p.charge = MovementCalculator::calculate_charge_range(*p.unit, nullptr);
+}
+
+inline void read_table_rules(ArmyUnit& u, const LoadoutLines& lines, size_t first_weapon, bool is_body) {
+    bool all_ignore_cover = false;
+    for (const auto& r : items(rules_of(lines.header))) {
+        if (r.starts_with("Transport(")) u.transport = std::max(u.transport, std::stoi(r.substr(10)));
+        all_ignore_cover |= r.starts_with("Ignores Cover");
+        if (r == "Grounded Defense" || r == "Grounded Defense Aura") u.grounded_defense |= is_body;
+        if (r == "Grounded Evasion") u.grounded_evasion |= is_body;
+    }
+    for (size_t w = first_weapon; w < u.body.weapon_count; ++w)
+        if (u.body.weapons[w].has_rule(RuleId::Indirect)) u.indirect |= 1u << w;
+    // The parser keeps no trace of Ignores Cover, so match the profiles by name.
+    for (const auto& item : items(lines.weapons)) {
+        if (item.find("Ignores Cover") == item.npos) continue;
+        for (size_t w = first_weapon; w < u.body.weapon_count; ++w)
+            if (item.find(u.body.weapons[w].name.view()) != item.npos) u.ignores_cover |= 1u << w;
+    }
+    if (all_ignore_cover)
+        for (size_t w = first_weapon; w < u.body.weapon_count; ++w) u.ignores_cover |= 1u << w;
+}
+
+} // namespace army_detail
+
+// Builds the unit, optionally with a joined Hero.
+inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* hero = nullptr) {
+    using namespace army_detail;
+    ArmyUnit out;
+    const LoadoutLines own = hero ? with_auras_of(squad, *hero) : squad;
+    out.owned[0] = std::make_unique<Unit>(parse(own));
+    out.body = *out.owned[0];
+    const u8 squad_models = out.body.model_count, squad_weapons = out.body.weapon_count;
+    out.points = out.body.points_cost;
+    out.parts[0] = {out.owned[0].get(), 0, squad_models};
+    read_table_rules(out, own, 0, true);
+    // Room in a transport: 1 for each Tough(1) model or Hero up to Tough(6), 3 up to Tough(3).
+    const auto space = [](const Unit& u) {
+        const int tough = u.models[0].tough;
+        if (u.has_rule(RuleId::Hero)) return tough <= 6 ? int(u.model_count) : 0;
+        return tough == 1 ? int(u.model_count) : tough <= 3 ? 3 * u.model_count : 0;
+    };
+    out.size = space(out.body);
+    if (hero) {
+        const LoadoutLines other = with_auras_of(*hero, squad);
+        out.owned[1] = std::make_unique<Unit>(parse(other));
+        Unit& h = *out.owned[1];
+        if (squad_models + h.model_count > int(MAX_MODELS_PER_UNIT) || squad_weapons + h.weapon_count > int(out.body.weapons.size()))
+            throw std::runtime_error("too big for a joined Hero: " + squad.header);
+        const Unit lone = h;
+        for (u8 m = 0; m < lone.model_count; ++m) {
+            out.body.models[squad_models + m] = lone.models[m];
+            out.body.models[squad_models + m].is_hero = true;
+        }
+        for (u8 w = 0; w < lone.weapon_count; ++w) out.body.weapons[squad_weapons + w] = lone.weapons[w];
+        out.body.model_count = out.body.alive_count = static_cast<u8>(squad_models + lone.model_count);
+        out.body.weapon_count = static_cast<u8>(squad_weapons + lone.weapon_count);
+        out.body.max_range = std::max(out.body.max_range, lone.max_range);
+        out.points += lone.points_cost;
+        out.parts[1] = {&h, squad_models, lone.model_count};
+        out.part_count = 2;
+        for (auto& part : out.owned) {        // same models and weapons everywhere, so indexes always agree
+            part->models = out.body.models;
+            part->model_count = part->alive_count = out.body.model_count;
+            part->weapons = out.body.weapons;
+            part->weapon_count = out.body.weapon_count;
+        }
+        for (u8 w = 0; w < out.body.weapon_count; ++w) (w < squad_weapons ? h : *out.owned[0]).weapons[w].count = 0;
+        const u32 before = out.transport;
+        read_table_rules(out, other, squad_weapons, false);
+        out.transport = int(before);
+        out.size = out.size && space(lone) ? out.size + space(lone) : 0;
+    }
+    for (int p = 0; p < out.part_count; ++p) set_moves(out.parts[size_t(p)]);
+    return out;
+}
+
+struct ArmyEntry {
+    const LoadoutLines* lines = nullptr;
+    int host = -1;                        // position in the army of the unit a Hero has joined
+};
+
+inline std::vector<ArmyUnit> make_army(const std::vector<ArmyEntry>& entries) {
+    std::vector<ArmyUnit> out;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].host >= 0) continue;
+        int hero = -1;
+        for (size_t j = 0; j < entries.size(); ++j)
+            if (entries[j].host == int(i)) {
+                if (hero >= 0) throw std::runtime_error("two Heroes in one unit: " + entries[i].lines->header);
+                hero = int(j);
+            }
+        out.push_back(make_army_unit(*entries[i].lines, hero >= 0 ? entries[size_t(hero)].lines : nullptr));
+        out.back().entry = int(i);
+        out.back().hero_entry = hero;
+    }
+    return out;
+}
+
+} // namespace battle

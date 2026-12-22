@@ -1,397 +1,1347 @@
 #pragma once
 
-// ArmyBattle - a simplified full game between two armies.
+// ArmyBattle - a full game of Grimdark Future between two armies (core rules v3.6.1).
 //
-// Every activation is played by the duel engine: the acting unit and the enemy it
-// picks are put on the duel's line, with the unit's objective in the middle, so all
-// combat, morale and special rules are the ones the duels use. This file only adds
-// what a duel does not have: a 72" x 48" table, D3+2 objectives, alternating
-// activations, and choosing targets and objectives.
-//
-// Left out: terrain, transports, and rules that affect other friendly units (auras
-// shared by a Hero and its unit are in, see army_battles.cpp). An attached Hero moves
-// with its unit as a second activation that can't seize.
+// 72" x 48" table with terrain, D3+2 objectives, alternating deployment and activations,
+// four rounds. Attacks, morale and spell effects use the same code as the duels
+// (RegistryCombatResolver, SpellCaster). This file adds what a duel does not have: moving,
+// line of sight, joined Heroes, transports, and rules that pick other units. ArmyAI
+// (army_ai.hpp) makes the decisions. docs/FULL_GAME.md lists what is simplified.
 
+#include "army/army_ai.hpp"
+#include "army/army_state.hpp"
+#include "core/single_use.hpp"
 #include "engine/dice.hpp"
-#include "engine/game_runner.hpp"
+#include "engine/registry_combat_resolver.hpp"
+#include "engine/spell_caster.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
+#include <ostream>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace battle {
 
-struct ArmyEntry {
-    const Unit* unit = nullptr;
-    int host = -1;               // index in the same army of the unit a Hero is attached to
-};
-
 struct ArmyResult {
+    struct UnitResult {
+        int side = 0, entry = 0;   // position in the army list
+        f64 destroyed = 0;         // enemy points it destroyed
+        f64 left = 0;              // share of it left at the end
+        int held = 0;              // rounds that ended with it holding an objective
+    };
     int objectives[2] = {0, 0};
     f64 points_lost[2] = {0, 0};
+    std::vector<UnitResult> units;
     int winner() const { return objectives[0] > objectives[1] ? 0 : objectives[1] > objectives[0] ? 1 : -1; }
 };
 
 class ArmyBattle {
+#ifdef BATTLE_TEST_DICE
+    friend struct ArmyScenarios;
+#endif
 public:
-    static constexpr f64 WIDTH = 72, DEPTH = 48, ZONE = 12;
+    // simple: play that side with the baseline AI. The armies must outlive this.
+    ArmyBattle(DiceRoller& dice, const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b,
+               std::array<bool, 2> simple = {false, false})
+        : dice_(dice), combat_(get_default_registry(), dice, nullptr), spells_(dice, nullptr),
+          armies_{&a, &b}, odds_(measure(a, b)), ai_{ArmyAI(s_, odds_), ArmyAI(s_, odds_)} {
+        for (size_t k : {0u, 1u}) ai_[k].simple = simple[k];
+    }
+    ArmyBattle(const ArmyBattle&) = delete;
+    ArmyBattle& operator=(const ArmyBattle&) = delete;
 
-    explicit ArmyBattle(DiceRoller& dice) : dice_(dice), runner_(dice) {}
+    ArmyAI& ai(int side) { return ai_[size_t(side)]; }
+    std::ostream* trace = nullptr;     // play-by-play
+    std::function<void(const ArmyState&, size_t)> watch;   // called after every activation with who acted
+    bool terrain = true;
 
-    ArmyResult play(const std::vector<ArmyEntry>& a, const std::vector<ArmyEntry>& b) {
-        setup(a, b);
-        int first = dice_.roll_d6() > 3;
-        for (round_ = 1; round_ <= MAX_ROUNDS; ++round_) {
-            arrive();
-            for (size_t i = 0; i < fighters_.size(); ++i) begin_round(i);
-            // Whoever finishes activating first starts the next round.
+    ArmyResult play() {
+        set_up();
+        int first = first_;
+        for (s_.round = 1; s_.round <= MAX_ROUNDS; ++s_.round) {
+            if (trace) *trace << "\nRound " << s_.round << "\n";
+            start_round(first);
             int side = first, finished = -1;
             for (;;) {
-                int pick = next_unit(side);
-                if (pick < 0) {
+                if (!has_move(side)) {
                     if (finished < 0) finished = side;
-                    pick = next_unit(side = !side);
-                    if (pick < 0) break;
+                    side = !side;
+                    if (!has_move(side)) break;
                 }
-                activate(static_cast<size_t>(pick));
+                take_turn(side);
                 side = !side;
             }
-            first = finished < 0 ? !first : finished;
-            score_objectives();
-            for (auto& f : fighters_) f.state.reset_round_state();
+            first = finished < 0 ? !first : finished;   // whoever finished first starts the next round
+            end_round();
         }
         ArmyResult r;
-        for (int o : owner_) if (o >= 0) ++r.objectives[o];
-        for (const auto& f : fighters_) {
-            u32 left = 0;
-            if (!f.state.is_out_of_action())
-                for (u8 m = 0; m < f.unit->model_count; ++m)
-                    if (f.state.models[m].is_alive()) left += f.unit->models[m].tough - f.state.models[m].wounds_taken;
-            r.points_lost[f.side] += f.unit->points_cost * (1.0 - f64(left) / f.unit->total_wounds());
+        for (int o : s_.owner) if (o >= 0) ++r.objectives[o];
+        for (const auto& f : s_.units) {
+            const f64 left = f.out() || f.reserve ? 0 : f64(f.left) / f.kit->body.total_wounds();
+            r.points_lost[f.side] += f.lost + f.points() * (1 - left);
+            r.units.push_back({f.side, f.kit->entry, f.destroyed, left, f.held});
         }
+        if (trace) *trace << "\nObjectives " << r.objectives[0] << " - " << r.objectives[1] << ", points lost "
+                          << std::lround(r.points_lost[0]) << " - " << std::lround(r.points_lost[1]) << "\n";
         return r;
     }
 
+    const ArmyState& state() const { return s_; }
+
 private:
-    struct Fighter {
-        const Unit* unit;
-        int side, host;
-        UnitSimState state;
-        u8 single_use_active = 0;
-        f64 x = 0, y = 0;
-        int goal = 0;            // objective it is heading for
-        bool reserve = false, done = false, just_arrived = false;
-    };
-
     DiceRoller& dice_;
-    GameRunner runner_;
-    std::vector<Fighter> fighters_;
-    std::vector<std::array<f64, 2>> objectives_;
-    std::vector<int> owner_;
-    std::vector<f64> shoot_, fight_;   // expected share of the target removed, attacker x defender
-    int round_ = 1;
+    RegistryCombatResolver combat_;
+    SpellCaster spells_;
+    std::array<const std::vector<ArmyUnit>*, 2> armies_;
+    ArmyState s_;
+    ArmyAI::OddsTable odds_;
+    std::array<ArmyAI, 2> ai_;
+    int first_ = 0;
+    std::array<int, 2> extra_left_{};     // Inquisitorial Agent and Martial Prowess uses this round
+    Unit attacker_, defender_;            // copies with single-use rules switched on
 
-    f64 uniform(f64 lo, f64 hi) {      // from dice, so one seed drives the whole battle
-        int n = 0;
-        for (int i = 0; i < 4; ++i) n = n * 6 + dice_.roll_d6() - 1;
-        return lo + (hi - lo) * n / 1296.0;
-    }
-    bool on_table(const Fighter& f) const { return !f.reserve && !f.state.is_out_of_action(); }
-    static f64 dist(const Fighter& a, const Fighter& b) { return std::max(1.0, std::hypot(a.x - b.x, a.y - b.y)); }
-    f64 to_goal(const Fighter& f, size_t o) const { return std::hypot(f.x - objectives_[o][0], f.y - objectives_[o][1]); }
-
-    // Average share of `foe` that one attack by `u` removes. Only used to pick targets.
-    static f64 estimate(const Unit& u, const Unit& foe, bool ranged) {
-        f64 sum = 0;
-        const f64 tough = std::max<f64>(1, f64(foe.total_wounds()) / foe.model_count);
-        for (u8 i = 0; i < u.weapon_count; ++i) {
-            const auto& w = u.weapons[i];
-            if (w.is_ranged() != ranged) continue;
-            const f64 hit = w.has_rule(RuleId::Reliable) ? 5. / 6 : std::clamp(7 - int(u.quality), 1, 5) / 6.;
-            const f64 fail = std::clamp(int(foe.defense) + int(w.ap) - 1, 1, 5) / 6.;
-            const f64 blast = std::clamp<f64>(w.get_rule_value(RuleId::Blast), 1, foe.model_count);
-            const f64 deadly = std::clamp<f64>(w.get_rule_value(RuleId::Deadly), 1, tough);
-            sum += w.count * w.attacks * hit * fail * blast * deadly;
-        }
-        return sum / foe.total_wounds();
+    static ArmyAI::OddsTable measure(const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b) {
+        std::vector<const ArmyUnit*> all;
+        std::vector<int> side;
+        for (const auto& u : a) { all.push_back(&u); side.push_back(0); }
+        for (const auto& u : b) { all.push_back(&u); side.push_back(1); }
+        return ArmyAI::measure(all, side);
     }
 
-    void setup(const std::vector<ArmyEntry>& a, const std::vector<ArmyEntry>& b) {
-        fighters_.clear();
-        objectives_.clear();
-        // D3+2 objectives outside the deployment zones, over 9" apart.
-        const int count = (dice_.roll_d6() + 1) / 2 + 2;
-        for (int tries = 0; int(objectives_.size()) < count && tries < 1000; ++tries) {
-            const std::array<f64, 2> p{uniform(6, WIDTH - 6), uniform(ZONE + 1, DEPTH - ZONE - 1)};
-            bool clear = true;
-            for (const auto& o : objectives_) clear &= std::hypot(o[0] - p[0], o[1] - p[1]) > 9;
-            if (clear) objectives_.push_back(p);
-        }
-        owner_.assign(objectives_.size(), -1);
-        for (int side : {0, 1}) {
-            const auto& army = side ? b : a;
-            const int base = static_cast<int>(fighters_.size());
-            for (const auto& e : army) {
-                Fighter f{e.unit, side, e.host < 0 ? -1 : base + e.host, {}, 0, 0, 0, 0, false, false, false};
-                f.state.init_from(*e.unit);
-                f.reserve = e.unit->has_rule(RuleId::Ambush);
-                fighters_.push_back(f);
+    std::vector<Fighter>& units() { return s_.units; }
+    Fighter& at(size_t i) { return s_.units[i]; }
+    const ArmyAI& mind(size_t i) const { return ai_[size_t(s_.units[i].side)]; }
+    int d3() { return (dice_.roll_d6() + 1) / 2; }
+
+    std::string name(size_t i) const {
+        const auto& f = s_.units[i];
+        std::string out = std::string(f.side ? "B" : "A") + std::to_string(f.kit->entry) + " " + std::string(f.kit->body.name.view());
+        if (f.kit->part_count > 1) out += " + " + std::string(f.part(1).unit->name.view());
+        return out;
+    }
+    template <class... A> void say(const A&... parts) {
+        if (!trace) return;
+        *trace << "  ";
+        ((*trace << parts), ...);
+        *trace << "\n";
+    }
+
+    // ==================================================================================
+    // Setting up
+    // ==================================================================================
+    void set_up() {
+        s_.table.set_up(dice_, terrain);
+        s_.owner.assign(s_.table.objectives.size(), -1);
+        s_.round = 1;
+        s_.units.clear();
+        for (int side : {0, 1})
+            for (const auto& kit : *armies_[size_t(side)]) {
+                Fighter f;
+                f.kit = &kit;
+                f.side = side;
+                reset(f);
+                s_.units.push_back(f);
             }
+        if (trace) {
+            *trace << "Objectives:";
+            for (const auto& o : s_.table.objectives) *trace << " (" << std::lround(o.x) << "," << std::lround(o.y) << ")";
+            *trace << "\n";
         }
-        for (size_t i = 0; i < fighters_.size(); ++i) {
-            auto& f = fighters_[i];
-            if (f.host >= 0) continue;
-            choose_goal(i, true);
-            f.x = std::clamp(objectives_[f.goal][0] + uniform(-6, 6), 2.0, WIDTH - 2);
-            const f64 forward = ZONE - 1 + (f.unit->has_rule(RuleId::Scout) ? 6 : 0);
-            f.y = f.side ? DEPTH - forward : forward;
+        for (int side : {0, 1}) load_transports(side);
+        first_ = dice_.roll_d6() > 3;     // chooses the edge, deploys first and starts round 1
+        for (auto& f : units()) {
+            const bool ambush = f.has(RuleId::Ambush) || f.has(RuleId::Infiltrate) || f.has(RuleId::RapidAmbush) ||
+                f.has(RuleId::SurpriseAttack) || f.has(RuleId::AmbushingPiercingShot) || f.has(RuleId::InfiltratingPrecisionStrike);
+            // Deployed by default; every Ambush unit is set aside, and Scouts come last.
+            f.reserve = ambush && f.carrier < 0;
+            f.scout = !f.reserve && f.carrier < 0;
         }
-        for (auto& f : fighters_) if (f.host >= 0) follow(f);
-        const size_t n = fighters_.size();
-        shoot_.assign(n * n, 0);
-        fight_.assign(n * n, 0);
-        for (size_t i = 0; i < n; ++i)
-            for (size_t j = 0; j < n; ++j)
-                if (fighters_[i].side != fighters_[j].side) {
-                    shoot_[i * n + j] = estimate(*fighters_[i].unit, *fighters_[j].unit, true);
-                    fight_[i * n + j] = estimate(*fighters_[i].unit, *fighters_[j].unit, false);
+        const auto is_scout = [](const Fighter& f) { return f.has(RuleId::Scout); };
+        deploy([&](const Fighter& f) { return !is_scout(f); }, 0);
+        redeploy();
+        deploy(is_scout, 9);
+    }
+
+    void reset(Fighter& f) {
+        f.state.init_from(f.kit->body);
+        f.state.table = {};
+        f.state.table.on = true;
+        f.state.table.grounded_defense = f.kit->grounded_defense;
+        f.state.table.grounded_evasion = f.kit->grounded_evasion;
+        f.state.table.ignores_cover = f.kit->ignores_cover;
+        s_.refresh(f);
+        f.state.caster_value = static_cast<u8>(f.value(RuleId::Casting));
+        if (f.has(RuleId::CasterGroup)) f.state.caster_value = f.state.alive_count;
+    }
+
+    // Units that gain most from a lift: short-ranged ones, the most expensive first.
+    void load_transports(int side) {
+        for (size_t t = 0; t < units().size(); ++t) {
+            if (at(t).side != side || !at(t).kit->transport || ai_[size_t(side)].simple) continue;
+            int space = at(t).kit->transport;
+            for (;;) {
+                int best = -1;
+                for (size_t i = 0; i < units().size(); ++i) {
+                    const auto& f = at(i);
+                    if (f.side != side || f.carrier >= 0 || !f.kit->size || f.kit->size > space || f.kit->transport ||
+                        f.kit->body.max_range > 18 || f.immobile || f.rush >= at(t).rush + 6 ||
+                        f.has(RuleId::Ambush) || f.has(RuleId::Infiltrate) || f.has(RuleId::Scout)) continue;
+                    if (best < 0 || f.points() > at(size_t(best)).points()) best = int(i);
                 }
-    }
-
-    void follow(Fighter& hero) {
-        const auto& h = fighters_[static_cast<size_t>(hero.host)];
-        if (!on_table(h)) {
-            if (h.state.is_out_of_action()) hero.host = -1;    // fights on alone
-            else hero.reserve = h.reserve;
-            return;
-        }
-        hero.x = h.x; hero.y = h.y; hero.goal = h.goal; hero.reserve = false;
-    }
-
-    // Nearest objective, spreading friends out and preferring ones not yet held.
-    void choose_goal(size_t i, bool deploying) {
-        auto& f = fighters_[i];
-        f64 best = 1e9;
-        const f64 pace = std::max<f64>(4, 2 * MovementCalculator::calculate_move_distance(
-            *f.unit, nullptr, MovementContext::MoveType::ADVANCE));
-        for (size_t o = 0; o < objectives_.size(); ++o) {
-            f64 friends = 0;
-            for (size_t j = 0; j < fighters_.size(); ++j) {
-                const auto& g = fighters_[j];
-                if (j == i || g.side != f.side || g.host >= 0 || g.state.is_out_of_action()) continue;
-                if (deploying && j > i) continue;
-                if (size_t(g.goal) == o) friends += g.unit->points_cost;
+                if (best < 0) break;
+                at(size_t(best)).carrier = int(t);
+                space -= at(size_t(best)).kit->size;
+                say(name(size_t(best)), " starts inside ", name(t));
             }
-            f64 score = deploying ? uniform(0, 1) : std::max(0.0, to_goal(f, o) - 3) / pace;
-            score += friends / 250.0;
-            if (!deploying && owner_[o] == f.side && size_t(f.goal) != o) score += 1;
-            if (!deploying && size_t(f.goal) == o) score -= 0.5;
-            if (score < best) { best = score; f.goal = int(o); }
         }
     }
 
-    // Reserves arrive over 9" from every enemy, as near to their objective as that allows.
-    void arrive() {
-        for (size_t i = 0; i < fighters_.size(); ++i) {
-            auto& f = fighters_[i];
-            f.just_arrived = false;
-            if (!f.reserve || f.host >= 0 || (round_ < 2 && !f.unit->has_rule(RuleId::RapidAmbush))) continue;
-            f64 best = 1e9, bx = f.x, by = f.y;
-            for (int k = 0; k < 40; ++k) {
-                const auto& o = objectives_[size_t(k) % objectives_.size()];
-                const f64 x = std::clamp(o[0] + uniform(-14, 14), 1.0, WIDTH - 1);
-                const f64 y = std::clamp(o[1] + uniform(-14, 14), 1.0, DEPTH - 1);
-                bool clear = true;
-                for (const auto& g : fighters_)
-                    if (g.side != f.side && on_table(g) && std::hypot(g.x - x, g.y - y) <= 9) clear = false;
-                if (!clear) continue;
-                const size_t oi = size_t(k) % objectives_.size();
-                const f64 score = std::hypot(o[0] - x, o[1] - y) + (owner_[oi] == f.side ? 10 : 0);
-                if (score < best) { best = score; bx = x; by = y; f.goal = int(oi); }
+    // Players alternate placing one unit each. `scout` marks the ones still to place.
+    template <class F> void deploy(F wanted, f64 forward) {
+        for (int side = first_, passed = 0; passed < 2; side = !side) {
+            int pick = -1;
+            for (size_t i = 0; i < units().size(); ++i) {
+                const auto& f = at(i);
+                if (f.side != side || !f.scout || !wanted(f)) continue;
+                // Cheap units first, so the enemy learns the least.
+                if (pick < 0 || f.points() < at(size_t(pick)).points()) pick = int(i);
             }
-            if (best > 1e8) { by = f.side ? DEPTH - 1 : 1; }
-            f.x = bx; f.y = by;
-            f.reserve = false;
-            f.just_arrived = f.state.ambushed = true;
+            if (pick < 0) { ++passed; continue; }
+            passed = 0;
+            place(size_t(pick), forward);
         }
-        for (auto& f : fighters_)
-            if (f.host >= 0) {
-                const bool was = f.reserve;
-                follow(f);
-                f.just_arrived = was && !f.reserve;
+    }
+
+    void place(size_t i, f64 forward) {
+        auto& f = at(i);
+        f.scout = false;
+        const f64 depth = Table::ZONE + forward;
+        Point best{-1, -1};
+        f64 top = -1e18;
+        const int tries = mind(i).simple ? 1 : 14;
+        for (int k = 0, found = 0; k < 200 && found < tries; ++k) {
+            // Fully inside the zone; huge units may stick out of the back of it.
+            f64 y = Table::uniform(dice_, std::min(f.radius, depth - f.radius), depth - f.radius);
+            y = std::max(y, f.base);
+            const Point p{Table::uniform(dice_, f.radius, Table::WIDTH - f.radius), f.side ? Table::DEPTH - y : y};
+            f.at = {-100, -100};
+            if (!s_.free_spot(f, p) || (forward > 0 && near_enemy(f, p, 9, RuleId::Scout))) continue;
+            ++found;
+            const f64 v = mind(i).position_value(i, p);
+            if (v > top) { top = v; best = p; }
+        }
+        if (best.x < 0) best = squeeze(f, forward);
+        f.at = best;
+        say(name(i), " deploys at ", std::lround(best.x), ",", std::lround(best.y));
+        if (f.has(RuleId::Fanatic)) {      // Vanguard: may be placed again within 9"
+            Point to = best;
+            f64 value = mind(i).position_value(i, best);
+            for (int k = 0; k < 24; ++k) {
+                const f64 angle = k * 3.14159265358979 / 6, r = (k < 12 ? 9 : 5) - (f.radius - f.base);
+                const Point p{best.x + r * std::cos(angle), best.y + r * std::sin(angle)};
+                if (r <= 0 || !s_.free_spot(f, p) || near_enemy(f, p, 9, RuleId::Fanatic)) continue;
+                const f64 v = mind(i).position_value(i, p);
+                if (v > value) { value = v; to = p; }
             }
-    }
-
-    // Puts a unit (as A) and an enemy (as B, or nobody) into the duel engine.
-    void load(size_t i, int foe, int pos_a, int pos_b) {
-        auto& s = runner_.state_;
-        auto& f = fighters_[i];
-        const size_t other = foe >= 0 ? size_t(foe) : i;
-        auto side = [&](GameRunner::SingleUseSide& slot, Fighter& g) -> const Unit* {
-            slot.active = g.single_use_active;
-            slot.base = g.unit->single_use_count ? g.unit : nullptr;
-            if (!slot.base) return g.unit;
-            slot.live = *g.unit;
-            slot.live.set_single_use(*g.unit, slot.active);
-            return &slot.live;
-        };
-        s.unit_a_ptr = side(runner_.single_use_a_, f);
-        s.unit_b_ptr = side(runner_.single_use_b_, fighters_[other]);
-        s.state_a = f.state;
-        s.state_b = fighters_[other].state;
-        s.pos_a = static_cast<i8>(pos_a);
-        s.pos_b = static_cast<i8>(pos_b);
-        s.current_round = static_cast<u8>(round_);
-        s.in_melee = false;
-        s.unit_a_in_reserve = false;
-        s.unit_b_in_reserve = foe < 0;
-        s.unit_a_deployed_this_round = f.just_arrived;
-        s.unit_b_deployed_this_round = foe >= 0 && fighters_[other].just_arrived;
-        s.moved_a = s.moved_b = false;
-        s.returned_a = s.returned_b = true;
-        const int o = owner_[size_t(f.goal)];
-        s.owner = o < 0 ? GameState::Owner::None : o == f.side ? GameState::Owner::A : GameState::Owner::B;
-        s.stats.reset();
-    }
-
-    void store(size_t i, int foe) {
-        fighters_[i].state = runner_.state_.state_a;
-        fighters_[i].single_use_active = runner_.single_use_a_.active;
-        if (foe < 0) return;
-        fighters_[size_t(foe)].state = runner_.state_.state_b;
-        fighters_[size_t(foe)].single_use_active = runner_.single_use_b_.active;
-    }
-
-    // What GameRunner::run_round does for one unit at the start of a round.
-    void begin_round(size_t i) {
-        auto& f = fighters_[i];
-        f.done = false;
-        if (f.state.is_out_of_action()) return;
-        load(i, -1, 0, 100);
-        auto& s = runner_.state_;
-        if (!f.reserve) {
-            Unit& self = *const_cast<Unit*>(s.unit_a_ptr);
-            runner_.aura_processor_.process_auras_1v1(self, self, s.state_a.modifiers, s.state_b.modifiers,
-                                                      0, 100, false, true, false);
-            runner_.check_battleborn(true);
-            auto u = s.view(true);
-            u.state->accumulator = static_cast<u8>(std::min(6, u.state->accumulator + u.get_rule_value(RuleId::SpellAccumulator)));
-            if (u.has_rule(RuleId::CasterGroup)) u.state->caster_value = u.alive_count();
-            if (!u.is_shaken() && (u.has_rule(RuleId::PiercingGrowth) || u.has_rule(RuleId::DefensiveGrowthAura) ||
-                u.has_rule(RuleId::FortifiedGrowth) || u.has_rule(RuleId::PrecisionGrowth)))
-                u.state->growth = static_cast<u8>(std::min(4, u.state->growth + 1));
+            f.at = to;
         }
-        runner_.spell_caster_.grant_round_tokens(s.state_a, true);
-        store(i, -1);
     }
 
-    // How good the best thing unit i can do right now is, and against whom.
-    std::pair<int, f64> best_target(size_t i) const {
-        const auto& f = fighters_[i];
-        const size_t n = fighters_.size();
-        const int move = MovementCalculator::calculate_move_distance(*f.unit, nullptr, MovementContext::MoveType::ADVANCE);
-        const int charge = MovementCalculator::calculate_charge_range(*f.unit, nullptr);
-        int best = -1, nearest = -1;
-        f64 value = 0, near = 1e9;
-        for (size_t j = 0; j < n; ++j) {
-            const auto& g = fighters_[j];
-            if (g.side == f.side || !on_table(g)) continue;
-            // An attached Hero is hidden in its unit while that lives.
-            if (g.host >= 0) continue;
-            const f64 d = dist(f, g);
-            const f64 gap = d + 0.5 * to_goal(g, size_t(f.goal));
-            if (gap < near) { near = gap; nearest = int(j); }
-            f64 v = 0;
-            if (f.unit->max_range && d <= f.unit->max_range + move) v = std::min(1.0, shoot_[i * n + j]);
-            if (d <= charge && f.unit->ai_type != AIType::Shooting) v = std::max(v, std::min(1.0, fight_[i * n + j]));
-            v *= g.unit->points_cost;
-            // Enemies sitting on objectives are worth more than ones that aren't.
-            for (size_t o = 0; o < objectives_.size(); ++o) if (to_goal(g, o) <= 3) { v *= 1.5; break; }
-            if (v > value) { value = v; best = int(j); }
-        }
-        return {best >= 0 ? best : nearest, value};
-    }
-
-    int next_unit(int side) {
-        int best = -1;
-        f64 top = -1;
-        for (size_t i = 0; i < fighters_.size(); ++i) {
-            const auto& f = fighters_[i];
-            if (f.side != side || f.done || !on_table(f)) continue;
-            const f64 v = best_target(i).second;
-            if (v > top) { top = v; best = int(i); }
+    // The zone is nearly full: take the spot with the least overlap.
+    Point squeeze(const Fighter& f, f64 forward) {
+        Point best{Table::WIDTH / 2, f.side ? Table::DEPTH - f.radius : f.radius};
+        f64 top = -1e18;
+        for (int k = 0; k < 200; ++k) {
+            const f64 y = std::max(f.base, Table::uniform(dice_, f.base, Table::ZONE + forward - f.base));
+            const Point p{Table::uniform(dice_, f.base, Table::WIDTH - f.base), f.side ? Table::DEPTH - y : y};
+            f64 room = 1e9;
+            for (const auto& g : units()) if (&g != &f && g.on_table()) room = std::min(room, distance(p, g.at) - g.radius - f.radius);
+            if (room > top) { top = room; best = p; }
         }
         return best;
     }
 
-    static void step(Fighter& f, f64 tx, f64 ty, f64 amount) {   // negative: away from the target
-        const f64 dx = tx - f.x, dy = ty - f.y, d = std::hypot(dx, dy);
-        if (d < 1e-6) return;
-        const f64 k = std::min(amount, d) / d;
-        f.x = std::clamp(f.x + dx * k, 0.5, WIDTH - 0.5);
-        f.y = std::clamp(f.y + dy * k, 0.5, DEPTH - 0.5);
+    bool near_enemy(const Fighter& f, Point p, f64 inches, RuleId except = RuleId::None) const {
+        for (const auto& g : s_.units)
+            if (g.side != f.side && g.on_table() && (except == RuleId::None || !g.has(except)) &&
+                ArmyState::gap(f, p, g, g.at) <= inches) return true;
+        return false;
     }
 
-    void activate(size_t i) {
-        auto& f = fighters_[i];
-        f.done = true;
-        if (f.host >= 0) follow(f);
-        else choose_goal(i, false);
-        const auto& goal = objectives_[size_t(f.goal)];
-        const int foe = best_target(i).first;
-        const int away = static_cast<int>(std::lround(to_goal(f, size_t(f.goal))));
-        const int pos = -std::min(away, 90);
-        int foe_pos = 100;
-        if (foe >= 0) {
-            const auto& g = fighters_[size_t(foe)];
-            const int d = static_cast<int>(std::lround(dist(f, g)));
-            const f64 dot = (goal[0] - f.x) * (g.x - f.x) + (goal[1] - f.y) * (g.y - f.y);
-            // An enemy further off than the line is long is out of everyone's reach.
-            foe_pos = dot >= 0 || away <= 3 ? std::min(pos + d, 120) : std::max(pos - d, -120);
-        }
-        load(i, foe, pos, foe_pos);
-        runner_.activate_unit(true);
-        auto& s = runner_.state_;
-        if ((s.unit_a_ptr->has_rule(RuleId::InquisitorialAgent) || s.unit_a_ptr->has_rule(RuleId::MartialProwess))
-            && !s.state_a.extra_used && s.present(true)) {
-            s.state_a.extra_used = true;
-            s.state_a.is_fatigued = false;
-            runner_.activate_unit(true);
-        }
-        const int now = s.pos_a, foe_now = s.pos_b;
-        store(i, foe);
-        if (s.unit_a_in_reserve) { f.reserve = true; return; }     // Ambush Re-Deployment
-        if (foe >= 0) {
-            auto& g = fighters_[size_t(foe)];
-            const int moved = now - pos;
-            const bool same_side = foe_pos > pos;
-            if (f.state.moved && std::abs(now - foe_pos) <= 1 && f.host < 0) {
-                step(f, g.x, g.y, dist(f, g) - 1);                 // charged into contact
-            } else if (moved > 0) {
-                step(f, goal[0], goal[1], moved);
-                // Chasing an enemy beyond the objective goes on towards that enemy.
-                if (same_side && moved > away) step(f, g.x, g.y, moved - away);
-            } else if (moved < 0) {
-                step(f, g.x, g.y, same_side ? moved : -moved);
+    // Re-Deployment: up to two units go again, now that everyone can be seen.
+    void redeploy() {
+        for (int side : {first_, 1 - first_}) {
+            if (std::none_of(units().begin(), units().end(), [&](const Fighter& f) { return f.side == side && f.on_table() && f.has(RuleId::ReDeployment); })) continue;
+            for (int n = 0; n < 2; ++n) {
+                int worst = -1;
+                f64 low = 0;
+                for (size_t i = 0; i < units().size(); ++i) {
+                    if (at(i).side != side || !at(i).on_table()) continue;
+                    const f64 v = mind(i).position_value(i, at(i).at) - 0.2 * mind(i).objective_worth();
+                    if (v < low) { low = v; worst = int(i); }
+                }
+                if (worst >= 0) place(size_t(worst), 0);
             }
-            const int pushed = foe_now - foe_pos;
-            if (pushed) step(g, f.x, f.y, (foe_pos > pos) ? -pushed : pushed);
-        } else if (now != pos) {
-            step(f, goal[0], goal[1], now - pos);
         }
-        for (auto& h : fighters_) if (h.host == int(i) && on_table(f) && !h.state.is_out_of_action()) { h.x = f.x; h.y = f.y; }
     }
 
-    void score_objectives() {
-        for (size_t o = 0; o < objectives_.size(); ++o) {
-            bool near[2] = {false, false};
-            for (const auto& f : fighters_)
-                if (on_table(f) && !f.just_arrived && !f.state.is_shaken() && f.host < 0 && to_goal(f, o) <= 3.5)
-                    near[f.side] = true;
-            if (near[0] && near[1]) owner_[o] = -1;
-            else if (near[0] || near[1]) owner_[o] = near[1];
+    // ==================================================================================
+    // Rounds
+    // ==================================================================================
+    void start_round(int first) {
+        for (auto& f : units()) f.done = f.arrived = f.delayed = false;
+        // Ambushers arrive one at a time, starting with the player that activates next.
+        for (int side = first, passed = 0; passed < 2; side = !side) {
+            int pick = -1;
+            for (size_t i = 0; i < units().size() && pick < 0; ++i) {
+                const auto& f = at(i);
+                if (f.side == side && f.reserve && !f.arrived && (s_.round >= 2 || f.has(RuleId::RapidAmbush))) pick = int(i);
+            }
+            if (pick < 0) { ++passed; continue; }
+            passed = 0;
+            at(size_t(pick)).arrived = true;                 // tried this round
+            arrive(size_t(pick), false);
         }
+        for (size_t i = 0; i < units().size(); ++i) if (at(i).returning) arrive(i, true);
+
+        for (int side : {0, 1}) {
+            int agents = 0;
+            for (const auto& f : units())
+                agents += f.side == side && (f.kit->every_part_has(RuleId::InquisitorialAgent) || f.kit->every_part_has(RuleId::MartialProwess));
+            extra_left_[size_t(side)] = (agents + 2) / 3;
+        }
+        for (size_t i = 0; i < units().size(); ++i) {
+            auto& f = at(i);
+            if (f.out()) continue;
+            if (f.has(RuleId::CasterGroup)) f.state.caster_value = f.state.alive_count;
+            f.state.grant_spell_tokens();
+            if (!f.on_table()) continue;
+            if (f.state.is_shaken() && (f.has(RuleId::Battleborn) || f.has(RuleId::Steadfast)) && dice_.roll_d6() >= 4) {
+                f.state.rally();
+                say(name(i), " stops being Shaken");
+            }
+            f.state.accumulator = static_cast<u8>(std::min(6, f.state.accumulator + f.value(RuleId::SpellAccumulator)));
+            if (!f.state.is_shaken() && (f.has(RuleId::PiercingGrowth) || f.has(RuleId::DefensiveGrowthAura) ||
+                                         f.has(RuleId::FortifiedGrowth) || f.has(RuleId::PrecisionGrowth)))
+                f.state.growth = static_cast<u8>(std::min(4, f.state.growth + 1));
+        }
+    }
+
+    // Ambush, or a Reinforcement copy (within 9" of a table edge).
+    void arrive(size_t i, bool copy) {
+        auto& f = at(i);
+        if (copy) {
+            f.lost += f.points();
+            const f64 destroyed = f.destroyed;
+            const int held = f.held;
+            f.buffs = f.marks = 0;
+            f.spell_marks.clear();
+            reset(f);
+            f.destroyed = destroyed;
+            f.held = held;
+            f.copy = true;
+            f.returning = false;
+            f.reserve = true;
+        }
+        f64 inches = f.has(RuleId::Infiltrate) || f.has(RuleId::SurpriseAttack) || f.has(RuleId::InfiltratingPrecisionStrike) ? 3 : 9;
+        if (copy) inches = 9;
+        f.at = {-100, -100};
+        Point best{-1, -1};
+        f64 top = -1e18;
+        for (int k = 0; k < 60; ++k) {
+            Point p;
+            if (copy) {
+                const f64 along = Table::uniform(dice_, 0, 1), in = Table::uniform(dice_, f.radius, std::max(f.radius + 0.1, 9 - f.radius));
+                const int edge = k % 4;
+                p = edge < 2 ? Point{along * Table::WIDTH, edge ? in : Table::DEPTH - in} : Point{edge == 2 ? in : Table::WIDTH - in, along * Table::DEPTH};
+            } else if (k % 3) {
+                const auto& o = s_.table.objectives[size_t(k) % s_.table.objectives.size()];
+                p = {o.x + Table::uniform(dice_, -12, 12), o.y + Table::uniform(dice_, -12, 12)};
+            } else p = {Table::uniform(dice_, 0, Table::WIDTH), Table::uniform(dice_, 0, Table::DEPTH)};
+            if (p.x < f.radius || p.y < f.radius || p.x > Table::WIDTH - f.radius || p.y > Table::DEPTH - f.radius || !s_.free_spot(f, p)) continue;
+            const bool beacon = !copy && std::any_of(units().begin(), units().end(), [&](const Fighter& g) {
+                return g.side == f.side && g.on_table() && g.has(RuleId::AmbushBeacon) && distance(p, g.at) + f.radius <= g.radius + 6;
+            });
+            if (!beacon) {
+                if (near_enemy(f, p, inches)) continue;
+                bool repelled = false;
+                for (const auto& g : units())
+                    repelled |= !copy && g.side != f.side && g.on_table() && g.has(RuleId::RepelAmbushers) && ArmyState::gap(f, p, g, g.at) <= 12;
+                if (repelled) continue;
+            }
+            const f64 v = mind(i).position_value(i, p) + 0.6 * mind(i).best_volley(i, p, false).value;
+            if (v > top) { top = v; best = p; }
+        }
+        f.arrived = true;
+        if (best.x < 0) {                    // no room: Ambushers wait, a copy tries again
+            if (copy) { f.lost -= f.points(); f.returning = true; f.reserve = false; f.state.rout(); }
+            return;
+        }
+        f.at = best;
+        f.reserve = false;
+        f.state.ambushed = !copy;
+        say(name(i), copy ? " returns at " : " arrives at ", std::lround(best.x), ",", std::lround(best.y));
+    }
+
+    void end_round() {
+        s_.score_objectives();
+        if (trace) {
+            *trace << "  End of round, objectives:";
+            for (int o : s_.owner) *trace << " " << (o < 0 ? "-" : o ? "B" : "A");
+            *trace << "\n";
+        }
+        for (auto& f : units()) {
+            f.state.reset_round_state();
+            if (f.has(RuleId::CasterGroup)) f.state.spell_tokens = 0;
+        }
+    }
+
+    bool can_repeat(const Fighter& f) const {
+        return f.done && f.on_table() && !f.state.is_shaken() && !f.state.extra_used && extra_left_[size_t(f.side)] > 0 &&
+            (f.kit->every_part_has(RuleId::InquisitorialAgent) || f.kit->every_part_has(RuleId::MartialProwess));
+    }
+    bool has_move(int side) const {
+        for (const auto& f : s_.units)
+            if (f.side == side && ((!f.done && !f.out() && !f.reserve) || can_repeat(f))) return true;
+        return false;
+    }
+
+    void take_turn(int side) {
+        // The most urgent units are looked at closely; the one with the best plan goes.
+        std::vector<std::pair<f64, size_t>> queue;
+        for (size_t i = 0; i < units().size(); ++i) {
+            const auto& f = at(i);
+            if (f.side == side && !f.done && !f.out() && !f.reserve)
+                queue.push_back({ai_[size_t(side)].simple ? f64(dice_.roll_d6()) : ai_[size_t(side)].urgency(i), i});
+        }
+        if (queue.empty()) {
+            for (size_t i = 0; i < units().size(); ++i)
+                if (at(i).side == side && can_repeat(at(i))) {
+                    at(i).state.extra_used = true;
+                    at(i).state.is_fatigued = false;
+                    at(i).state.reset_spell_attempts();
+                    --extra_left_[size_t(side)];
+                    say(name(i), " activates again");
+                    activate(i);
+                    return;
+                }
+            return;
+        }
+        std::sort(queue.begin(), queue.end(), [](const auto& a, const auto& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
+        // Delayed Action: with nothing urgent to do, let the opponent show their hand.
+        if (!ai_[size_t(side)].simple && s_.waiting(!side) > int(queue.size()))
+            for (const auto& [urgency, i] : queue)
+                if (at(i).has(RuleId::DelayedAction) && !at(i).delayed && !at(i).state.is_shaken() && urgency < 0.25 * at(i).points()) {
+                    at(i).delayed = true;
+                    say(name(i), " uses Delayed Action");
+                    return;
+                }
+        const size_t look = ai_[size_t(side)].simple ? 1 : std::min(size_t(ai_[size_t(side)].weights.look), queue.size());
+        size_t pick = queue[0].second;
+        Plan plan;
+        f64 top = -1e18;
+        for (size_t k = 0; k < look; ++k) {
+            const size_t i = queue[k].second;
+            const Plan p = mind(i).best_plan(i, extra_inches(at(i), 2));
+            const f64 gain = p.score - (at(i).carrier < 0 ? mind(i).position_value(i, at(i).at) : 0) + mind(i).weights.urgency * queue[k].first;
+            if (gain > top) { top = gain; pick = i; plan = p; }
+        }
+        activate(pick, &plan);
+        coordinate(pick);
+    }
+
+    void coordinate(size_t i) {
+        const auto& f = at(i);
+        if (!f.on_table() || !f.has(RuleId::Coordinate)) return;
+        int next = -1;
+        f64 top = -1e18;
+        for (size_t j = 0; j < units().size(); ++j) {
+            const auto& g = at(j);
+            if (j == i || g.side != f.side || g.done || !g.on_table() || g.state.is_shaken() || ArmyState::gap(f, g) > 12) continue;
+            const f64 u = mind(j).urgency(j);
+            if (u > top) { top = u; next = int(j); }
+        }
+        if (next < 0) return;
+        say(name(i), " coordinates ", name(size_t(next)));
+        activate(size_t(next));
+    }
+
+    // Inches from being placed or moved outside the action: for Advance, Rush, Charge.
+    static bool free_steps(const Fighter& f) { return f.has(RuleId::Wolfborn) || f.has(RuleId::RapidBlink) || f.has(RuleId::Bounding); }
+    static std::array<f64, 3> extra_inches(const Fighter& f, int roll) {
+        const f64 step = !free_steps(f) || f.immobile ? 0 : roll + f.has(RuleId::Bounding);
+        const bool teleport = f.has(RuleId::Teleport) || f.state.modifiers.has_rule(RuleId::Teleport);
+        return {step + 3 * teleport, step + 6 * teleport, step + 3 * teleport};
+    }
+
+    // ==================================================================================
+    // One activation
+    // ==================================================================================
+    void activate(size_t i, const Plan* planned = nullptr) {
+        auto& f = at(i);
+        f.done = true;
+        f.state.reset_activation_state();
+        f.state.activated = true;
+        f.state.spells_attempted = 0;
+        if (f.state.is_shaken()) {            // stays idle and recovers
+            f.state.rally();
+            say(name(i), " recovers from being Shaken");
+            if (f.on_table() && s_.table.inside(f.at, Terrain::DANGEROUS)) dangerous(i, i);
+            finish(i);
+            return;
+        }
+        if (f.has(RuleId::ReanimationAura)) reanimate(f);
+        if (f.on_table() && f.state.first_activation && f.has(RuleId::SurpriseAttack)) {
+            const int foe = pick_enemy(i, 6, [](const Fighter&) { return true; });
+            if (foe >= 0) {
+                const int x = f.value(RuleId::SurpriseAttack);
+                inflict(i, size_t(foe), dice_.roll_defense_test(dice_.roll_d6_target(u32(x), 2), at(size_t(foe)).target_unit().defense, 1));
+            }
+        }
+        f.state.first_activation = false;
+        int roll = 0;
+        if (free_steps(f)) {
+            roll = d3();
+            const bool more = (f.has(RuleId::Wolfborn) && (f.has(RuleId::EnhancedWolfborn) || f.state.modifiers.use(RuleId::EnhancedWolfborn))) ||
+                (f.has(RuleId::RapidBlink) && (f.has(RuleId::EnhancedRapidBlink) || f.state.modifiers.use(RuleId::EnhancedRapidBlink)));
+            if (more) roll += d3();
+        }
+        Plan plan = planned && !roll ? *planned : mind(i).best_plan(i, extra_inches(f, roll));
+        if (f.carrier >= 0) {
+            if (plan.kind == Plan::IDLE) return;          // stays inside
+            say(name(i), " gets out of ", name(size_t(f.carrier)));
+            f.at = at(size_t(f.carrier)).at;
+            f.carrier = -1;
+        }
+        const bool moving = plan.kind == Plan::ADVANCE || plan.kind == Plan::RUSH || plan.kind == Plan::CHARGE;
+        if (moving) {
+            const f64 usual = plan.kind == Plan::ADVANCE ? f.advance : plan.kind == Plan::RUSH ? f.rush : f.charge;
+            if (ArmyState::feat_ready(f) && distance(f.at, plan.to) > usual) f.state.resources.speed_feat_used = true;
+            f.state.modifiers.use(RuleId::Teleport);
+        }
+        const f64 went = distance(f.at, plan.to);
+        const f64 charged = plan.kind == Plan::CHARGE ? ArmyState::gap(f, at(size_t(plan.foe))) : 0;
+        if (trace && plan.kind != Plan::HOLD)
+            say(name(i), plan.kind == Plan::ADVANCE ? " advances " : plan.kind == Plan::RUSH ? " rushes " : " charges ", std::lround(went * 10) / 10.0,
+                "\" to ", std::lround(plan.to.x), ",", std::lround(plan.to.y));
+        if (moving) {
+            travel(i, plan.to);
+            f.state.speed_spell = 0;
+            (plan.kind == Plan::ADVANCE ? f.state.advance_spell : f.state.rush_spell) = 0;
+            for (RuleId id : {RuleId::DifficultTerrainDebuff, RuleId::Flying, RuleId::EnhancedLustbound, RuleId::EnhancedScurry}) f.state.modifiers.use(id);
+        } else if (s_.table.inside(f.at, Terrain::DANGEROUS) && !f.flying) dangerous(i, i);
+        if (f.out()) { finish(i); return; }
+
+        before_attacking(i, plan);
+        if (!f.out() && plan.kind == Plan::CHARGE) {
+            if (!at(size_t(plan.foe)).out()) fight(i, size_t(plan.foe), charged);
+        } else if (!f.out()) {
+            const bool moved = f.state.moved;
+            const bool allowed = plan.kind == Plan::HOLD || (plan.kind == Plan::ADVANCE && !(f.cumbersome && moved)) || plan.kind == Plan::RUSH;
+            if (allowed) shoot(i, moved, plan.kind == Plan::RUSH);
+        }
+        finish(i);
+    }
+
+    // Everything that happens once the attacks are done.
+    void finish(size_t i) {
+        for (size_t j = 0; j < units().size(); ++j) {
+            if (!at(j).wounded) continue;
+            at(j).wounded = false;
+            if (!at(j).out()) morale(j, i, false);
+        }
+        after_attacks(i);
+        if (watch) watch(s_, i);
+    }
+
+    void after_attacks(size_t i) {
+        auto& f = at(i);
+        if (f.out() || !f.on_table()) return;
+        if (f.has(RuleId::Dash) && !f.state.dashed && !f.immobile && !f.state.is_shaken()) {
+            f.state.dashed = true;
+            travel(i, mind(i).best_shift(i, 1 + d3()));
+        }
+        // Gone until next round, when it would do more good somewhere else.
+        if (f.kit->every_part_has(RuleId::AmbushReDeployment) && !f.state.redeployed && s_.round < MAX_ROUNDS && !f.state.is_shaken() &&
+            !mind(i).simple && mind(i).position_value(i, f.at) < 0.1 * mind(i).objective_worth()) {
+            f.state.redeployed = true;
+            f.reserve = true;
+            say(name(i), " leaves the table to Ambush");
+        }
+        // Reinforcement: a broken unit is worth more as a fresh copy.
+        if (f.state.is_shaken() && f.kit->every_part_has(RuleId::Reinforcement) && !f.copy && s_.round < MAX_ROUNDS && !mind(i).simple) {
+            f.state.rout();
+            f.returning = true;
+            say(name(i), " is withdrawn");
+        }
+    }
+
+    // Moves, with everything that happens on the way.
+    void travel(size_t i, Point to) {
+        auto& f = at(i);
+        const Point from = f.at;
+        if (distance(from, to) < 1e-6) return;
+        f.at = to;
+        f.state.moved = true;
+        const bool flies = ArmyState::flies(f);
+        const bool cursed = f.state.modifiers.use(RuleId::DangerousTerrainDebuff) && !flies;
+        if (cursed || (!flies && (s_.table.crosses(from, to, Terrain::DANGEROUS) || s_.table.inside(from, Terrain::DANGEROUS)))) dangerous(i, i);
+        if (f.out() || !flies) return;
+        bool strikes = false;
+        for (u8 w = 0; w < f.kit->body.weapon_count; ++w) strikes |= f.kit->body.weapons[w].has_rule(RuleId::CrossingStrike);
+        const int dice = f.value(RuleId::CrossingAttack);
+        if (!strikes && !dice) return;
+        int foe = -1;
+        for (size_t j = 0; j < units().size(); ++j)
+            if (at(j).side != f.side && at(j).on_table() && segment_distance(from, to, at(j).at) < at(j).radius &&
+                (foe < 0 || at(j).points() > at(size_t(foe)).points())) foe = int(j);
+        if (foe < 0) return;
+        if (dice) inflict(i, size_t(foe), dice_.roll_d6_target(u32(dice), 6));
+        if (strikes && !at(size_t(foe)).out()) {
+            const int before = at(size_t(foe)).left;
+            for (int p = 0; p < f.kit->part_count; ++p)
+                attack(i, size_t(foe), p, [&](UnitView a, UnitView d) { return combat_.resolve_shooting_phased(a, d, 1, true, true); });
+            settle(int(i), size_t(foe), before);
+            at(size_t(foe)).wounded |= at(size_t(foe)).left < before;
+        }
+    }
+
+    // One die for each wound it would take to destroy the unit; every 1 is a wound.
+    void dangerous(size_t i, size_t by) {
+        const u32 dice = u32(at(i).left);
+        const u32 ones = dice - dice_.roll_d6_target(dice, 2);
+        if (ones) say(name(i), " takes ", ones, " wounds from dangerous terrain");
+        inflict(by, i, ones);
+    }
+
+    // ==================================================================================
+    // "Once per activation, before attacking": pick friends or enemies
+    // ==================================================================================
+    template <class F> int pick_enemy(size_t i, f64 inches, F wanted, int preferred = -1) {
+        int best = -1;
+        f64 top = -1;
+        const auto& f = at(i);
+        for (size_t j = 0; j < units().size(); ++j) {
+            const auto& g = at(j);
+            if (g.side == f.side || !g.on_table() || ArmyState::gap(f, g) > inches || !wanted(g) || !s_.sees(f, g)) continue;
+            const f64 v = g.points() * (g.done ? 1 : 1.3) + (int(j) == preferred ? 1e6 : 0);
+            if (v > top) { top = v; best = int(j); }
+        }
+        return best;
+    }
+
+    int morale_quality(const Fighter& f) const {
+        int q = f.target_unit().quality;
+        for (int p = 0; p < f.kit->part_count; ++p)      // its own Hero's
+            if (f.alive[size_t(p)] && f.part(p).unit->has_rule(RuleId::Hero)) q = std::min<int>(q, f.part(p).unit->quality);
+        for (const auto& g : s_.units) {                  // a friendly Tough(9)+ Hero within 6"
+            if (g.side != f.side || &g == &f || !g.on_table() || g.state.is_shaken() || ArmyState::gap(f, g) > 6) continue;
+            const Unit* hero = g.hero();
+            if (hero && hero->models[g.kit->part_count > 1 ? g.part(1).first : 0].tough >= 9) q = std::min<int>(q, hero->quality);
+        }
+        return q;
+    }
+    // A Morale Test forced by a special rule.
+    bool passes_test(const Fighter& f) {
+        if (f.state.is_shaken()) return false;
+        return dice_.roll_d6() >= morale_quality(f) || (f.has(RuleId::Fearless) && dice_.roll_d6() >= 4);
+    }
+
+    // Moves an enemy up to 6" in a straight line to where it does the least good.
+    void shove(size_t j) {
+        auto& g = at(j);
+        if (g.immobile || g.state.controlled) return;
+        g.state.controlled = true;
+        Point worst = g.at;
+        f64 low = mind(j).position_value(j, g.at);
+        for (int k = 0; k < 8; ++k) {
+            const f64 angle = k * 3.14159265358979 / 4;
+            const Point p{g.at.x + 6 * std::cos(angle), g.at.y + 6 * std::sin(angle)};
+            if (p.x < g.radius || p.y < g.radius || p.x > Table::WIDTH - g.radius || p.y > Table::DEPTH - g.radius || !s_.can_move_to(g, p)) continue;
+            const f64 v = mind(j).position_value(j, p);
+            if (v < low) { low = v; worst = p; }
+        }
+        if (distance(worst, g.at) > 0.1) say(name(j), " is moved away");
+        g.at = worst;
+    }
+
+    void add_debuff(Fighter& g, RuleId id) {
+        ActiveModifier mod(id, 1);
+        mod.source = ModifierSource::DEBUFF;
+        mod.duration = ModifierDuration::ONE_USE;
+        g.state.modifiers.add_modifier(mod);
+    }
+
+    void before_attacking(size_t i, const Plan& plan) {
+        auto& f = at(i);
+        const int target = plan.kind == Plan::CHARGE ? plan.foe : mind(i).best_volley(i, f.at, plan.kind == Plan::HOLD).foe[0];
+        if (f.has(RuleId::Mend)) mend(f);
+        if (!f.state.resources.precision_used && f.has(RuleId::PrecisionTag)) {
+            const int g = pick_enemy(i, 24, [](const Fighter&) { return true; }, target);
+            if (g >= 0) { at(size_t(g)).precision_tags = static_cast<u8>(at(size_t(g)).precision_tags + f.value(RuleId::PrecisionTag)); f.state.resources.precision_used = true; }
+        }
+        if (!f.state.resources.piercing_used && f.has(RuleId::PiercingTag)) {
+            const int g = pick_enemy(i, 24, [](const Fighter&) { return true; }, target);
+            if (g >= 0) { at(size_t(g)).piercing_tags = static_cast<u8>(at(size_t(g)).piercing_tags + f.value(RuleId::PiercingTag)); f.state.resources.piercing_used = true; }
+        }
+        if (f.has(RuleId::PrecisionTarget) && !f.state.resources.precision_used)
+            for (int n = f.value(RuleId::PrecisionTarget); n > 0; --n) {
+                const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.precision_target; }, target);
+                if (g >= 0) at(size_t(g)).precision_target = f.state.resources.precision_used = true;
+            }
+        if (f.has(RuleId::PiercingTarget) && !f.state.resources.piercing_used)
+            for (int n = f.value(RuleId::PiercingTarget); n > 0; --n) {
+                const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.piercing_target; }, target);
+                if (g >= 0) at(size_t(g)).piercing_target = f.state.resources.piercing_used = true;
+            }
+        for (const bool precision : {true, false}) {
+            if (!f.has(precision ? RuleId::PrecisionSpotter : RuleId::PiercingSpotter)) continue;
+            const int g = pick_enemy(i, 30, [](const Fighter&) { return true; }, target);
+            if (g >= 0 && dice_.roll_d6() >= 4) ++(precision ? at(size_t(g)).precision_spots : at(size_t(g)).piercing_spots);
+        }
+        if (f.has(RuleId::MindControl)) {
+            const int g = pick_enemy(i, 18, [&](const Fighter& e) {
+                return !e.state.controlled && !e.immobile && std::any_of(s_.table.objectives.begin(), s_.table.objectives.end(),
+                    [&](Point o) { return ArmyState::at_objective(e, e.at, o); });
+            });
+            if (g >= 0 && g != plan.foe && !passes_test(at(size_t(g)))) shove(size_t(g));
+        }
+        if (f.has(RuleId::SpellDrain)) {
+            const int g = pick_enemy(i, 18, [](const Fighter& e) { return e.state.spell_tokens > 0; });
+            if (g >= 0 && !passes_test(at(size_t(g)))) at(size_t(g)).state.spell_tokens = static_cast<u8>(std::max(0, at(size_t(g)).state.spell_tokens - 2));
+        }
+        if (f.has(RuleId::FatigueDebuff)) {
+            const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.state.is_fatigued; }, plan.foe);
+            if (g >= 0 && !passes_test(at(size_t(g)))) at(size_t(g)).state.is_fatigued = true;
+        }
+        if (f.has(RuleId::MoraleDebuff)) {
+            const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.state.morale_penalty; }, target);
+            if (g >= 0) at(size_t(g)).state.morale_penalty = true;
+        }
+        if (f.has(RuleId::SpeedDebuff)) {
+            const int g = pick_enemy(i, 18, [](const Fighter& e) { return e.state.speed_spell > -2; });
+            if (g >= 0) at(size_t(g)).state.speed_spell = static_cast<i8>(at(size_t(g)).state.speed_spell - 2);
+        }
+        for (RuleId id : {RuleId::UnwieldyDebuff, RuleId::DifficultTerrainDebuff, RuleId::DangerousTerrainDebuff}) {
+            if (!f.has(id)) continue;
+            const int g = pick_enemy(i, 18, [&](const Fighter& e) { return !e.state.modifiers.has_rule(id); });
+            if (g >= 0) add_debuff(at(size_t(g)), id);
+        }
+        for (int p = 0; p < f.kit->part_count; ++p)
+            if (f.alive[size_t(p)]) hand_out(i, *f.part(p).unit, target);
+        cast_spells(i, target);
+        if (!f.out() && f.has(RuleId::BreathAttack)) {
+            const int g = pick_enemy(i, 6, [](const Fighter&) { return true; }, target);
+            if (g >= 0 && dice_.roll_d6() >= 2) {
+                auto& e = at(size_t(g));
+                inflict(i, size_t(g), dice_.roll_defense_test(std::min<u32>(3, e.state.alive_count), e.target_unit().defense, 1, 0, false));
+            }
+        }
+    }
+
+    static bool shared_by_attackers(size_t rule) { return single_use_rules[rule].used_by != USE_ATTACKED; }
+
+    // Single-use Buffs go to a friend within 12", Marks and Debuffs to an enemy within 18".
+    void hand_out(size_t i, const Unit& bearer, int target) {
+        auto& f = at(i);
+        for (u8 k = 0; k < bearer.single_use_count; ++k) {
+            const size_t id = bearer.single_use[k];
+            const auto& rule = single_use_rules[id];
+            const u64 bit = u64(1) << id;
+            if (rule.on_enemy) {
+                // A mark is for attackers; a debuff hinders an enemy that still has to act.
+                const int g = pick_enemy(i, 18, [&](const Fighter& e) { return !(e.marks & bit); }, shared_by_attackers(id) ? target : -1);
+                if (g >= 0) at(size_t(g)).marks |= bit;
+                continue;
+            }
+            constexpr u32 SHOOTING = USE_SHOOT | USE_SHOOT_FAR | USE_RUSH_SHOT, FIGHTING = USE_MELEE | USE_CHARGE;
+            const bool attack = rule.used_by & (USE_ATTACK | SHOOTING | FIGHTING | USE_SLAY);
+            int best = -1;
+            f64 top = 0;
+            for (size_t j = 0; j < units().size(); ++j) {
+                const auto& g = at(j);
+                if (g.side != f.side || !g.on_table() || (g.buffs & bit)) continue;
+                const bool extended = f.has(RuleId::ExtendedBuffRange) && f.hero() && g.has(RuleId::ExtendedBuffRange);
+                if (j != i && ArmyState::gap(f, g) > (extended ? 24 : 12)) continue;
+                const auto type = g.kit->body.ai_type;
+                if ((rule.used_by & SHOOTING && type == AIType::Melee) || (rule.used_by & FIGHTING && type == AIType::Shooting)) continue;
+                f64 v = attack ? g.points() * (j == i ? 1.2 : g.done ? 0.3 : 1) : 1 + mind(j).expected_loss(j, g.at);
+                if (g.state.is_shaken()) v *= 0.2;
+                if (v > top) { top = v; best = int(j); }
+            }
+            if (best >= 0) at(size_t(best)).buffs |= bit;
+        }
+    }
+
+    // Removes D3 wounds from the most wounded friendly model within 3".
+    void mend(const Fighter& f) {
+        Fighter* who = nullptr;
+        u8 model = 0;
+        for (auto& g : units()) {
+            if (g.side != f.side || !g.on_table() || ArmyState::gap(f, g) > 3) continue;
+            for (u8 m = 0; m < g.kit->body.model_count; ++m)
+                if (g.state.models[m].is_alive() && g.kit->body.models[m].tough > 1 && g.state.models[m].wounds_taken &&
+                    (!who || g.state.models[m].wounds_taken > who->state.models[model].wounds_taken)) { who = &g; model = m; }
+        }
+        if (!who) return;
+        auto& m = who->state.models[model];
+        m.wounds_taken = static_cast<u8>(std::max(0, m.wounds_taken - d3()));
+        if (!m.wounds_taken) m.state = ModelState::Healthy;
+        s_.refresh(*who);
+    }
+
+    // One die for each lost wound; every 5+ restores one, wounded models first.
+    void reanimate(Fighter& f) {
+        const auto& body = f.kit->body;
+        u32 lost = 0;
+        for (u8 m = 0; m < body.model_count; ++m) lost += f.state.models[m].wounds_taken;
+        u32 back = dice_.roll_d6_target(lost, 5);
+        for (const bool dead : {false, true})
+            for (u8 m = 0; m < body.model_count && back; ++m) {
+                auto& s = f.state.models[m];
+                if (s.is_alive() == dead) continue;
+                while (back && s.wounds_taken) { --s.wounds_taken; --back; }
+                s.state = s.wounds_taken ? ModelState::Wounded : ModelState::Healthy;
+            }
+        s_.refresh(f);
+    }
+
+    // ==================================================================================
+    // Spells
+    // ==================================================================================
+    // Tokens other casters within 18" put into this roll.
+    int meddling(size_t i) {
+        int sum = 0;
+        for (auto& g : units()) {
+            if (&g == &at(i) || !g.on_table() || !g.state.spell_tokens || !g.state.is_caster() || ArmyState::gap(at(i), g) > 18) continue;
+            // Whoever has cast already has no better use for them this round.
+            const int spare = g.done ? std::min<int>(2, g.state.spell_tokens) : std::max(0, g.state.spell_tokens - 3);
+            if (!spare) continue;
+            const int spent = g.side == at(i).side ? std::min(1, spare) : spare;
+            g.state.spell_tokens = static_cast<u8>(g.state.spell_tokens - spent);
+            sum += g.side == at(i).side ? spent : -spent;
+        }
+        return sum;
+    }
+
+    void cast_spells(size_t i, int target) {
+        auto& f = at(i);
+        const Unit* caster = nullptr;
+        for (int p = 0; p < f.kit->part_count; ++p) {
+            const Unit& u = *f.part(p).unit;
+            if (f.alive[size_t(p)] && (u.has_rule(RuleId::Casting) || u.has_rule(RuleId::CasterGroup))) caster = &u;
+        }
+        if (!caster || f.state.cast_window) return;
+        f.state.cast_window = true;
+        const FactionSpellList* book = SpellRegistry::instance().get_faction_spells(caster->faction.view());
+        if (!book) return;
+        // Other units can hold tokens (Spell Accumulator) or be cast through (Spell Conduit).
+        std::vector<size_t> stores, sources{i};
+        for (size_t j = 0; j < units().size(); ++j) {
+            const auto& g = at(j);
+            if (j == i || g.side != f.side || !g.on_table() || g.state.is_shaken() || ArmyState::gap(f, g) > 12) continue;
+            if (g.state.accumulator) stores.push_back(j);
+            if (g.has(RuleId::SpellConduit)) sources.push_back(j);
+        }
+        bool first = true, amplifier = caster->has_rule(RuleId::SpellAmplifier);
+        for (u8 w = 0; w < caster->weapon_count; ++w) amplifier |= caster->weapons[w].count && caster->weapons[w].has_rule(RuleId::SpellAmplifier);
+        for (;;) {
+            int tokens = f.state.spell_tokens;
+            for (size_t j : stores) tokens += at(j).state.accumulator;
+            struct Choice { int spell = -1; std::vector<size_t> on; size_t from = 0; f64 value = 0; } best;
+            for (u8 k = 0; k < book->spell_count; ++k) {
+                const SpellDef* spell = book->get_spell(k);
+                if (!spell || spell->cost > tokens || f.state.is_spell_attempted(k) || !playable(*spell)) continue;
+                for (size_t from : sources) {
+                    std::vector<std::pair<f64, size_t>> options;
+                    for (size_t j = 0; j < units().size(); ++j) {
+                        const f64 v = spell_value(*spell, i, from, j, target);
+                        if (v > 0) options.push_back({v, j});
+                    }
+                    std::sort(options.begin(), options.end(), std::greater<>());
+                    if (options.size() > spell->target_limit) options.resize(std::max<size_t>(1, spell->target_limit));
+                    f64 v = 0;
+                    for (const auto& o : options) v += o.first;
+                    if (from != i) v *= 1.2;               // +1 to cast
+                    if (v <= best.value) continue;
+                    best = {k, {}, from, v};
+                    for (const auto& o : options) best.on.push_back(o.second);
+                }
+            }
+            if (best.spell < 0) return;
+            const SpellDef& spell = *book->get_spell(u8(best.spell));
+            f.state.mark_spell_attempted(u8(best.spell));
+            int due = spell.cost;
+            for (size_t j : stores) {
+                const int part = std::min<int>(due, at(j).state.accumulator);
+                at(j).state.accumulator = static_cast<u8>(at(j).state.accumulator - part);
+                due -= part;
+            }
+            f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - due);
+            const int bonus = amplifier + (first && caster->has_rule(RuleId::CastingBuff)) + (best.from != i) + meddling(i);
+            first = false;
+            const bool works = dice_.roll_d6() >= std::clamp(4 - bonus, 2, 6);
+            say(name(i), " casts ", spell.name.view(), " on ", name(best.on[0]), works ? "" : ", which fails");
+            if (works) for (size_t j : best.on) if (!at(j).out()) resolve_spell(spell, i, best.from, j, *caster);
+            if (f.out()) return;
+        }
+    }
+
+    static bool playable(const SpellDef& s) {
+        return s.ap_modifier || s.drain || s.extra_range || s.morale_modifier || s.effect_type == SpellEffectType::Movement || s.is_direct_damage() ||
+            s.grants_rule != RuleId::None || s.hit_modifier || s.defense_modifier || s.effect_type == SpellEffectType::Morale;
+    }
+
+    // Rough worth of a spell on unit j, 0 if it can't be the target.
+    f64 spell_value(const SpellDef& spell, size_t i, size_t from, size_t j, int target) const {
+        const auto& f = s_.units[i];
+        const auto& source = s_.units[from];
+        const auto& g = s_.units[j];
+        if (!g.on_table() || (g.side == f.side) != spell.targets_self()) return 0;
+        if (j != from && (ArmyState::gap(source, g) > spell.range || !s_.sees(source, g))) return 0;
+        if (spell.prerequisite != RuleId::None && spell.targets_self() && !g.has(spell.prerequisite)) return 0;
+        const f64 worth = g.points() * (g.done ? 0.4 : 1);
+        if (spell.targets_self()) {
+            if (g.state.is_shaken() || g.state.modifiers.has_rule(spell.grants_rule)) return 0;
+            const bool speed = spell.speed > 0 || spell.advance || spell.rush;
+            if (speed && g.done) return 0;
+            return 0.03 * worth + 4 * spell.cost;
+        }
+        if (spell.is_direct_damage()) {
+            const auto& r = spell.hit_rules;
+            const Unit& e = g.target_unit();
+            const f64 hits = f64(spell.hits) * (r.has_surge ? 7. / 6 : 1) * (r.has_blast && !spell.target_model ? std::min<int>(r.blast_value, g.state.alive_count) : 1);
+            const f64 deadly = r.has_deadly ? std::min<int>(r.deadly_value, e.models[0].tough) : 1;
+            return 0.5 * mind(i).hurt_value(j, hits * std::clamp(e.defense + r.ap - 1, 1, 5) / 6. * deadly);
+        }
+        if (spell.drain) return g.state.spell_tokens ? 8 * g.state.spell_tokens : 0;
+        if (spell.effect_type == SpellEffectType::Morale) return g.state.is_shaken() ? 0 : 0.1 * worth;
+        if (spell.push) return g.state.controlled || g.immobile || int(j) == target ? 0 : 0.05 * g.points();
+        const bool mark = std::string_view(spell.wording).find("friendly units") != std::string_view::npos;
+        if (mark) return g.spell_marks.has_rule(spell.grants_rule) ? 0 : 0.03 * g.points() * (int(j) == target ? 2 : 0.6) + 3 * spell.cost;
+        return (spell.grants_rule != RuleId::None && g.state.modifiers.has_rule(spell.grants_rule)) || g.state.is_shaken() ? 0 : 0.03 * worth + 3 * spell.cost;
+    }
+
+    void resolve_spell(const SpellDef& spell, size_t i, size_t from, size_t j, const Unit& caster) {
+        auto& g = at(j);
+        SpellCastResult result;
+        const i8 inches = static_cast<i8>(std::ceil(ArmyState::gap(at(from), g)));
+        const Unit& body = defender_unit(j, -1);
+        UnitView on(&body, &g.state);
+        if (spell.targets_self()) {                    // the friend gets what a duel gives the caster
+            spells_.apply_spell_effect(on, on, spell, result, true, inches);
+            return;
+        }
+        UnitSimState shared;                           // effects for whoever attacks this enemy next
+        shared.init_from(caster);
+        UnitView by(&caster, &shared);
+        const int before = g.left;
+        spells_.apply_spell_effect(by, on, spell, result, true, inches);
+        shared.modifiers.for_active([&](ActiveModifier& m) { g.spell_marks.add_modifier(m); });
+        if (shared.shooting_ap) g.spell_ap = shared.shooting_ap;
+        g.spell_range = std::max(g.spell_range, shared.range_spell);
+        s_.refresh(g);
+        settle(int(i), j, before);
+        g.wounded |= g.left < before;
+        use_up(j, 0);
+        if (g.state.push_pending) {
+            g.state.push_pending = false;
+            if (!g.out()) shove(j);
+        }
+    }
+
+    // ==================================================================================
+    // Attacks
+    // ==================================================================================
+    static void grant(Unit& u, u64 rules) {
+        for (size_t id = 0; id < single_use_rules.size(); ++id) {
+            if (!(rules >> id & 1)) continue;
+            const auto& rule = single_use_rules[id];
+            if (rule.scope == SingleUseScope::Unit) {
+                if (!u.has_rule(rule.grants)) u.add_rule(rule.grants);
+                continue;
+            }
+            for (u8 w = 0; w < u.weapon_count; ++w)
+                if ((rule.scope == SingleUseScope::AllWeapons || u.weapons[w].is_melee()) && !u.weapons[w].has_rule(rule.grants))
+                    u.weapons[w].add_rule(rule.grants);
+        }
+    }
+    static u64 attacked_bits() {
+        u64 bits = 0;
+        for (size_t id = 0; id < single_use_rules.size(); ++id) if (!shared_by_attackers(id)) bits |= u64(1) << id;
+        return bits;
+    }
+    const Unit& attacker_unit(size_t x, int p, size_t y) {
+        const Unit& u = *at(x).part(p).unit;
+        const u64 rules = at(x).buffs | (at(y).marks & ~attacked_bits());
+        if (!rules) return u;
+        attacker_ = u;
+        grant(attacker_, rules);
+        return attacker_;
+    }
+    // x: who attacks it, or -1. An attacker's Precision or Piercing Debuff protects its target.
+    const Unit& defender_unit(size_t y, int x) {
+        const Unit& u = at(y).target_unit();
+        const u64 rules = at(y).buffs | (x < 0 ? 0 : at(size_t(x)).marks & attacked_bits());
+        if (!rules) return u;
+        defender_ = u;
+        grant(defender_, rules);
+        return defender_;
+    }
+    static u64 used(u64 bits, u32 events) {
+        for (size_t id = 0; id < single_use_rules.size(); ++id)
+            if ((bits >> id & 1) && (single_use_rules[id].used_by & events)) bits &= ~(u64(1) << id);
+        return bits;
+    }
+    void use_up(size_t i, u32 events) {
+        events |= at(i).state.single_use_events;
+        at(i).state.single_use_events = 0;
+        at(i).buffs = used(at(i).buffs, events);
+    }
+    // x attacked y: `own` events for the attacker's rules, `theirs` for the target's.
+    void use_up(size_t x, size_t y, u32 own, u32 theirs) {
+        own |= at(x).state.single_use_events;
+        use_up(x, own);
+        use_up(y, theirs);
+        at(y).marks = (at(y).marks & attacked_bits()) | used(at(y).marks & ~attacked_bits(), own);
+        at(x).marks = (at(x).marks & ~attacked_bits()) | used(at(x).marks & attacked_bits(), theirs);
+    }
+
+    // One part of x (the squad, or its Hero) attacks y.
+    template <class F> CombatResult attack(size_t x, size_t y, int p, F resolve) {
+        auto &f = at(x), &g = at(y);
+        if (!f.alive[size_t(p)] || f.out() || g.out()) return {};
+        const Unit& a = attacker_unit(x, p, y);
+        const Unit& d = defender_unit(y, int(x));
+        auto& r = f.state.resources;
+        r.precision_target = g.precision_target;
+        r.piercing_target = g.piercing_target;
+        r.precision_tags = g.precision_tags;
+        r.piercing_tags = g.piercing_tags;
+        r.precision_spots = g.precision_spots;
+        r.piercing_spots = g.piercing_spots;
+        f.state.choose_ap = d.defense <= a.quality;
+        f.state.alive_count = f.alive[size_t(p)];
+        f.state.table.crew = f.part(p).count;
+        const CombatResult result = resolve(UnitView(&a, &f.state), UnitView(&d, &g.state));
+        g.precision_tags = r.precision_tags;
+        g.piercing_tags = r.piercing_tags;
+        g.precision_spots = r.precision_spots;
+        g.piercing_spots = r.piercing_spots;
+        r.precision_target = r.piercing_target = false;
+        r.precision_tags = r.piercing_tags = r.precision_spots = r.piercing_spots = 0;
+        s_.refresh(f);
+        s_.refresh(g);
+        return result;
+    }
+
+    void take_spell_marks(size_t x, size_t y, bool melee) {
+        auto &f = at(x), &g = at(y);
+        g.spell_marks.for_active([&](ActiveModifier& m) {
+            if (m.condition == (melee ? ModifierCondition::SHOOTING_ONLY : ModifierCondition::MELEE_ONLY)) return;
+            f.state.modifiers.add_modifier(m);
+            m.used = true;
+        });
+        g.spell_marks.expire_modifiers(false, false);
+        if (melee) return;
+        if (g.spell_ap) f.state.shooting_ap = g.spell_ap;
+        f.state.range_spell = std::max(f.state.range_spell, g.spell_range);
+        g.spell_ap = 0;
+        g.spell_range = 0;
+    }
+
+    void read_ground(Fighter& f) { f.state.table.near_terrain = s_.table.near_terrain(f.at); }
+
+    void shoot(size_t i, bool moved, bool rushed) {
+        auto& f = at(i);
+        const bool held = !moved && !rushed;
+        if (rushed && !f.has(RuleId::QuickShot)) {
+            // Quick Shot Mark lets units shoot at the marked enemy after rushing.
+            bool marked = f.state.modifiers.has_rule(RuleId::QuickShotMark);
+            for (const auto& g : units()) marked |= g.side != f.side && g.on_table() && (granted(g.marks, RuleId::QuickShotMark) || g.spell_marks.has_rule(RuleId::QuickShotMark));
+            if (!marked) return;
+        }
+        const Volley volley = mind(i).best_volley(i, f.at, held);
+        if (volley.foe[0] < 0) return;
+        f.state.instinct = f.has(RuleId::Instinctive);
+        const i8 ap = f.state.shooting_ap;
+        const u8 range = f.state.range_spell;
+        for (size_t t : {0u, 1u}) {
+            if (volley.foe[t] < 0 || f.out()) continue;
+            const size_t y = size_t(volley.foe[t]);
+            if (at(y).out()) continue;
+            if (rushed && !f.has(RuleId::QuickShot) && !granted(at(y).marks, RuleId::QuickShotMark) &&
+                !at(y).spell_marks.has_rule(RuleId::QuickShotMark) && !f.state.modifiers.has_rule(RuleId::QuickShotMark)) continue;
+            f.state.shooting_ap = ap;
+            f.state.range_spell = range;
+            shoot_at(i, y, volley.weapons[t], moved, rushed);
+        }
+        f.state.shooting_ap = 0;
+        f.state.range_spell = 0;
+        f.state.instinct = false;
+        f.state.modifiers.use(RuleId::QuickShotMark);
+        escape(i, false);
+    }
+    static bool granted(u64 bits, RuleId id) {
+        for (size_t k = 0; k < single_use_rules.size(); ++k) if ((bits >> k & 1) && single_use_rules[k].grants == id) return true;
+        return false;
+    }
+
+    void shoot_at(size_t i, size_t y, u32 weapons, bool moved, bool rushed) {
+        auto &f = at(i), &g = at(y);
+        const int d = ArmyState::range_to(f, f.at, g);
+        const int seen = s_.visible_spots(f, f.at, g, g.at);
+        take_spell_marks(i, y, false);
+        read_ground(f);
+        read_ground(g);
+        const bool inside = s_.table.inside(g.at, Terrain::COVER);
+        g.state.table.in_cover = inside || seen < 2;
+        f.state.table.ignores_cover = f.kit->ignores_cover | (!inside && !moved ? f.kit->indirect : 0);
+        f.state.table.far_target = false;
+        for (const auto& e : units())
+            if (&e != &g && e.side != f.side && e.on_table() && ArmyState::range_to(f, f.at, e) < std::min<int>(d, f.kit->body.max_range + 1) && s_.sees(f, e))
+                f.state.table.far_target = true;
+        const i8 ap = f.state.shooting_ap;
+        const u8 range = f.state.range_spell;
+        const int before = g.left, own_before = f.left;
+        const UnitView target(&g.target_unit(), &g.state);
+        u32 own = USE_ATTACK | USE_SHOOT, theirs = USE_ATTACKED | USE_TARGETED;
+        if (d > 9) { own |= USE_SHOOT_FAR; theirs |= USE_SHOT_FAR; }
+        if (rushed) own |= USE_RUSH_SHOT;
+        if (!moved && RegistryCombatResolver::tough_majority(target)) own |= USE_SLAY;
+        if (RegistryCombatResolver::stationary_target(target)) theirs |= d > 12 ? USE_GUARDED | USE_ENTRENCHED : USE_GUARDED;
+        for (int p = 0; p < f.kit->part_count; ++p) {
+            f.state.shooting_ap = ap;
+            f.state.range_spell = std::max<u8>(range, f.part(p).unit->has_rule(RuleId::VersatileReachAura) ? 4 : 0);
+            attack(i, y, p, [&](UnitView a, UnitView b) { return combat_.resolve_shooting_phased(a, b, static_cast<i8>(d), moved, false, weapons); });
+        }
+        use_up(i, y, own, theirs);
+        say(name(i), " shoots ", name(y), " from ", d, "\"", g.state.table.in_cover ? " in cover" : "", ": ", before - g.left, " wounds, ", g.left, " left");
+        g.state.table.in_cover = false;
+        settle(int(i), y, before);
+        settle(int(y), i, own_before);               // Hazardous
+        g.wounded |= g.left < before;
+        f.wounded |= f.left < own_before;
+    }
+
+    // Wounds from special rules. `by` may be the unit itself.
+    void inflict(size_t by, size_t y, u32 wounds) {
+        auto& g = at(y);
+        if (!wounds || g.out()) return;
+        const int before = g.left;
+        combat_.apply_wounds(UnitView(&defender_unit(y, -1), &g.state), wounds);
+        s_.refresh(g);
+        use_up(y, 0);
+        g.wounded |= g.left < before;
+        settle(int(by), y, before);
+    }
+
+    // Books the points x just destroyed, and what a destroyed unit sets off.
+    void settle(int x, size_t y, int before) {
+        auto& g = at(y);
+        const int left = g.state.is_routed() ? 0 : g.left;
+        if (left >= before) return;
+        if (x >= 0 && at(size_t(x)).side != g.side) at(size_t(x)).destroyed += (before - left) * g.per_wound();
+        if (!g.out()) return;
+        say(name(y), g.state.is_routed() ? " routs" : " is destroyed");
+        g.wounded = false;
+        if (x >= 0 && at(size_t(x)).side != g.side) {
+            auto& killer = at(size_t(x));
+            auto& r = killer.state.resources;
+            r.kills = static_cast<u8>(std::min(2, r.kills + 1));
+            if (killer.has(RuleId::DefensiveFrenzy)) killer.state.frenzy = static_cast<u8>(std::min(2, killer.state.frenzy + 1));
+            if (g.kit->any_part([](const Unit& u) { return u.has_rule(RuleId::Vengeance); }))
+                r.vengeance = static_cast<u8>(std::min(255, r.vengeance + g.kit->body.model_count));
+        }
+        if (g.kit->every_part_has(RuleId::Reinforcement) && !g.copy) g.returning = true;
+        for (size_t j = 0; j < units().size(); ++j) if (at(j).carrier == int(y) && !at(j).out()) spill(j, y, x);
+    }
+
+    // The transport is gone: its passengers are placed within 6", Shaken and hurt.
+    void spill(size_t j, size_t transport, int by) {
+        auto& p = at(j);
+        const auto& t = at(transport);
+        Point best = t.at;
+        f64 top = -1e18;
+        const f64 reach = std::max(0.5, t.radius + 6 - p.radius);
+        p.at = t.at;
+        for (int k = 0; k < 24; ++k) {
+            const f64 angle = k * 3.14159265358979 / 8, r = k < 16 ? reach : reach / 2;
+            const Point spot{t.at.x + r * std::cos(angle), t.at.y + r * std::sin(angle)};
+            if (!s_.free_spot(p, spot)) continue;
+            const f64 v = mind(j).position_value(j, spot);
+            if (v > top) { top = v; best = spot; }
+        }
+        p.at = best;
+        p.carrier = -1;
+        p.state.become_shaken();
+        say(name(j), " tumbles out");
+        dangerous(j, by >= 0 ? size_t(by) : j);
+    }
+
+    void morale(size_t i, size_t by, bool melee, u32 suffered = 0, u32 inflicted = 0) {
+        auto& f = at(i);
+        if (f.out()) return;
+        const int before = f.left;
+        const bool shaken = f.state.is_shaken();
+        f.state.table.morale_quality = static_cast<u8>(morale_quality(f));
+        combat_.check_morale(UnitView(&defender_unit(i, -1), &f.state), melee, suffered, inflicted);
+        s_.refresh(f);
+        use_up(i, 0);
+        if (!shaken && f.state.is_shaken()) say(name(i), " is Shaken");
+        settle(int(by), i, before);
+    }
+
+    // ---- melee -----------------------------------------------------------------------
+    template <class F> u16 strikes(size_t x, size_t y, F resolve) {
+        const int before = at(y).left, own = at(x).left;
+        for (int p = 0; p < at(x).kit->part_count; ++p) attack(x, y, p, resolve);
+        settle(int(x), y, before);
+        settle(int(y), x, own);
+        return static_cast<u16>(before - at(y).left);
+    }
+
+    void fight(size_t a, size_t d, f64 distance_charged) {
+        auto &f = at(a), &g = at(d);
+        take_spell_marks(a, d, true);
+        read_ground(f);
+        read_ground(g);
+        f.state.instinct = f.has(RuleId::Instinctive);
+        f.state.table.far_target = false;
+        for (const auto& e : units())
+            if (&e != &g && e.side != f.side && e.on_table() && ArmyState::gap(f, e) < 0.9) f.state.table.far_target = true;
+        const int own_start = f.left, foe_start = g.left;
+        const u8 inches = static_cast<u8>(std::ceil(distance_charged));
+
+        const Unit& body = g.target_unit();
+        const UnitView foe_view(&body, &g.state);
+        bool counter_all = g.has(RuleId::CounterAttack) || g.state.modifiers.use(RuleId::CounterAttack) || f.state.modifiers.use(RuleId::UnwieldyDebuff);
+        bool counter = false, unwieldy = false;
+        for (int p = 0; p < g.kit->part_count; ++p) if (g.alive[size_t(p)]) counter |= has_melee(attacker_unit(d, p, a), RuleId::Counter);
+        counter &= !g.state.is_fatigued && !g.state.is_shaken() && !counter_all;
+        for (int p = 0; p < f.kit->part_count; ++p) if (f.alive[size_t(p)]) unwieldy |= has_melee(*f.part(p).unit, RuleId::Unwieldy);
+        u8 brace = g.state.is_fatigued ? 0 : static_cast<u8>(g.value(RuleId::Brace));
+        const bool tired = f.state.is_fatigued;
+        const u8 own_models = f.state.alive_count, foe_models = g.state.alive_count;
+
+        u32 own = 0, theirs = 0;
+        const u32 guarded_a = RegistryCombatResolver::stationary_target(UnitView(&f.target_unit(), &f.state)) ? u32(USE_GUARDED) : 0;
+        const u32 guarded_d = RegistryCombatResolver::stationary_target(foe_view) ? u32(USE_GUARDED) : 0;
+        const u32 slay = RegistryCombatResolver::tough_majority(foe_view) ? u32(USE_SLAY) : 0;
+        u32 back_own = 0, back_theirs = 0;
+        auto charge = [&](WeaponFilter filter) {
+            if (f.out() || g.out()) return;
+            own |= USE_ATTACK | USE_MELEE | USE_CHARGE | slay;
+            theirs |= USE_ATTACKED | USE_TARGETED | guarded_d;
+            strikes(a, d, [&](UnitView x, UnitView y) { return combat_.resolve_melee_phased(x, y, true, std::exchange(brace, u8(0)), filter, inches); });
+        };
+        auto strike_back = [&](WeaponFilter filter) {
+            if (f.out() || g.out()) return;
+            back_own |= USE_ATTACK | USE_MELEE;
+            back_theirs |= USE_ATTACKED | guarded_a;
+            strikes(d, a, [&](UnitView x, UnitView y) { return combat_.resolve_melee_phased(x, y, false, 0, filter); });
+        };
+        const WeaponFilter main = unwieldy ? WeaponFilter::SKIP_UNWIELDY : WeaponFilter::ALL;
+        if (counter_all) {
+            strike_back(WeaponFilter::ALL);
+            g.state.is_fatigued = true;
+            charge(main);
+            f.state.is_fatigued = true;
+        } else {
+            if (counter) strike_back(WeaponFilter::COUNTER_ONLY);
+            charge(main);
+            f.state.is_fatigued = true;
+            strike_back(counter ? WeaponFilter::SKIP_COUNTER : WeaponFilter::ALL);
+            if (!g.out()) g.state.is_fatigued = true;
+        }
+        if (unwieldy) {
+            f.state.is_fatigued = tired;
+            charge(WeaponFilter::UNWIELDY_ONLY);
+            f.state.is_fatigued = true;
+        }
+        use_up(a, d, own, theirs);
+        if (back_own) use_up(d, a, back_own, back_theirs);
+        f.state.instinct = false;
+
+        // Retaliate, Deathstrike and Self-Destruct, once both sides have struck.
+        auto deaths = [&](size_t i, u8 models, int wounds) -> u32 {
+            auto& u = at(i);
+            const Unit& unit = u.kit->part_count > 1 && !u.alive[0] && models == 1 ? *u.part(1).unit : u.kit->body;
+            u32 hits = u32(wounds) * unit.get_rule_value(RuleId::Retaliate) + u32(models - u.state.alive_count) * unit.get_rule_value(RuleId::Deathstrike);
+            if (unit.has_rule(RuleId::SelfDestruct)) {
+                hits += u32(models) * unit.get_rule_value(RuleId::SelfDestruct);
+                const int before = u.left;
+                for (u8 m = 0; m < unit.model_count; ++m)
+                    while (u.state.models[m].is_alive()) u.state.apply_wound_to_model(m, unit.models[m].tough);
+                s_.refresh(u);
+                settle(-1, i, before);
+            }
+            return hits;
+        };
+        const u32 to_attacker = deaths(d, foe_models, foe_start - g.left), to_defender = deaths(a, own_models, own_start - f.left);
+        auto automatic = [&](size_t by, size_t y, u32 hits) {
+            if (!hits || at(y).out()) return;
+            const int before = at(y).left;
+            combat_.apply_wounds(UnitView(&defender_unit(y, -1), &at(y).state), dice_.roll_defense_test(hits, at(y).target_unit().defense, 0));
+            s_.refresh(at(y));
+            settle(int(by), y, before);
+        };
+        automatic(d, a, to_attacker);
+        automatic(a, d, to_defender);
+        use_up(a, 0);
+        use_up(d, 0);
+
+        const int f_lost = own_start - f.left, g_lost = foe_start - g.left;
+        say(name(a), " fights ", name(d), ": deals ", g_lost, ", takes ", f_lost);
+        const int f_total = f_lost + g.value(RuleId::Fear) + f.state.scourge, g_total = g_lost + f.value(RuleId::Fear) + g.state.scourge;
+        f.state.scourge = g.state.scourge = 0;
+        const bool pending = g.wounded, own_pending = f.wounded;
+        f.wounded = g.wounded = false;                // units in melee test for the melee only
+        if (g_total > f_total && !g.out() && !f.out()) morale(d, a, true, u32(g_lost), u32(f_lost));
+        else if (f_total > g_total && !f.out() && !g.out()) morale(a, d, true, u32(f_lost), u32(g_lost));
+        else { g.wounded = pending && !g.out(); f.wounded = own_pending && !f.out(); }
+
+        if (f.out() != g.out()) {
+            const size_t winner = f.out() ? d : a;    // consolidates up to 3"
+            if (!at(winner).immobile) at(winner).at = mind(winner).best_shift(winner, 3);
+        } else if (!f.out() && !f.immobile) {         // the charger steps back 1"
+            const f64 now = distance(f.at, g.at), want = f.radius + g.radius + 1;
+            if (now > 1e-6) {
+                const Point away{(f.at.x - g.at.x) * want / now, (f.at.y - g.at.y) * want / now};
+                Point back{g.at.x + away.x, g.at.y + away.y};
+                for (const f64 turn : {0.0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9}) {
+                    const Point p{g.at.x + away.x * std::cos(turn) - away.y * std::sin(turn), g.at.y + away.x * std::sin(turn) + away.y * std::cos(turn)};
+                    if (s_.fits(f, p, int(d))) { back = p; break; }
+                }
+                f.at = {std::clamp(back.x, f.base, Table::WIDTH - f.base), std::clamp(back.y, f.base, Table::DEPTH - f.base)};
+            }
+        }
+        escape(a, true);
+        escape(d, true);
+    }
+    static bool has_melee(const Unit& u, RuleId id) {
+        for (u8 w = 0; w < u.weapon_count; ++w) if (u.weapons[w].count && u.weapons[w].is_melee() && u.weapons[w].has_rule(id)) return true;
+        return false;
+    }
+
+    // Hit & Run, Harassing, Guerrilla: once per round, 3" after shooting or melee.
+    void escape(size_t i, bool melee) {
+        auto& f = at(i);
+        const RuleId half = melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter;
+        if (!f.on_table() || f.state.escaped || f.immobile || f.state.is_shaken()) return;
+        const bool harassing = f.has(RuleId::Guerrilla) || f.has(RuleId::Harassing);
+        if (!harassing && !f.has(RuleId::HitAndRun) && !f.state.modifiers.has_rule(RuleId::HitAndRun) && !f.has(half) && !f.state.modifiers.has_rule(half)) return;
+        const f64 inches = harassing && (f.has(RuleId::EnhancedHarassing) || f.state.modifiers.has_rule(RuleId::EnhancedHarassing)) ? 6 : 3;
+        const Point to = mind(i).best_shift(i, inches);
+        if (distance(to, f.at) < 0.1) return;
+        f.state.escaped = true;
+        f.state.modifiers.use(half);
+        f.state.modifiers.use(RuleId::EnhancedHarassing);
+        travel(i, to);
     }
 };
 

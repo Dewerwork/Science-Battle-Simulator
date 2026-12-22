@@ -102,6 +102,7 @@ public:
     }
 
 private:
+    friend class ArmyBattle;   // chooses its own targets and resolves the effects here
 #ifdef BATTLE_TEST_DICE
     friend struct P1Scenarios;
     friend struct P2Scenarios;
