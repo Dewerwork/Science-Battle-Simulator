@@ -144,7 +144,7 @@ public:
         const Unit& u = *f.part(p).unit;
         const auto& weapon = u.weapons[w];
         if (!f.alive[size_t(p)] || !weapon.count || !weapon.is_ranged() || weapon.has_rule(RuleId::CrossingStrike)) return 0;
-        if (weapon.has_rule(RuleId::Limited) && f.state.is_limited_weapon_used(w)) return 0;
+        if (weapon.has_rule(RuleId::Limited) && f.state.is_limited_weapon_used(u.main_profile(w))) return 0;
         const int extra = std::max<int>(f.state.range_spell, u.has_rule(RuleId::VersatileReachAura) ? 4 : 0) + g.spell_range;
         return GameState::adjusted_range(weapon.range + extra, false, u, g.target_unit(), g.state, &f.state);
     }
@@ -426,16 +426,14 @@ private:
     // Weapon carriers die last.
     static f64 alive_share(const Fighter& f, u8 w) {
         const int p = f.kit->part_count > 1 && !f.part(0).unit->weapons[w].count ? 1 : 0;
-        TableState table;
-        table.on = true;
-        table.crew = f.part(p).count;
-        const u8 count = f.part(p).unit->weapons[w].count;
-        return count ? f64(table.armed(count, f.alive[size_t(p)], table.crew)) / table.armed(count, table.crew, table.crew) : 0;
+        const Weapon& weapon = f.part(p).unit->weapons[w];
+        const u8 crew = f.part(p).count;
+        return weapon.count ? f64(weapon.held(f.alive[size_t(p)], crew)) / weapon.count : 0;
     }
     static f64 cover_factor(const Fighter& f, u8 w, const Fighter& g) {
         const auto& weapon = f.kit->body.weapons[w];
         if ((f.kit->ignores_cover >> w & 1) || weapon.has_rule(RuleId::Blast)) return 1;
-        const f64 save = g.target_unit().defense + weapon.ap;       // the roll it needs, 7 is never
+        const f64 save = g.defense() + weapon.ap;       // the roll it needs, 7 is never
         return std::clamp(save - 2, 1.0, 5.0) / std::clamp(save - 1, 1.0, 5.0);
     }
 

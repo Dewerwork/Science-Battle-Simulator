@@ -16,6 +16,7 @@
 #include "engine/spell_caster.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -406,7 +407,7 @@ private:
     }
     bool has_move(int side) const {
         for (const auto& f : s_.units)
-            if (f.side == side && ((!f.done && !f.out() && !f.reserve) || can_repeat(f))) return true;
+            if (f.side == side && ((!f.done && !f.out() && !s_.off_table(f)) || can_repeat(f))) return true;
         return false;
     }
 
@@ -415,7 +416,7 @@ private:
         std::vector<std::pair<f64, size_t>> queue;
         for (size_t i = 0; i < units().size(); ++i) {
             const auto& f = at(i);
-            if (f.side == side && !f.done && !f.out() && !f.reserve)
+            if (f.side == side && !f.done && !f.out() && !s_.off_table(f))
                 queue.push_back({ai_[size_t(side)].simple ? f64(dice_.roll_d6()) : ai_[size_t(side)].urgency(i), i});
         }
         if (queue.empty()) {
@@ -484,6 +485,7 @@ private:
     void activate(size_t i, const Plan* planned = nullptr) {
         auto& f = at(i);
         f.done = true;
+        for (auto& unit : units()) unit.state.scourge = 0;
         f.state.reset_activation_state();
         f.state.activated = true;
         f.state.spells_attempted = 0;
@@ -499,7 +501,7 @@ private:
             const int foe = pick_enemy(i, 6, [](const Fighter&) { return true; });
             if (foe >= 0) {
                 const int x = f.value(RuleId::SurpriseAttack);
-                inflict(i, size_t(foe), dice_.roll_defense_test(dice_.roll_d6_target(u32(x), 2), at(size_t(foe)).target_unit().defense, 1));
+                inflict(i, size_t(foe), automatic_hits(i, size_t(foe), dice_.roll_d6_target(u32(x), 2), 1, false));
             }
         }
         f.state.first_activation = false;
@@ -515,6 +517,7 @@ private:
             if (plan.kind == Plan::IDLE) return;          // stays inside
             say(name(i), " gets out of ", name(size_t(f.carrier)));
             f.at = at(size_t(f.carrier)).at;
+            f.arrived |= at(size_t(f.carrier)).arrived;     // came in with it this round
             f.carrier = -1;
         }
         const bool moving = plan.kind == Plan::ADVANCE || plan.kind == Plan::RUSH || plan.kind == Plan::CHARGE;
@@ -738,7 +741,7 @@ private:
             const int g = pick_enemy(i, 6, [](const Fighter&) { return true; }, target);
             if (g >= 0 && dice_.roll_d6() >= 2) {
                 auto& e = at(size_t(g));
-                inflict(i, size_t(g), dice_.roll_defense_test(std::min<u32>(3, e.state.alive_count), e.target_unit().defense, 1, 0, false));
+                inflict(i, size_t(g), automatic_hits(i, size_t(g), std::min<u32>(3, e.state.alive_count), 1, false));
             }
         }
     }
@@ -916,7 +919,7 @@ private:
             const Unit& e = g.target_unit();
             const f64 hits = f64(spell.hits) * (r.has_surge ? 7. / 6 : 1) * (r.has_blast && !spell.target_model ? std::min<int>(r.blast_value, g.state.alive_count) : 1);
             const f64 deadly = r.has_deadly ? std::min<int>(r.deadly_value, e.models[0].tough) : 1;
-            return 0.5 * mind(i).hurt_value(j, hits * std::clamp(e.defense + r.ap - 1, 1, 5) / 6. * deadly);
+            return 0.5 * mind(i).hurt_value(j, hits * std::clamp(g.defense() + r.ap - 1, 1, 5) / 6. * deadly);
         }
         if (spell.drain) return g.state.spell_tokens ? 8 * g.state.spell_tokens : 0;
         if (spell.effect_type == SpellEffectType::Morale) return g.state.is_shaken() ? 0 : 0.1 * worth;
@@ -948,6 +951,7 @@ private:
         settle(int(i), j, before);
         g.wounded |= g.left < before;
         use_up(j, 0);
+        if (result.self_wounds) inflict(from, from, result.self_wounds);   // Hazardous
         if (g.state.push_pending) {
             g.state.push_pending = false;
             if (!g.out()) shove(j);
@@ -1017,26 +1021,36 @@ private:
         if (!f.alive[size_t(p)] || f.out() || g.out()) return {};
         const Unit& a = attacker_unit(x, p, y);
         const Unit& d = defender_unit(y, int(x));
+        const bool part_of_more = f.state.modifiers.held();     // shoot_at and fight return the tokens
         auto& r = f.state.resources;
+        r.borrowed = true;
         r.precision_target = g.precision_target;
         r.piercing_target = g.piercing_target;
         r.precision_tags = g.precision_tags;
         r.piercing_tags = g.piercing_tags;
         r.precision_spots = g.precision_spots;
         r.piercing_spots = g.piercing_spots;
-        f.state.choose_ap = d.defense <= a.quality;
+        f.state.choose_ap = g.defense() <= a.quality;
         f.state.alive_count = f.alive[size_t(p)];
         f.state.table.crew = f.part(p).count;
         const CombatResult result = resolve(UnitView(&a, &f.state), UnitView(&d, &g.state));
+        r.precision_target = r.piercing_target = false;
+        if (!part_of_more) return_tokens(f, g);
+        s_.refresh(f);
+        s_.refresh(g);
+        return result;
+    }
+
+    // The tokens on g that f's attack didn't remove.
+    static void return_tokens(Fighter& f, Fighter& g) {
+        auto& r = f.state.resources;
+        if (!r.borrowed) return;
         g.precision_tags = r.precision_tags;
         g.piercing_tags = r.piercing_tags;
         g.precision_spots = r.precision_spots;
         g.piercing_spots = r.piercing_spots;
-        r.precision_target = r.piercing_target = false;
         r.precision_tags = r.piercing_tags = r.precision_spots = r.piercing_spots = 0;
-        s_.refresh(f);
-        s_.refresh(g);
-        return result;
+        r.borrowed = false;
     }
 
     void take_spell_marks(size_t x, size_t y, bool melee) {
@@ -1114,11 +1128,14 @@ private:
         if (rushed) own |= USE_RUSH_SHOT;
         if (!moved && RegistryCombatResolver::tough_majority(target)) own |= USE_SLAY;
         if (RegistryCombatResolver::stationary_target(target)) theirs |= d > 12 ? USE_GUARDED | USE_ENTRENCHED : USE_GUARDED;
+        std::optional<AttackScope> one_attack(std::in_place, f.state, g.state);   // the squad and its Hero together
         for (int p = 0; p < f.kit->part_count; ++p) {
             f.state.shooting_ap = ap;
             f.state.range_spell = std::max<u8>(range, f.part(p).unit->has_rule(RuleId::VersatileReachAura) ? 4 : 0);
             attack(i, y, p, [&](UnitView a, UnitView b) { return combat_.resolve_shooting_phased(a, b, static_cast<i8>(d), moved, false, weapons); });
         }
+        one_attack.reset();
+        return_tokens(f, g);
         use_up(i, y, own, theirs);
         say(name(i), " shoots ", name(y), " from ", d, "\"", g.state.table.in_cover ? " in cover" : "", ": ", before - g.left, " wounds, ", g.left, " left");
         g.state.table.in_cover = false;
@@ -1126,6 +1143,17 @@ private:
         settle(int(y), i, own_before);               // Hazardous
         g.wounded |= g.left < before;
         f.wounded |= f.left < own_before;
+    }
+
+    // Unsaved wounds from hits that no weapon made (Breath Attack, Retaliate...).
+    u32 automatic_hits(size_t by, size_t y, u32 hits, u8 ap, bool melee) {
+        const UnitView attacker(&attacker_unit(by, at(by).alive[0] || at(by).kit->part_count < 2 ? 0 : 1, y), &at(by).state);
+        RegistryCombatResolver::AutomaticHits blow;
+        blow.ap = ap;
+        blow.melee = melee;
+        blow.attacker = &attacker;
+        read_ground(at(y));
+        return combat_.roll_automatic_hits(UnitView(&defender_unit(y, -1), &at(y).state), hits, blow).wounds;
     }
 
     // Wounds from special rules. `by` may be the unit itself.
@@ -1214,6 +1242,7 @@ private:
         f.state.table.far_target = false;
         for (const auto& e : units())
             if (&e != &g && e.side != f.side && e.on_table() && ArmyState::gap(f, e) < 0.9) f.state.table.far_target = true;
+        f.state.scourge = g.state.scourge = 0;
         const int own_start = f.left, foe_start = g.left;
         const u8 inches = static_cast<u8>(std::ceil(distance_charged));
 
@@ -1233,11 +1262,13 @@ private:
         const u32 guarded_d = RegistryCombatResolver::stationary_target(foe_view) ? u32(USE_GUARDED) : 0;
         const u32 slay = RegistryCombatResolver::tough_majority(foe_view) ? u32(USE_SLAY) : 0;
         u32 back_own = 0, back_theirs = 0;
+        std::optional<AttackScope> one_melee(std::in_place, f.state, g.state);
+        bool impact_done = false;
         auto charge = [&](WeaponFilter filter) {
             if (f.out() || g.out()) return;
             own |= USE_ATTACK | USE_MELEE | USE_CHARGE | slay;
             theirs |= USE_ATTACKED | USE_TARGETED | guarded_d;
-            strikes(a, d, [&](UnitView x, UnitView y) { return combat_.resolve_melee_phased(x, y, true, std::exchange(brace, u8(0)), filter, inches); });
+            strikes(a, d, [&](UnitView x, UnitView y) { return combat_.resolve_melee_phased(x, y, true, std::exchange(brace, u8(0)), filter, inches, impact_done); });
         };
         auto strike_back = [&](WeaponFilter filter) {
             if (f.out() || g.out()) return;
@@ -1246,6 +1277,10 @@ private:
             strikes(d, a, [&](UnitView x, UnitView y) { return combat_.resolve_melee_phased(x, y, false, 0, filter); });
         };
         const WeaponFilter main = unwieldy ? WeaponFilter::SKIP_UNWIELDY : WeaponFilter::ALL;
+        if (f.has(RuleId::Impact) || f.has(RuleId::HeavyImpact)) {    // before either unit attacks
+            charge(WeaponFilter::IMPACT_ONLY);
+            impact_done = true;
+        }
         if (counter_all) {
             strike_back(WeaponFilter::ALL);
             g.state.is_fatigued = true;
@@ -1263,6 +1298,9 @@ private:
             charge(WeaponFilter::UNWIELDY_ONLY);
             f.state.is_fatigued = true;
         }
+        one_melee.reset();
+        return_tokens(f, g);
+        return_tokens(g, f);
         use_up(a, d, own, theirs);
         if (back_own) use_up(d, a, back_own, back_theirs);
         f.state.instinct = false;
@@ -1286,7 +1324,8 @@ private:
         auto automatic = [&](size_t by, size_t y, u32 hits) {
             if (!hits || at(y).out()) return;
             const int before = at(y).left;
-            combat_.apply_wounds(UnitView(&defender_unit(y, -1), &at(y).state), dice_.roll_defense_test(hits, at(y).target_unit().defense, 0));
+            const u32 unsaved = automatic_hits(by, y, hits, 0, true);
+            combat_.apply_wounds(UnitView(&defender_unit(y, -1), &at(y).state), unsaved);
             s_.refresh(at(y));
             settle(int(by), y, before);
         };

@@ -340,6 +340,13 @@ if(BUILD_TESTING)
     target_compile_definitions(test_rule_averages PRIVATE BATTLE_TEST_DICE)
     target_link_libraries(test_rule_averages PRIVATE Threads::Threads)
     add_test(NAME rule_averages COMMAND test_rule_averages)
+
+    # Each problem fixed after the Dec 22 2026 review
+    add_executable(test_audit_fixes tests/test_audit_fixes.cpp ${core_sources})
+    target_include_directories(test_audit_fixes PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    target_compile_definitions(test_audit_fixes PRIVATE BATTLE_TEST_DICE)
+    target_link_libraries(test_audit_fixes PRIVATE Threads::Threads)
+    add_test(NAME audit_fixes COMMAND test_audit_fixes)
     add_test(NAME p0_negative_control COMMAND test_p0 --wrong-hit)
     set_tests_properties(p0_negative_control PROPERTIES WILL_FAIL TRUE)
 endif()

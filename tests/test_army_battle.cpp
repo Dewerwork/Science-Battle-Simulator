@@ -310,6 +310,32 @@ struct ArmyScenarios {
         game->inflict(foe(), 0, 6);
         CHECK(mine(0).out() && mine(1).carrier < 0 && mine(1).state.is_shaken());
         CHECK(distance(mine(1).at, mine(0).at) + mine(1).radius <= mine(0).radius + 6 + 1e-6);
+
+        // Troops inside a transport that is still in reserve can't act, and count as
+        // having arrived with it, so they can't take an objective that round.
+        set(army({unit(1, "Tough(6), Ambush, Transport(11)", "CCW (A1)"), unit(10, "Fearless", "10x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        mine(1).carrier = 0;
+        mine(0).reserve = true;
+        CHECK(game->s_.off_table(mine(0)) && game->s_.off_table(mine(1)) && !game->s_.off_table(theirs()));
+        CHECK(!game->has_move(0) && game->has_move(1));
+        game->s_.round = 2;
+        mine(0).reserve = false;
+        mine(0).arrived = true;
+        CHECK(game->has_move(0) && !game->s_.off_table(mine(1)));
+        const Plan leave{Plan::ADVANCE, {mine(0).at.x, mine(0).at.y + 5}, -1, 0};
+        game->activate(1, &leave);
+        CHECK(mine(1).carrier < 0 && mine(1).arrived);
+    }
+
+    void half_strength() {
+        // Three of five models left is more than half, whatever wounds they carry.
+        set(army({unit(5, "Tough(3)", "5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        UnitView x(&mine().kit->body, &mine().state);
+        for (int i = 0; i < 6; ++i) x.apply_wound_to_model(static_cast<u8>(i / 3));
+        for (int i = 2; i < 5; ++i) x.apply_wound_to_model(static_cast<u8>(i));
+        CHECK(x.total_wounds_remaining() * 2 < 15 && !x.is_at_half_strength());
+        for (int i = 0; i < 2; ++i) x.apply_wound_to_model(2);
+        CHECK(x.is_at_half_strength());
     }
 
     void movement() {
@@ -429,6 +455,7 @@ int main() {
     run("melee", &ArmyScenarios::melee);
     run("marks and buffs", &ArmyScenarios::marks_and_buffs);
     run("transports", &ArmyScenarios::transports);
+    run("half strength", &ArmyScenarios::half_strength);
     run("movement", &ArmyScenarios::movement);
     run("whole games", &ArmyScenarios::whole_games);
     return failed != 0;

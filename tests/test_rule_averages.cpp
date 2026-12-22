@@ -117,7 +117,7 @@ struct P2Scenarios {
         me("Ferocious Boost charging: +1 hit per 5 or 6", "Ferocious, Ferocious Boost", "", T, 12 * 5 / 6. * 0.5);
         me("Ferocious Boost Aura charging", "Ferocious, Ferocious Boost Aura", "", T, 12 * 5 / 6. * 0.5);
         me("Ferocious Boost striking back: no extra hits", "Ferocious, Ferocious Boost", "", T, base, false);
-        me("Ferocious Boost while Fatigued: 5s miss, no extra hit", "Ferocious, Ferocious Boost", "", T, 12 * 2 / 6. * 0.5, true, fatigued);
+        me("Ferocious Boost while Fatigued: no extra hits at all", "Ferocious, Ferocious Boost", "", T, 12 / 6. * 0.5, true, fatigued);
         me("Ferocious Boost without Ferocious: nothing to boost", "Ferocious Boost", "", T, base);
         me("Devout Boost charging: +1 hit per 5 or 6", "Devout, Devout Boost", "", T, 12 * 5 / 6. * 0.5);
         (void)six_rr;

@@ -394,8 +394,12 @@ struct P2Scenarios {
         s.view_a().become_shaken(); s.view_b().become_shaken();
         s.update_objective_control();
         CHECK(s.owner==GameState::Owner::None);
+        game.escape(true,true);
+        CHECK(s.pos_a==-3);                  // Shaken units stay idle
+        s.view_a().rally();
+        s.pos_a=-8;
         game.escape(true,true); game.escape(true,false);
-        CHECK(s.pos_a==-6);
+        CHECK(s.pos_a==-11);                 // once per round; a shooter with time left backs off
         dice.prescribe({1,2,3,4,5,6,6,6,1});
         CHECK(dice.roll_quality_test(9,4).hits==5);
     }
@@ -492,10 +496,10 @@ struct P2Scenarios {
         source="SR-043 SR-044 SR-046 SR-047";
         reset("Tough(3)","Regeneration, Resistance, Tough(4)");
         a.weapons[0].add_rule(RuleId::Deadly,3);
-        CHECK(attack({4,1,5})==0);
-        CHECK(attack({4,1,1,6})==0);
-        CHECK(attack({4,1,1,1})==3 && s.view_b().model_remaining_wounds(0)==1);
-        CHECK(attack({4,1,1,1})==1 && s.view_b().is_destroyed());
+        CHECK(attack({4,1,5,5,5})==0);
+        CHECK(attack({4,1,1,6,5,5})==0);
+        CHECK(attack({4,1,1,1,1,1,1,1})==3 && s.view_b().model_remaining_wounds(0)==1);
+        CHECK(attack({4,1,1,1,1,1,1,1})==1 && s.view_b().is_destroyed());
     }
 };
 }

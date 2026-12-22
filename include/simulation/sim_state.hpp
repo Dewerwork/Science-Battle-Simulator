@@ -30,7 +30,7 @@ struct ModelSimState {
 // What a unit's place on a real table changes. Only the full army games
 // (army/army_battle.hpp) set this; the duels have no table and leave it as it is.
 struct TableState {
-    bool on = false;            // full game: half strength counts models, Shaken units always fail morale
+    bool on = false;            // full game: Shaken units always fail morale
     bool far_target = false;    // attacking something other than the closest valid target
     bool in_cover = false;      // +1 Defense when shot at
     bool near_terrain = false;  // most models within 1" of terrain (Demolish and the Grounded rules)
@@ -38,15 +38,6 @@ struct TableState {
     u8 morale_quality = 0;      // a Hero's Quality used for morale, 0 for the unit's own
     u32 ignores_cover = 0;      // bit per weapon index
     u8 crew = 0;                // models the attacking part started with (a joined Hero is its own part)
-
-    // How many copies of a weapon attack. Models can carry several of the same one ("2x claws"
-    // on a single model); then every model still alive uses its share. `models` is how many
-    // the unit started with.
-    u8 armed(u8 weapons, u8 alive, u8 models) const {
-        if (on) models = crew;
-        if (weapons <= models || !models) return std::min(weapons, alive);
-        return static_cast<u8>((int(weapons) * alive + models - 1) / models);
-    }
 };
 
 // Per-unit mutable state (~70 bytes instead of ~3KB)
@@ -71,10 +62,22 @@ struct UnitSimState {
         bool precision_target = false, piercing_target = false;
         u8 precision_tags = 0, piercing_tags = 0, precision_spots = 0, piercing_spots = 0;
         u8 kills = 0, vengeance = 0;
+        // Tokens removed for the attack being resolved; they help all of its weapons.
+        bool precision_tag_spent = false, piercing_tag_spent = false;
+        bool precision_spots_spent = false, piercing_spots_spent = false;
+        bool borrowed = false;    // full game: the tokens are the target's, see ArmyBattle::attack
+        void remove_spent() {
+            precision_tags = static_cast<u8>(precision_tags - precision_tag_spent);
+            piercing_tags = static_cast<u8>(piercing_tags - piercing_tag_spent);
+            if (precision_spots_spent) precision_spots = 0;
+            if (piercing_spots_spent) piercing_spots = 0;
+            precision_tag_spent = piercing_tag_spent = precision_spots_spent = piercing_spots_spent = false;
+        }
     } resources;
     bool dashed = false, ambushed = false;
     u8 advance_spell = 0, rush_spell = 0, range_spell = 0;
     bool defense_penalty = false, morale_penalty = false;
+    bool defense_penalty_spent = false;
     bool choose_ap = false, instinct = false;
     u32 single_use_events = 0;  // SingleUseEvent bits raised by the resolver since the last check
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
@@ -103,6 +106,7 @@ struct UnitSimState {
         growth = accumulator = ignored = frenzy = 0;
         shot_used = cast_window = push_pending = defense_penalty = morale_penalty = false;
         resources = {};
+        defense_penalty_spent = false;
         shooting_ap = 0;
         single_use_events = 0;
         scourge = 0;
@@ -133,6 +137,14 @@ struct UnitSimState {
         for (u8 i = 0; i < model_count; ++i) {
             models[i].reset();
         }
+    }
+
+    // An attack with all weapons, by or against this unit. What it uses up lasts to its end.
+    void begin_attack() { modifiers.hold(); }
+    void end_attack() {
+        if (!modifiers.release()) return;
+        resources.remove_spent();
+        if (defense_penalty_spent) defense_penalty = defense_penalty_spent = false;
     }
 
     // Check if a Limited weapon has been used
@@ -223,6 +235,15 @@ struct UnitSimState {
     void mark_breath_attack_used() { breath_attack_used = true; }
 };
 
+// Everything one unit does to another in one attack, however many calls resolve it.
+struct AttackScope {
+    UnitSimState &one, &other;
+    AttackScope(UnitSimState& a, UnitSimState& b) : one(a), other(b) { one.begin_attack(); other.begin_attack(); }
+    ~AttackScope() { one.end_attack(); other.end_attack(); }
+    AttackScope(const AttackScope&) = delete;
+    AttackScope& operator=(const AttackScope&) = delete;
+};
+
 // ==============================================================================
 // Unit View - Combines const unit data with mutable sim state
 // ==============================================================================
@@ -239,7 +260,7 @@ struct UnitView {
     u16 points_cost() const { return unit->points_cost; }
     u8 model_count() const { return unit->model_count; }
     u8 quality() const { return unit->quality; }
-    u8 defense() const { return unit->defense; }
+    u8 defense() const { return unit->defense_of(state->alive_count); }
     u8 max_range() const { return unit->max_range; }
     // Effective max range includes Darkborn bonus (+3" when shooting)
     u8 effective_max_range() const {
@@ -256,8 +277,11 @@ struct UnitView {
     bool has_rule(RuleId id) const { return unit->has_rule(id); }
     u8 get_rule_value(RuleId id) const { return unit->get_rule_value(id); }
 
-    // How many copies of a weapon attack when `alive` models do.
-    u8 armed(const Weapon& w, u8 alive) const { return state->table.armed(w.count, alive, unit->model_count); }
+    // How many copies of a weapon attack when `alive` models do. The rarest weapons are
+    // on the models removed last, and nobody uses the weapons of the dead.
+    u8 armed(const Weapon& w, u8 alive) const {
+        return w.held(alive, state->table.on ? state->table.crew : unit->model_count);
+    }
 
     // Delegate mutable state to sim state
     u8 alive_count() const { return state->alive_count; }
@@ -274,8 +298,9 @@ struct UnitView {
     void reset_round_state() { state->reset_round_state(); }
 
     // Limited weapon tracking
-    bool is_limited_weapon_used(u8 weapon_idx) const { return state->is_limited_weapon_used(weapon_idx); }
-    void mark_limited_weapon_used(u8 weapon_idx) { state->mark_limited_weapon_used(weapon_idx); }
+    // An Assault weapon has a ranged and a melee profile, but it is one weapon.
+    bool is_limited_weapon_used(u8 weapon_idx) const { return state->is_limited_weapon_used(unit->main_profile(weapon_idx)); }
+    void mark_limited_weapon_used(u8 weapon_idx) { state->mark_limited_weapon_used(unit->main_profile(weapon_idx)); }
 
     // Spell token tracking (Caster(X) rule)
     bool is_caster() const { return state->is_caster(); }
@@ -348,10 +373,8 @@ struct UnitView {
     }
 
     bool is_at_half_strength() const {
-        if (state->table.on && unit->model_count > 1) return 2 * alive_count() <= unit->model_count;
-        u16 initial = 0;
-        for (u8 i = 0; i < unit->model_count; ++i) initial += unit->models[i].tough;
-        return total_wounds_remaining() * 2 <= initial;
+        if (unit->model_count > 1) return 2 * alive_count() <= unit->model_count;   // half of its models
+        return total_wounds_remaining() * 2 <= unit->models[0].tough;               // or of its Tough
     }
 
     // Get wound allocation order (same logic as Unit but uses sim state)

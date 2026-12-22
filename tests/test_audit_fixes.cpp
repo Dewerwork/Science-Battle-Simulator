@@ -1,0 +1,241 @@
+// Checks for the problems found by the Dec 22 2026 review of the simulator. Averages are
+// compared with the values the official v3.6.1 rule texts give; AI choices are counted.
+#include "core/faction_rules.hpp"
+#include "engine/game_runner.hpp"
+#include "parser/unit_parser.hpp"
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+using namespace battle;
+
+namespace battle {
+// GameRunner befriends P2Scenarios; this is a separate executable.
+struct P2Scenarios {
+    using Prepare = std::function<void(UnitView, UnitView)>;
+    DiceRoller dice{20261222};
+    GameRunner game{dice, nullptr};
+    GameState& s = game.state_;
+    int failures = 0;
+
+    static Unit unit(const std::string& header, const std::string& weapons) {
+        auto u = UnitParser::parse_unit(header, weapons, "Alien Hives");
+        if (!u || !u->input_issue.view().empty()) throw std::runtime_error("bad unit: " + header + " / " + weapons);
+        return *u;
+    }
+    static Unit one(const std::string& rules, const std::string& weapons, const std::string& stats = "Q4+ D4+") {
+        return unit("One [1] " + stats + " | 100pts | " + rules, weapons);
+    }
+
+    void check(const std::string& name, bool ok, const std::string& detail = "") {
+        std::cout << (ok ? "ok   " : "FAIL ") << name << (detail.empty() ? "" : ": " + detail) << "\n";
+        failures += !ok;
+    }
+    void expect(const std::string& name, double got, double want) {
+        check(name, std::abs(got - want) <= std::max(0.05, 0.04 * want),
+              std::to_string(got) + " (expected " + std::to_string(want) + ")");
+    }
+
+    // Average wounds the second unit loses when `act` happens.
+    double loss(const Unit& a, const Unit& b, const Prepare& act, int n = 20000) {
+        double total = 0;
+        for (int i = 0; i < n; ++i) {
+            s.init(a, b);
+            auto x = s.view(true), y = s.view(false);
+            const int before = y.total_wounds_remaining();
+            act(x, y);
+            total += before - y.total_wounds_remaining();
+        }
+        return total / n;
+    }
+    void shoot(UnitView x, UnitView y) { game.combat_.resolve_shooting_phased(x, y, 12, false); }
+    void strike(UnitView x, UnitView y, bool charge) { game.combat_.resolve_melee_phased(x, y, charge); }
+
+    void attacks() {
+        const Unit big = one("Tough(200)", "Fist (A1)");
+        const Unit crowd = unit("Crowd [20] Q4+ D4+ | 100pts | Fearless", "20x Fist (A1)");
+        const Unit squad = unit("Squad [5] Q4+ D4+ | 100pts | Fearless", "4x 24\" Rifle (A4), 1x 24\" Plasma (A4)");
+        for (int alive : {5, 2, 1})
+            expect(std::to_string(alive) + " of 5 models left shoot one gun each", loss(squad, crowd, [&](UnitView x, UnitView y) {
+                for (int m = alive; m < 5; ++m) x.apply_wound_to_model(static_cast<u8>(m));
+                shoot(x, y);
+            }), alive);
+
+        for (const char* rule : {"Surge", "Furious", "Rending", "Bane"})
+            expect(std::string("Fatigued 6s do not trigger ") + rule,
+                   loss(one("Fearless", std::string("Blade (A60, ") + rule + ")"), big, [&](UnitView x, UnitView y) {
+                       x.set_fatigued(true);
+                       strike(x, y, true);
+                   }), std::string(rule) == "Bane" ? 10 * 0.5 * 7 / 6. : 5);
+
+        // Deadly(3): the wound is multiplied first, then each one is ignored on 5+.
+        const Unit tough = unit("Wall [5] Q4+ D4+ | 100pts | Tough(3), Regeneration", "5x Fist (A1)");
+        double killed = 0;
+        const Unit laser = one("Fearless", "24\" Laser (A1, Deadly(3))");
+        loss(laser, tough, [&](UnitView x, UnitView y) { shoot(x, y); killed += 5 - y.alive_count(); }, 40000);
+        expect("Deadly(3) against Tough(3) and Regeneration kills", killed / 40000, 0.25 * 8 / 27.);
+
+        // "Once": the whole attack, not only the first weapon.
+        const Unit two = one("Fearless", "24\" Gun (A12), 24\" Pistol (A12)");
+        int kept = 0;   // only when no wound got through at all
+        expect("Regeneration from a spell covers every weapon", loss(two, big, [&](UnitView x, UnitView y) {
+            ActiveModifier m(RuleId::Regeneration, 1);
+            m.source = ModifierSource::BUFF;
+            m.duration = ModifierDuration::ONE_USE;
+            y.modifiers().add_modifier(m);
+            shoot(x, y);
+            kept += y.modifiers().has_rule(RuleId::Regeneration);
+        }), 6 * 4 / 6.);
+        check("and is then gone", kept < 100, std::to_string(kept) + " of 20000 left");
+        expect("One Precision Tag helps both guns", loss(two, big, [&](UnitView x, UnitView y) {
+            x.state->resources.precision_tags = 1;
+            shoot(x, y);
+        }), 24 * 4 / 6. * 0.5);
+
+        expect("Limited and Assault: one use, shooting or melee",
+               loss(one("Fearless", "12\" Gun (A12, Assault, Limited)"), big, [&](UnitView x, UnitView y) {
+                   shoot(x, y);
+                   strike(x, y, false);
+               }), 3);
+    }
+
+    void automatic_hits() {
+        const Unit rammer = one("Impact(60)", "Fist (A1)", "Q6+ D4+");
+        const double fist = 1 / 6.;
+        auto ram = [&](UnitView x, UnitView y) { strike(x, y, true); };
+        expect("Impact against Defense 4+", loss(rammer, one("Tough(200)", "Fist (A1)"), ram), 25 + fist / 2);
+        expect("Impact against Shielded", loss(rammer, one("Tough(200), Shielded", "Fist (A1)"), ram), 50 / 3. + fist / 3);
+        expect("Impact against Regeneration", loss(rammer, one("Tough(200), Regeneration", "Fist (A1)"), ram), (25 + fist / 2) * 4 / 6.);
+
+        // Impact hits come before Counter strikes back.
+        const Unit spear = one("Fearless", "Spear (A60, Counter)");
+        double lost = 0;
+        for (int i = 0; i < 4000; ++i) {
+            s.init(one("Tough(200), Impact(60)", "Fist (A1)"), spear);
+            s.pos_a = -2;
+            s.pos_b = 2;
+            game.execute_charge(true);
+            lost += 200 - s.view(true).total_wounds_remaining();
+        }
+        expect("Impact kills the Counter unit before it strikes", lost / 4000, 0);
+
+        double back = 0;
+        const Unit expert = one("Tough(200), Versatile Expert", "Blade (A60)", "Q4+ D2+");
+        for (int i = 0; i < 6000; ++i) {
+            s.init(one("Tough(200)", "Fist (A1)"), expert);
+            s.pos_a = -2;
+            s.pos_b = 2;
+            game.execute_charge(true);
+            back += 200 - s.view(true).total_wounds_remaining();
+        }
+        expect("Versatile Expert does nothing when striking back", back / 6000, 15);
+    }
+
+    void spells() {
+        const Unit caster = one("Caster(1), Tough(200)", "Fist (A1)");
+        auto cast = [&](const std::string& name, const char* wording, SpellHitRules rules, const std::string& target,
+                        double want, const char* stats = "Q4+ D4+") {
+            SpellDef spell;
+            spell.wording = wording;
+            spell.effect_type = SpellEffectType::DirectDamage;
+            spell.target_type = SpellTargetType::EnemyDirect;
+            spell.hits = 12;
+            spell.range = 18;
+            spell.hit_rules = rules;
+            expect("Spell: " + name, loss(caster, one(target, "Fist (A1)", stats), [&](UnitView x, UnitView y) {
+                SpellCastResult result;
+                game.spell_caster_.apply_spell_effect(x, y, spell, result, true, 6);
+            }), want);
+        };
+        const std::string T = "Tough(200)";
+        cast("12 hits", "12 hits", {}, T, 6);
+        cast("Shielded does not work against spells", "12 hits", {}, T + ", Shielded", 6);
+        cast("Fracture", "12 hits with Fracture", {}, T, 10 * 0.5 + 2 * 5 / 6.);
+        cast("Shatter", "12 hits with Shatter", {}, T, 10 * 0.5 + 2 * 5 / 6.);
+        cast("Hazardous", "12 hits with Hazardous", {}, T, 10);
+        cast("Regeneration", "12 hits", {}, T + ", Regeneration", 4);
+        cast("Lacerate re-rolls saves of 6", "12 hits with Lacerate", {}, T, 7);
+        cast("Puncture ignores Regeneration", "12 hits with Puncture", {}, T + ", Regeneration", 6);
+        cast("Puncture against Defense 3+", "12 hits with Puncture", {}, T, 8, "Q4+ D3+");
+    }
+
+    void shields() {
+        for (int shields : {1, 2, 3}) {
+            const Unit u = unit("Guard [5] Q4+ D5+ | 100pts | " + std::to_string(shields) + "x Defense(3)", "5x Fist (A1)");
+            check(std::to_string(shields) + " of 5 models with a shield: most models count",
+                  u.defense_of(5) == (shields > 2 ? 3 : 5));
+        }
+        const Unit team = unit("Squad [5] Q4+ D5+ | 100pts | 1x Tough(3)", "5x Fist (A1)");
+        int tough = 0, total = 0;
+        for (int i = 0; i < team.model_count; ++i) {
+            tough += team.models[size_t(i)].tough == 3;
+            total += team.models[size_t(i)].tough;
+        }
+        check("a Weapon Team is one Tough(3) model", tough == 1 && total == 7);
+    }
+
+    // How often the unit charges an enemy `gap` inches away when nothing holds the objective.
+    int charges(const Unit& a, int at, int enemy) {
+        static const Unit prey = unit("Prey [5] Q4+ D4+ | 130pts | Fearless", "5x Fist (A1)");
+        int n = 0;
+        for (int i = 0; i < 100; ++i) {
+            s.init(a, prey);
+            s.pos_a = static_cast<i8>(at);
+            s.pos_b = static_cast<i8>(enemy);
+            game.activate_unit(true);
+            n += s.view(true).is_fatigued() || s.view(true).is_out_of_action();
+        }
+        return n;
+    }
+
+    void decisions() {
+        const Unit fast = unit("Claws [10] Q5+ D5+ | 130pts | Flying", "10x Claws (A1)");
+        const Unit slow = unit("Brutes [3] Q4+ D3+ | 130pts | Slow, Tough(3)", "3x Claws (A3)");
+        check("melee units charge what they can reach", charges(fast, -8, -1) == 100);
+        check("Slow melee units too", charges(slow, -8, -1) == 100);
+
+        const Unit even = one("Tough(3)", "24\" Gun (A2), Blade (A2)");
+        check("a tie between shooting and fighting shoots", charges(even, -8, 0) == 0);
+
+        auto type = [&](const std::string& rules, const std::string& weapons) { return one(rules, weapons).ai_type; };
+        check("Blast counts for the AI type", type("Hero", "24\" Gun (A2, Blast(3)), Blade (A3)") != AIType::Melee);
+        check("Impact counts for the AI type", type("Impact(6)", "24\" Gun (A1), Blade (A1)") != AIType::Shooting);
+
+        // Cumbersome: Hold unless something better; it must still walk to the objective.
+        const Unit gun = one("Tough(6)", "36\" Cannon (A2, Cumbersome)");
+        const Unit far = one("Tough(200)", "Fist (A1)");
+        s.init(gun, far);
+        s.pos_a = -12;
+        s.pos_b = 40;
+        for (int i = 0; i < 4; ++i) {
+            game.activate_unit(true);
+            s.next_round();
+        }
+        check("a Cumbersome gun walks to a free objective", std::abs(int(s.pos_a)) <= 3, std::to_string(int(s.pos_a)));
+
+        const Unit runner = one("Tough(6), Hit & Run", "24\" Gun (A1)");
+        s.init(runner, far);
+        s.pos_a = 0;
+        s.pos_b = 20;
+        game.activate_unit(true);
+        check("Hit & Run does not give up the objective", std::abs(int(s.pos_a)) <= 3, std::to_string(int(s.pos_a)));
+    }
+
+    int run() {
+        initialize_faction_rules();
+        attacks();
+        automatic_hits();
+        spells();
+        shields();
+        decisions();
+        std::cout << (failures ? "FAILED " : "All review fixes hold ") << failures << "\n";
+        return failures ? 1 : 0;
+    }
+};
+}
+
+int main() {
+    try { return battle::P2Scenarios{}.run(); }
+    catch (const std::exception& e) { std::cerr << e.what() << "\n"; return 1; }
+}

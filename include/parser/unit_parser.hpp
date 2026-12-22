@@ -86,6 +86,9 @@ private:
     // Parse a single rule: "RuleName" or "RuleName(X)"
     static std::optional<CompactRule> parse_rule(std::string_view rule_str);
 
+    // "NxTough(X)" and "NxDefense(X)", written by the loadout expansion (no spaces, lower case).
+    static bool some_models_rule(std::string_view token, Unit& unit);
+
     // Helper: trim whitespace
     static std::string_view trim(std::string_view sv);
 
@@ -1147,6 +1150,33 @@ inline std::optional<CompactRule> UnitParser::parse_rule(std::string_view rule_s
     return std::nullopt; // Unknown rule
 }
 
+inline bool UnitParser::some_models_rule(std::string_view token, Unit& unit) {
+    static const std::regex form(R"(^(\d{1,2})x(tough|defense)\((\d{1,2})\)$)");
+    if (token.empty() || !std::isdigit(static_cast<unsigned char>(token.front()))) return false;
+    std::match_results<std::string_view::const_iterator> m;
+    if (!std::regex_match(token.begin(), token.end(), m, form)) return false;
+    const int holders = std::min<int>(std::stoi(m[1].str()), unit.model_count), value = std::stoi(m[3].str());
+    if (!holders || !value) return false;
+    if (m[2] == "tough") {
+        // Several such rules mean different models. They are the last ones: a tougher
+        // model is removed after the rest of its unit.
+        int left = holders;
+        for (int i = unit.model_count - 1; i >= 0 && left; --i) {
+            if (unit.models[size_t(i)].tougher) continue;
+            unit.models[size_t(i)].tough = static_cast<u8>(value);
+            unit.models[size_t(i)].tougher = true;
+            --left;
+        }
+        return true;
+    }
+    if (value < 2 || value > 6) return false;
+    if (value < unit.defense && holders > unit.shield_count) {
+        unit.shield_count = static_cast<u8>(holders);
+        unit.shield_defense = static_cast<u8>(value);
+    }
+    return true;
+}
+
 inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
     auto rules = split_respecting_parens(rules_str, ',');
     for (auto rule_sv : rules) {
@@ -1164,6 +1194,8 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             unit.reject_input("Aircraft (excluded: can't hold objectives)");
             continue;
         }
+        // "1x Tough(3)", "2x Defense(3)": equipment that only that many of the models have.
+        if (some_models_rule(token, unit)) continue;
         // Army Forge equipment such as Combat Shields grants "Defense(X)":
         // the model counts as having Defense X+. Apply it to the stat line.
         if (token.starts_with("defense(") && token.ends_with(")")) {
@@ -1219,7 +1251,7 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             if (rule->id == RuleId::Tough) {
                 // Set tough value on all models
                 for (u8 i = 0; i < unit.model_count; ++i) {
-                    unit.models[i].tough = rule->value;
+                    if (!unit.models[i].tougher) unit.models[i].tough = rule->value;
                 }
             } else if (rule->id == RuleId::Hero) {
                 // Mark first model as hero (for single-model units)
@@ -1504,6 +1536,7 @@ inline std::optional<Unit> UnitParser::parse_unit(std::string_view header_line,
     // Compute AI type based on weapons
     parse_rules(rule_text,unit);
     unit.compute_ai_type();
+    unit.hand_out_weapons();
 
     return unit;
 }
@@ -1903,6 +1936,7 @@ inline std::optional<Unit> UnitParser::parse_unit_from_json(const std::string& j
     for (const auto& token : json_get_string_array(json_obj,"rules"))
         parse_rules(token,unit);
     unit.compute_ai_type();
+    unit.hand_out_weapons();
 
     return unit;
 }

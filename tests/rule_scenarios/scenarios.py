@@ -1008,7 +1008,7 @@ HR_MELEE, HR_SHOOT = "Hit & Run (after melee)", "Hit & Run (after shooting)"
 HR_ANY = "mv WHERE {s} AND who = 'A' AND move_type = 'rule_move' AND reason LIKE 'Hit & Run%'"
 HR_TEXT = "Once per round, this model may move by up to 3\" after shooting or being in melee."
 for r in ("Hit & Run", "Harassing", "Guerrilla"):
-    add(r, HR_TEXT, unit("Att", r, blade()), DUMMY,
+    add(r, HR_TEXT, unit("Att", r, blade()), STATUE,   # away from the objective, so moving helps
         Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"),
         once_per("round", HR_ANY),
         at_least_once("It is used after melee", rule_moves(HR_MELEE), "COUNT(*)", 20))
@@ -1017,7 +1017,7 @@ for r in ("Hit & Run", "Harassing", "Guerrilla"):
         once_per("round", HR_ANY),
         at_least_once("It is used after shooting", rule_moves(HR_SHOOT), "COUNT(*)", 20), name=r.replace(" ", "_") + "_shooting")
 for r in ("Hit & Run Fighter", "Hit & Run Fighter Aura"):
-    add(r, "Once per round, this model may move by up to 3\" after being in melee.", unit("Att", r, blade()), DUMMY,
+    add(r, "Once per round, this model may move by up to 3\" after being in melee.", unit("Att", r, blade()), STATUE,
         Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"), once_per("round", HR_ANY),
         at_least_once("It is used after melee", rule_moves(HR_MELEE), "COUNT(*)", 20))
     add(r, "As above: not after shooting.", unit("Att", r, gun()), DUMMY,
@@ -1131,7 +1131,7 @@ add("Enhanced Scurry Aura", "This model and its unit get Enhanced Scurry: it mov
     at_least_once("A rush longer than 14\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 15))
 for base, enh in (("Harassing", "Enhanced Harassing Aura"), ("Guerrilla", "Enhanced Guerrilla Aura")):
     add(enh, f"This model and its unit get Enhanced {base}: they may move by up to 6\" from {base} (instead of only 3\").",
-        unit("Att", f"{base}, {enh}", blade()), DUMMY,
+        unit("Att", f"{base}, {enh}", blade()), STATUE,
         Check("Moves 6\" at most", HR_ANY, "ABS(distance_moved) > 6"),
         once_per("round", HR_ANY),
         Check("A move longer than 3\" happens", f"(SELECT MAX(ABS(distance_moved)) AS v FROM {HR_ANY}) WHERE 1", "v IS NULL OR v < 4", min_rows=1))
@@ -1141,8 +1141,9 @@ for base, enh in (("Bloodborn", "Enhanced Bloodborn Aura"), ("Clan Warrior", "En
         unit("Att", f"{base}, {enh}", blade()), DUMMY,
         Check("Unfatigued: one extra attack per 5 or 6 rolled", XTRA + " AND effect = 'attacks_rolled' AND fresh = 1",
               "value <> (SELECT p.hit_sixes + p.hit_fives FROM att p WHERE " + SAME_TRIG + " AND p.attack_seq = trig.attack_seq)"),
-        Check("Fatigued (hits on 6 only): a 5 is a miss and gives nothing", XTRA + " AND effect = 'attacks_rolled' AND fresh = 0 AND "
-              "(SELECT p.hit_target FROM att p WHERE " + SAME_TRIG + " AND p.attack_seq = trig.attack_seq) = 6", "value <> hit_sixes", min_rows=5),
+        Check("Fatigued: its 6s hit but give nothing extra", A_MELEE + " AND fought_earlier = 1 AND total_hits > 0",
+              "EXISTS (SELECT 1 FROM trig p WHERE p.rule_name = 'ExtraAttacks' AND p.owner = 'A' AND " + SAME_TRIG.replace("trig.", "att.")
+              + " AND p.attack_seq = att.attack_seq)", min_rows=5),
         Check("Total hits = first hits + hits from the extra attacks", XTRA + " AND effect = 'hits'", "total_hits <> hits + value"))
 for base, enh in (("Mischievous", "Enhanced Mischievous Aura"), ("Scrapper", "Enhanced Scrapper Aura")):
     add(enh, f"This model and its unit get Enhanced {base}: enemies must re-roll successful unmodified Defense results of 5-6 from {base} (instead of only results of 6).",

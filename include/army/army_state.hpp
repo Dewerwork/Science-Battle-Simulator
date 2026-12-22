@@ -71,6 +71,7 @@ struct Fighter {
     }
     // A Hero uses its unit's Defense and rules when attacked, until the rest are dead.
     const Unit& target_unit() const { return kit->part_count > 1 && !alive[0] ? *part(1).unit : kit->body; }
+    u8 defense() const { return target_unit().defense_of(state.alive_count); }
     const Unit* hero() const {
         for (int p = kit->part_count - 1; p >= 0; --p)
             if (alive[size_t(p)] && part(p).unit->has_rule(RuleId::Hero)) return part(p).unit;
@@ -256,9 +257,11 @@ public:
 
     int waiting(int side) const {   // units that still have to activate this round
         int n = 0;
-        for (const auto& f : units) n += f.side == side && !f.done && !f.out() && !f.reserve;
+        for (const auto& f : units) n += f.side == side && !f.done && !f.out() && !off_table(f);
         return n;
     }
+    // In reserve, or inside a transport that is.
+    bool off_table(const Fighter& f) const { return f.reserve || (f.carrier >= 0 && units[size_t(f.carrier)].reserve); }
 };
 
 } // namespace battle

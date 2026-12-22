@@ -14,6 +14,7 @@
 #include "rules/deployment_rules.hpp"
 #include "rules/movement_rules.hpp"
 #include <algorithm>
+#include <optional>
 
 namespace battle {
 
@@ -223,10 +224,10 @@ private:
         spell_caster_.process_spell_phase(caster,opponent,127,a);
     }
 
-    void cast(UnitView caster, UnitView enemy, i8 distance, bool a) {
+    void cast(UnitView caster, UnitView enemy, i8 distance, bool a, bool before_moving = false) {
         const auto wounds = enemy.total_wounds_remaining();
         const auto count = enemy.alive_count();
-        spell_caster_.process_spell_phase(caster,enemy,distance,a);
+        spell_caster_.process_spell_phase(caster,enemy,distance,a,before_moving);
         if (enemy.state->push_pending) {
             state_.withdraw(!a,6);
             enemy.state->controlled = true;
@@ -509,6 +510,7 @@ private:
         unit.reset_activation_state();
         unit.state->activated = true;
         enemy.state->pending_morale = false;
+        unit.state->scourge = enemy.state->scourge = 0;
 
         const bool had_enemy = state_.present(!is_unit_a);
         unit.state->spells_attempted = 0;
@@ -517,7 +519,10 @@ private:
             if (unit.state->first_activation && unit.has_rule(RuleId::SurpriseAttack)
                 && state_.present(!is_unit_a) && state_.distance_between() <= 6) {
                 const u32 surprise_hits = dice_.roll_d6_target(unit.get_rule_value(RuleId::SurpriseAttack),2);
-                auto failed = dice_.roll_defense_test(surprise_hits,enemy.defense(),1);
+                RegistryCombatResolver::AutomaticHits surprise;
+                surprise.ap = 1;
+                surprise.attacker = &unit;
+                const u32 failed = combat_.roll_automatic_hits(enemy,surprise_hits,surprise).wounds;
                 if (logger_) {
                     logger_->on_rule_triggered("Surprise Attack", "dice", unit.get_rule_value(RuleId::SurpriseAttack));
                     logger_->on_rule_triggered("Surprise Attack", "hits_on_2", surprise_hits);
@@ -561,16 +566,12 @@ private:
             }
             if (!passed) enemy.state->spell_tokens = std::max(0,enemy.spell_tokens()-2);
         }
-        // Open a pre-move window only if a movement grant can change the action.
+        // A unit about to walk first casts what makes it move further. Its other spells wait
+        // until after the move, when more enemies are in range (or the unit has stopped).
         if (unit.is_caster() && !unit.is_shaken() && state_.present(!is_unit_a)) {
-            auto book = SpellRegistry::instance().get_faction_spells(unit.unit->faction.view());
-            if (book) for (int i=0; i<book->spell_count; ++i) {
-                auto spell = book->get_spell(i);
-                if (spell->cost <= unit.spell_tokens() && (spell->speed > 0 || spell->advance || spell->rush)) {
-                    cast(unit,enemy,state_.distance_between(),is_unit_a);
-                    break;
-                }
-            }
+            const ActionType plan = RuleAwareAI::decide_action(state_, is_unit_a);
+            if (plan == ActionType::Advance || plan == ActionType::Rush)
+                cast(unit,enemy,state_.distance_between(),is_unit_a,true);
         }
         // Reanimation: roll a die per lost wound/model; each 5+ restores one.
         if (unit.has_rule(RuleId::ReanimationAura)) reanimate(unit);
@@ -974,10 +975,13 @@ private:
         const u32 guarded_d = RegistryCombatResolver::stationary_target(defender) ? USE_GUARDED : 0;
         const u32 charge_events = !is_charging ? 0 :
             USE_CHARGE | (RegistryCombatResolver::tough_majority(defender) ? USE_SLAY : 0);
+        // One melee: each side attacks once and is attacked once, in however many steps.
+        std::optional<AttackScope> one_melee(std::in_place, *attacker.state, *defender.state);
+        bool impact_done = false;
         auto attacker_strikes = [&](u8 brace, WeaponFilter filter) {
             attacker_events |= USE_ATTACK | USE_MELEE | charge_events;
             defender_events |= USE_ATTACKED | guarded_d | (is_charging ? USE_TARGETED : 0);
-            return combat_.resolve_melee_phased(attacker, defender, is_charging, brace, filter, charge_distance);
+            return combat_.resolve_melee_phased(attacker, defender, is_charging, brace, filter, charge_distance, impact_done);
         };
         auto defender_strikes = [&](WeaponFilter filter) {
             defender_events |= USE_ATTACK | USE_MELEE;
@@ -985,7 +989,17 @@ private:
             return combat_.resolve_melee_phased(defender, attacker, false, 0, filter);
         };
 
-        if (use_counter_attack_order) {
+        if (use_counter_attack_order || use_counter_weapon_order) {
+            // Impact is rolled before either unit attacks, so also before Counter.
+            const CombatResult impact = attacker_strikes(brace_dice, WeaponFilter::IMPACT_ONLY);
+            state_.stats.record_wounds(is_unit_a, impact.wounds_dealt, impact.models_killed);
+            defender_wounds += impact.wounds_dealt;
+            impact_done = true;
+        }
+
+        if (defender.is_out_of_action()) {
+            attacker.set_fatigued(true);   // destroyed by the Impact hits
+        } else if (use_counter_attack_order) {
             // Counter-Attack ordering (unit rule):
             // 1. ALL defender weapons strike first (no Impact reduction)
             // 2. Attacker's all weapons strike
@@ -1100,6 +1114,7 @@ private:
             attacker.set_fatigued(true);
         }
 
+        one_melee.reset();
         use_up(is_unit_a, attacker_events);
         use_up(!is_unit_a, defender_events);
 
@@ -1132,7 +1147,9 @@ private:
         const auto to_defender = deaths(attacker,attacking_bearers,attacker_wounds);
         auto automatic_hits = [&](UnitView victim, bool credit_a, u32 hits) -> u16 {
             if (!hits || victim.is_out_of_action()) return 0;
-            auto failed = dice_.roll_defense_test(hits,victim.defense(),0);
+            RegistryCombatResolver::AutomaticHits blow;
+            blow.melee = true;
+            const u32 failed = combat_.roll_automatic_hits(victim,hits,blow).wounds;
             auto loss = combat_.apply_wounds(victim,failed);
             if (logger_) {
                 logger_->on_rule_triggered("AutomaticHits", "hits", hits);
@@ -1243,12 +1260,15 @@ private:
         if (!u.has_rule(RuleId::Guerrilla) && !u.has_rule(RuleId::Harassing) && !u.has_rule_with_modifiers(RuleId::HitAndRun) &&
             !u.has_rule_with_modifiers(melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter)) return;
         state_.in_melee = false;
-        u.state->escaped = true;
-        u.modifiers().use(melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter);
         const i8 from = a ? state_.pos_a : state_.pos_b;
         const int reach = (u.has_rule(RuleId::Harassing) || u.has_rule(RuleId::Guerrilla)) &&
             u.has_rule_with_modifiers(RuleId::EnhancedHarassing) ? 6 : 3;  // Enhanced Guerrilla parses as Enhanced Harassing
-        state_.withdraw(a,reach);
+        // "May move by up to": staying put keeps the move for later in the round.
+        const int target = RuleAwareAI::extra_move_target(state_,a,reach);
+        if (target == from) return;
+        u.state->escaped = true;
+        u.modifiers().use(melee ? RuleId::HitAndRunFighter : RuleId::HitAndRunShooter);
+        state_.move_toward(a,target,reach);
         log_rule_move(a, melee ? "Hit & Run (after melee)" : "Hit & Run (after shooting)", from, reach);
         u.modifiers().use(RuleId::EnhancedHarassing);
     }
@@ -1351,7 +1371,10 @@ private:
         constexpr u8 BREATH_AP = 1;    // AP(1)
 
         // Roll defense saves
-        u32 failed_saves = dice_.roll_defense_test(BREATH_HITS, enemy.defense(), BREATH_AP, 0, false);
+        RegistryCombatResolver::AutomaticHits breath;
+        breath.ap = BREATH_AP;
+        breath.attacker = &unit;
+        const u32 failed_saves = combat_.roll_automatic_hits(enemy, BREATH_HITS, breath).wounds;
 
         if (logger_) {
             logger_->on_rule_triggered("BreathAttack", "hits_applied", BREATH_HITS);

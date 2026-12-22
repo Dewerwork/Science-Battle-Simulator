@@ -42,6 +42,7 @@ the army builder page (format: [ARMY_BUILDER.md](ARMY_BUILDER.md)).
   Dangerous. D3+2 objectives over 9" apart, outside the deployment zones.
 - **Deployment.** Roll-off, then one unit at a time within 12" of the own edge. Transports
   with passengers, Scout, Ambush, Vanguard, Re-Deployment and Reinforcement.
+  Units inside a transport that is still in reserve can't act, and count as arriving with it.
 - **Rounds.** Four, one activation at a time. Who finishes first starts the next round.
 - **Moving.** Hold, Advance, Rush and Charge with the unit's own speed; units keep 1" from
   enemies. Difficult terrain limits a move to 6", Dangerous terrain rolls dice.

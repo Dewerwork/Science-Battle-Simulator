@@ -296,24 +296,34 @@ private:
 
         int tough = 0;
         bool has_tough = false;
-        auto add_rule = [&](const std::string& rule, bool whole_unit) {
+        // Tough and Defense from equipment that only some models have: written with the number
+        // of those models, "1x Tough(3)", and applied to them alone.
+        std::map<int, int> tougher;              // extra Tough -> models
+        std::map<std::string, int> shields;      // "Defense(3)" -> models
+        auto add_rule = [&](const std::string& rule, int holders) {
+            const bool whole_unit = holders >= std::max(1, unit_.size);
+            if (!whole_unit && rule.starts_with("Defense(")) { shields[rule] += holders; return; }
             if (!rule.starts_with("Tough(")) { l.rules.push_back(rule); return; }
-            if (!whole_unit) return;             // one tougher model doesn't toughen the unit
             size_t digit = 6;
             while (digit < rule.size() && !std::isdigit(static_cast<unsigned char>(rule[digit]))) ++digit;
             if (digit == rule.size()) return;
-            tough += std::stoi(rule.substr(digit));
+            const int value = std::stoi(rule.substr(digit));
+            if (!whole_unit) { tougher[value] += holders; return; }
+            tough += value;
             has_tough = true;
         };
-        for (const auto& r : unit_.own_rules) add_rule(r, true);
+        for (const auto& r : unit_.own_rules) add_rule(r, unit_.size);
         for (size_t c = 0; c < columns_.size(); ++c) {
             const int n = at(state, c);
             if (!n) continue;
             const auto& col = columns_[c];
             if (!col.weapon_key.empty()) l.weapons[col.weapon_key] += n;
-            for (const auto& r : col.rules) add_rule(r, n >= unit_.size);
+            for (const auto& r : col.rules) add_rule(r, n);
         }
         if (has_tough) l.rules.push_back("Tough(" + std::to_string(tough) + ")");
+        for (const auto& [value, models] : tougher)
+            l.rules.push_back(std::to_string(models) + "x Tough(" + std::to_string(tough + value) + ")");
+        for (const auto& [rule, models] : shields) l.rules.push_back(std::to_string(models) + "x " + rule);
         out.push_back(std::move(l));
     }
 };

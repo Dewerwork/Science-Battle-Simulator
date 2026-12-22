@@ -138,9 +138,13 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
     read_table_rules(out, own, 0, true);
     // Room in a transport: 1 for each Tough(1) model or Hero up to Tough(6), 3 up to Tough(3).
     const auto space = [](const Unit& u) {
-        const int tough = u.models[0].tough;
-        if (u.has_rule(RuleId::Hero)) return tough <= 6 ? int(u.model_count) : 0;
-        return tough == 1 ? int(u.model_count) : tough <= 3 ? 3 * u.model_count : 0;
+        int room = 0;
+        for (u8 m = 0; m < u.model_count; ++m) {
+            const int tough = u.models[m].tough;
+            if (tough > (u.has_rule(RuleId::Hero) ? 6 : 3)) return 0;
+            room += tough == 1 || u.has_rule(RuleId::Hero) ? 1 : 3;
+        }
+        return room;
     };
     out.size = space(out.body);
     if (hero) {

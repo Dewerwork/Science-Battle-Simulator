@@ -46,7 +46,7 @@ struct P1Scenarios {
         CHECK(state.pos_a == 1);
         game.escape(true,true);
         game.escape(true,true);
-        CHECK(state.pos_a == 4);
+        CHECK(state.pos_a == 3);   // away from the enemy, but not off the objective
         a = make_unit("Infiltrate");
         state.init(a,b);
         DeploymentProcessor::apply_deployment(state,a,b);
@@ -335,8 +335,11 @@ struct P1Scenarios {
         a = make_unit("Guerrilla");
         state.init(a,b);
         game.escape(true,false);
+        CHECK(state.pos_a == -12);     // already as far away as its gun reaches
+        state.pos_a = -8;
+        game.escape(true,false);
         game.escape(true,true);
-        CHECK(state.pos_a == -15);
+        CHECK(state.pos_a == -11);
     }
 
     void limited() {

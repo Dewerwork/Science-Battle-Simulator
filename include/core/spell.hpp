@@ -91,6 +91,7 @@ struct SpellDef {
 
 // Result of a spell cast attempt
 struct SpellCastResult {
+    u32 self_wounds = 0;            // Hazardous: wounds the caster takes
     bool attempted = false;     // Was the spell attempted?
     bool success = false;       // Did the spell succeed (roll >= target)?
     u8 roll = 0;                // The die roll

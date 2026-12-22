@@ -174,6 +174,12 @@ static void test_legal_expansion() {
                       "bike gun 1, claw 1, Hero, Defense(2), Fast, Tough(6) @ 150",
                       "axe 1, bike gun 1, claw 1, Hero, Fast, Tough(6) @ 154"}, "items");
 
+    u = base;            // equipment that only some models carry says how many
+    u.size = 5;
+    u.own_rules = {"Fast"};
+    u.gear = {arm("claw", 3, 5), {"item", "Shield", 2, {"Defense(3)"}, {}}, {"item", "Weapon Team", 1, {"Tough(3)"}, {}}};
+    check_exactly(u, {"claw 5, Fast, 1x Tough(3), 2x Defense(3) @ 100"}, "equipment on some models");
+
     u = base;            // an attachment needs its weapon
     u.gear = {arm("claw", 3)};
     u.options = {section("replace", {"Claw"}, "", 0, {{10, {arm("rifle", 1)}}}),
