@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace battle {
@@ -55,49 +57,80 @@ public:
     };
     using OddsTable = std::vector<Odds>;  // attacker x defender, armies in the order of ArmyState::units
 
-    static OddsTable measure(const std::vector<const ArmyUnit*>& all, const std::vector<int>& side) {
+    // Trial attacks take longer than the games, so pairs that meet again are remembered.
+    // Safe to share between threads. Every pair has its own dice: results don't depend on the order.
+    class Memory {
+    public:
+        bool find(u64 key, Odds& out) {
+            auto& s = shards_[key % shards_.size()];
+            const std::lock_guard hold(s.lock);
+            const auto it = s.known.find(key);
+            if (it == s.known.end()) return false;
+            out = it->second;
+            return true;
+        }
+        void add(u64 key, const Odds& odds) {
+            auto& s = shards_[key % shards_.size()];
+            const std::lock_guard hold(s.lock);
+            if (s.known.size() < 60000) s.known.emplace(key, odds);   // about 400 MB in all
+        }
+    private:
+        struct Shard { std::mutex lock; std::unordered_map<u64, Odds> known; };
+        std::array<Shard, 64> shards_;
+    };
+
+    static OddsTable measure(const std::vector<const ArmyUnit*>& all, const std::vector<int>& side, Memory* memory) {
         const size_t n = all.size();
         OddsTable odds(n * n);
-        DiceRoller dice(20260101);
+        DiceRoller dice(1);
         RegistryCombatResolver combat(get_default_registry(), dice, nullptr);
         for (size_t i = 0; i < n; ++i)
             for (size_t j = 0; j < n; ++j) {
                 if (side[i] == side[j]) continue;
+                const u64 key = all[i]->id * 31 + all[j]->id;
                 auto& o = odds[i * n + j];
-                for (int p = 0; p < all[i]->part_count; ++p) {
-                    const auto& part = all[i]->parts[size_t(p)];
-                    const Unit& u = *part.unit;
-                    auto trial = [&](auto attack) {
-                        u32 wounds = 0;
-                        for (int t = 0; t < TRIALS; ++t) {
-                            UnitSimState a, d;
-                            a.init_from(u);
-                            d.init_from(all[j]->body);
-                            a.table.on = d.table.on = true;
-                            a.alive_count = a.table.crew = part.count;
-                            a.choose_ap = all[j]->body.defense <= u.quality;
-                            d.activated = d.moved = a.activated = a.moved = true;
-                            wounds += attack(UnitView(&u, &a), UnitView(&all[j]->body, &d));
-                        }
-                        return float(wounds) / TRIALS;
-                    };
-                    bool melee = u.has_rule(RuleId::Impact) || u.has_rule(RuleId::HeavyImpact);
-                    for (u8 w = 0; w < u.weapon_count; ++w) {
-                        const auto& weapon = u.weapons[w];
-                        if (!weapon.count) continue;
-                        if (weapon.is_melee()) { melee = true; continue; }
-                        if (weapon.has_rule(RuleId::CrossingStrike)) continue;
-                        o.shot[w] = trial([&](UnitView a, UnitView d) {
-                            return combat.resolve_shooting_phased(a, d, i8(std::min<int>(weapon.range, 12)), true, false, 1u << w).wounds_dealt;
-                        });
-                        if (weapon.has_rule(RuleId::Limited)) o.shot[w] *= 0.999f;
-                    }
-                    if (!melee) continue;
-                    o.charge += trial([&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, true, 0, WeaponFilter::ALL, 8).wounds_dealt; });
-                    o.strike += trial([&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, false).wounds_dealt; });
-                }
+                if (memory && memory->find(key, o)) continue;
+                dice = DiceRoller(key);
+                o = measure(combat, *all[i], *all[j]);
+                if (memory) memory->add(key, o);
             }
         return odds;
+    }
+
+    static Odds measure(RegistryCombatResolver& combat, const ArmyUnit& attacker, const ArmyUnit& target) {
+        Odds o;
+        for (int p = 0; p < attacker.part_count; ++p) {
+            const auto& part = attacker.parts[size_t(p)];
+            const Unit& u = *part.unit;
+            auto trial = [&](auto attack) {
+                u32 wounds = 0;
+                for (int t = 0; t < TRIALS; ++t) {
+                    UnitSimState a, d;
+                    a.init_from(u);
+                    d.init_from(target.body);
+                    a.table.on = d.table.on = true;
+                    a.alive_count = a.table.crew = part.count;
+                    a.choose_ap = target.body.defense <= u.quality;
+                    d.activated = d.moved = a.activated = a.moved = true;
+                    wounds += attack(UnitView(&u, &a), UnitView(&target.body, &d));
+                }
+                return float(wounds) / TRIALS;
+            };
+            bool melee = u.has_rule(RuleId::Impact) || u.has_rule(RuleId::HeavyImpact);
+            for (u8 w = 0; w < u.weapon_count; ++w) {
+                const auto& weapon = u.weapons[w];
+                if (!weapon.count) continue;
+                if (weapon.is_melee()) { melee = true; continue; }
+                if (weapon.has_rule(RuleId::CrossingStrike)) continue;
+                o.shot[w] = trial([&](UnitView a, UnitView d) {
+                    return combat.resolve_shooting_phased(a, d, i8(std::min<int>(weapon.range, 12)), true, false, 1u << w).wounds_dealt;
+                });
+            }
+            if (!melee) continue;
+            o.charge += trial([&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, true, 0, WeaponFilter::ALL, 8).wounds_dealt; });
+            o.strike += trial([&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, false).wounds_dealt; });
+        }
+        return o;
     }
 
     ArmyAI(const ArmyState& state, const OddsTable& odds) : s_(state), odds_(odds) {}
@@ -210,6 +243,8 @@ public:
         const auto& f = s_.units[i];
         f64 now = 0, later = 0;
         const int turns_left = MAX_ROUNDS - s_.round;
+        f64 fade[MAX_ROUNDS + 1] = {1};
+        for (int t = 1; t <= turns_left; ++t) fade[t] = fade[t - 1] * weights.progress;
         for (size_t o = 0; o < s_.owner.size(); ++o) {
             const Point at = s_.table.objectives[o];
             f64 friends = 0, enemies = 0, coming = 0;
@@ -234,7 +269,7 @@ public:
             const f64 pace = std::max(1, f.immobile ? 1 : f.rush);
             const int turns = std::max(1, int(std::ceil(std::max(d, 0.0) / pace)));
             if (turns > turns_left || f.immobile) continue;
-            later = std::max(later, need * std::pow(weights.progress, turns) * (1 - 0.15 * std::max(d, 0.0) / (pace * turns)));
+            later = std::max(later, need * fade[turns] * (1 - 0.15 * std::max(d, 0.0) / (pace * turns)));
         }
         f64 value = objective_worth() * (now + later);
         if (inside) return value;

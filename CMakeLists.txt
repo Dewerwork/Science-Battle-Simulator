@@ -328,6 +328,9 @@ if(BUILD_TESTING)
         add_test(NAME army_builder COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_army_builder.py $<TARGET_FILE:opr_pipeline>
             $<TARGET_FILE:reduce_loadouts> $<TARGET_FILE:army_battles>)
+        add_test(NAME army_lists COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_build_armies.py $<TARGET_FILE:opr_pipeline>
+            $<TARGET_FILE:army_battles>)
         set_tests_properties(army_builder PROPERTIES SKIP_RETURN_CODE 77)   # needs numpy and Node.js
     endif()
     add_test(NAME p0_paths COMMAND test_p0)

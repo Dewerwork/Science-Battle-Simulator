@@ -89,6 +89,7 @@ int run(int argc, char** argv) {
     std::vector<std::vector<UnitTotals>> totals(armies.size());
     for (size_t k = 0; k < armies.size(); ++k) totals[k].resize(armies[k].size());
     std::mutex lock;
+    ArmyAI::Memory memory;
     std::string error;
     std::atomic<size_t> next{0};
     std::ofstream trace;
@@ -98,7 +99,7 @@ int run(int argc, char** argv) {
             const auto& p = pairs[i];
             const auto a = make_army(armies[p.a]), b = make_army(armies[p.b]);
             DiceRoller dice(seed * 1000003 + i);
-            ArmyBattle battle(dice, a, b, simple);
+            ArmyBattle battle(dice, a, b, simple, &memory);
             battle.terrain = terrain;
             int wins[2] = {0, 0}, draws = 0;
             f64 objectives[2] = {0, 0}, lost[2] = {0, 0};

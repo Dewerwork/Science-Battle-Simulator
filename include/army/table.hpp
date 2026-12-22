@@ -16,13 +16,14 @@
 namespace battle {
 
 struct Point { f64 x = 0, y = 0; };
-inline f64 distance(Point a, Point b) { return std::hypot(a.x - b.x, a.y - b.y); }
+inline f64 length(f64 x, f64 y) { return std::sqrt(x * x + y * y); }   // much faster than std::hypot
+inline f64 distance(Point a, Point b) { return length(a.x - b.x, a.y - b.y); }
 
 // Shortest distance from p to the segment a-b.
 inline f64 segment_distance(Point a, Point b, Point p) {
     const f64 dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
     const f64 t = len > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len, 0.0, 1.0) : 0;
-    return std::hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+    return length(a.x + t * dx - p.x, a.y + t * dy - p.y);
 }
 
 struct Terrain {
@@ -35,7 +36,7 @@ struct Terrain {
     bool contains(Point p) const { return p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }
     Point center() const { return {(x0 + x1) / 2, (y0 + y1) / 2}; }
     f64 distance_to(Point p) const {
-        return std::hypot(std::max({x0 - p.x, 0.0, p.x - x1}), std::max({y0 - p.y, 0.0, p.y - y1}));
+        return length(std::max({x0 - p.x, 0.0, p.x - x1}), std::max({y0 - p.y, 0.0, p.y - y1}));
     }
     bool crossed_by(Point a, Point b) const {
         f64 t0 = 0, t1 = 1;

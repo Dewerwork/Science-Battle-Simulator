@@ -426,15 +426,36 @@ TOOLS: List[Tool] = [
              Field("resume", "Resume from checkpoint", FLAG, "-r"),
              Field("quiet", "Quiet", FLAG, "-q"),
          ]),
+    Tool("build_armies", SIM, "Build and test armies", "scripts/build_armies.py", SCRIPT,
+         "Turns the finalists and the screening panel into legal army lists for every faction, "
+         "improves them by playing full games, then plays the best lists against each other. "
+         "Reports winning, damaging and surviving per list and per unit.",
+         fields=[
+             Field("builds", "Finalists and panel tables", LIST, None, True,
+                   help="One .tsv file per line: <prefix>.finalists.tsv from the screening "
+                        "round, and a panel table if you have one"),
+             Field("out", "Results prefix", TEXT, "-o", default="armies",
+                   help="Writes <prefix>.txt (the lists), _lists.csv, _units.csv, "
+                        "_matchups.csv and _replay.txt (one game told move by move)"),
+             Field("points", "Points per army", INT, "-p", help="Default 2000"),
+             Field("faction", "Only this faction", TEXT, "-f", help="Blank: all factions"),
+             Field("rounds", "Rounds of improving the lists", INT, "--rounds", help="Default 4"),
+             Field("foes", "Opponents per list and round", INT, "--foes", help="Default 30"),
+             Field("games", "Final: games per pair of lists", INT, "-n", help="Default 20"),
+             Field("seed", "Seed", INT, "--seed", help="Default 1"),
+             Field("bin", "Build folder", DIR, "--bin",
+                   help="Blank: build (or build/Release) in the repository"),
+         ]),
     Tool("army_games", SIM, "Full games between army lists", "scripts/army_games.py", SCRIPT,
-         "Whole armies on a 72 x 48 inch table with 3 to 5 objectives, every list against "
-         "every other. Lists are text files as the army builder page copies them. Reports "
-         "winning, damaging and surviving per list, and every pairing. No terrain or transports.",
+         "Whole armies by the full rules: terrain, 3 to 5 objectives, transports, spells and "
+         "an AI for each side. Every list plays every other. Lists are text files from "
+         "'Build and test armies' or the army builder page. Reports winning, damaging and "
+         "surviving per list and per unit, and every pairing.",
          fields=[
              Field("lists", "Army list files", LIST, None, True,
                    help="One file per line; a file may hold several lists"),
              Field("out", "Results prefix", TEXT, "-o", default="army_games",
-                   help="Writes <prefix>_lists.csv and <prefix>_matchups.csv"),
+                   help="Writes <prefix>_lists.csv, _units.csv, _matchups.csv and _replay.txt"),
              Field("games", "Games per pair of lists", INT, "-n", help="Default 200"),
              Field("seed", "Dice seed", INT, "--seed", help="Default 1"),
              Field("bin", "Build folder", DIR, "--bin",

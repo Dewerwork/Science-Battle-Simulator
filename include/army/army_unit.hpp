@@ -34,6 +34,7 @@ struct ArmyUnit {
     int part_count = 1;
     int entry = 0, hero_entry = -1;       // positions in the army list
     f64 points = 0;
+    u64 id = 0;                           // the same for the same loadouts
 
     // Things the duels have no use for, read from the loadout's text.
     int transport = 0;                    // spaces inside
@@ -69,6 +70,14 @@ inline std::vector<std::string> items(const std::string& text) {
     }
     flush();
     return out;
+}
+
+inline u64 hash(const LoadoutLines& lines, u64 h) {   // FNV-1a
+    for (const std::string* text : {&lines.faction, &lines.header, &lines.weapons}) {
+        for (unsigned char c : *text) h = (h ^ c) * 1099511628211ull;
+        h = (h ^ 31) * 1099511628211ull;
+    }
+    return h;
 }
 
 inline Unit parse(const LoadoutLines& lines) {
@@ -124,6 +133,7 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
     out.body = *out.owned[0];
     const u8 squad_models = out.body.model_count, squad_weapons = out.body.weapon_count;
     out.points = out.body.points_cost;
+    out.id = hash(own, hash(hero ? *hero : LoadoutLines{}, 14695981039346656037ull));
     out.parts[0] = {out.owned[0].get(), 0, squad_models};
     read_table_rules(out, own, 0, true);
     // Room in a transport: 1 for each Tough(1) model or Hero up to Tough(6), 3 up to Tough(3).

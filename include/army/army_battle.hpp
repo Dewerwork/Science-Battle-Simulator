@@ -46,9 +46,9 @@ class ArmyBattle {
 public:
     // simple: play that side with the baseline AI. The armies must outlive this.
     ArmyBattle(DiceRoller& dice, const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b,
-               std::array<bool, 2> simple = {false, false})
+               std::array<bool, 2> simple = {false, false}, ArmyAI::Memory* memory = nullptr)
         : dice_(dice), combat_(get_default_registry(), dice, nullptr), spells_(dice, nullptr),
-          armies_{&a, &b}, odds_(measure(a, b)), ai_{ArmyAI(s_, odds_), ArmyAI(s_, odds_)} {
+          armies_{&a, &b}, odds_(measure(a, b, memory)), ai_{ArmyAI(s_, odds_), ArmyAI(s_, odds_)} {
         for (size_t k : {0u, 1u}) ai_[k].simple = simple[k];
     }
     ArmyBattle(const ArmyBattle&) = delete;
@@ -104,12 +104,12 @@ private:
     std::array<int, 2> extra_left_{};     // Inquisitorial Agent and Martial Prowess uses this round
     Unit attacker_, defender_;            // copies with single-use rules switched on
 
-    static ArmyAI::OddsTable measure(const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b) {
+    static ArmyAI::OddsTable measure(const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b, ArmyAI::Memory* memory) {
         std::vector<const ArmyUnit*> all;
         std::vector<int> side;
         for (const auto& u : a) { all.push_back(&u); side.push_back(0); }
         for (const auto& u : b) { all.push_back(&u); side.push_back(1); }
-        return ArmyAI::measure(all, side);
+        return ArmyAI::measure(all, side, memory);
     }
 
     std::vector<Fighter>& units() { return s_.units; }

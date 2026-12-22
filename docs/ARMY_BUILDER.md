@@ -49,11 +49,8 @@ In the app this is the form "Rebuild army builder data".
 ## Full games
 
 `scripts/army_games.py lists.txt -o games` (in the app: "Full games between army lists")
-plays every list in the file against every other and writes two tables:
-
-- `games_lists.csv`: per list its win rate, objectives held, share of the enemy army
-  destroyed and share of its own army left;
-- `games_matchups.csv`: the same per pair of lists.
+plays every list in the file against every other. [FULL_GAME.md](FULL_GAME.md) describes the
+game, the AI and the result tables.
 
 A lists file is what the page's "Copy list" button gives, one list after another:
 
@@ -68,10 +65,8 @@ hand weapon (A1), 18" burst heavy rifle (A3, AP(1))
 Two lines per unit, and "+" joins a Hero to the unit above. The lists are not checked
 against the army building rules.
 
-Underneath runs `army_battles <units.txt> <armies.txt> <pairs.txt> <out.tsv> [seed]`. The table is
-72" x 48" with D3+2 objectives and 4 rounds. Every activation goes through the duel engine,
-so combat, morale and special rules are the ones the duels use. Joined Heroes share auras
-with their unit. Left out: terrain, transports, and rules that affect other friendly units.
+The numbers that ship with the page, and the checks below, were made with an earlier, simpler
+game without terrain or transports. Rebuilding uses the current one.
 
 ## Checks (December 22, 2026)
 
