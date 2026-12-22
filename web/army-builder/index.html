@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Grimdark army builder</title>
-<meta name="claude:search" content="A tabletop wargame army list builder for Grimdark Future. Pick a faction, 2,000 or 4,000 points, lean towards scoring or killing, and keep or leave out units; it returns one legal army list with a reason for every unit. Teal control panel, roster of unit rows, points strip and enemy coverage bars.">
+<meta name="claude:search" content="A tabletop wargame army list builder for Grimdark Future. Pick a faction, 2,000 or 4,000 points, lean towards surviving, winning or damaging, and keep or leave out units; it returns one legal army list with a reason for every unit. Teal control panel, roster of unit rows, points strip and enemy coverage bars.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -35,7 +35,8 @@ ul{list-style:none;margin:0;padding:0}
 li{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}
 li.join{margin-left:24px;border-top-style:dashed}
 .pts{font:700 24px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
-.why{font-weight:500}.gear{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.why{font-weight:500}.three{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 22px;margin:2px 0 4px}.three span{font-size:14px;color:var(--dim)}.three b{font:700 20px/1.2 "Barlow Condensed",sans-serif;color:var(--ink);margin-right:5px}
+.tot{display:flex;flex-wrap:wrap;gap:8px 40px;margin-top:16px}.tot span{color:var(--dim)}.tot b{display:block;font:700 34px/1 "Barlow Condensed",sans-serif;color:var(--ink)}.gear{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
 .act{grid-column:1/-1;display:flex;gap:8px;margin-top:6px}.act button{font-size:14px}
 .act button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 aside{background:var(--tint);padding:22px}aside h3{margin-bottom:10px}aside h3:not(:first-child){margin-top:26px}
@@ -51,23 +52,24 @@ footer{background:var(--field);color:var(--on)}footer p+p{margin-top:12px}footer
 <form id="form">
 <label for="faction">Faction<select id="faction"></select></label>
 <fieldset><legend>Points</legend><div class="pick"><label><input type="radio" name="points" id="p2000" value="2000" checked><span>2,000</span></label><label><input type="radio" name="points" id="p4000" value="4000"><span>4,000</span></label></div></fieldset>
-<label for="lean">Lean towards<input type="range" id="lean" min="0" max="100" step="10" value="50"><span class="ends"><span>Scoring</span><span>Killing</span></span></label>
+<label for="lean">Lean towards<input type="range" id="lean" min="0" max="100" step="10" value="50"><span class="ends"><span>Surviving</span><span>Winning</span><span>Damaging</span></span></label>
 <label for="add">Must include<select id="add"></select></label>
 </form>
 <div class="chips" id="chips"></div>
 </div></header>
 <main class="band"><div class="in">
 <div class="sum"><h2 id="title">Loading units</h2><button id="copy" type="button">Copy list</button></div>
-<div id="result" hidden><div class="strip" id="strip" aria-hidden="true"></div><p class="key" id="key"></p>
+<div id="result" hidden><div class="strip" id="strip" aria-hidden="true"></div><p class="key" id="key"></p><div class="tot" id="tot"></div>
 <div class="two"><ul id="list"></ul><aside>
-<h3>What it can kill</h3><div id="cover"></div><p class="key">The marker is an average legal list of the same size, any faction.</p>
+<h3>What it can damage</h3><div id="cover"></div><p class="key">The marker is an average legal list of the same size, any faction.</p>
 <h3>List building limits</h3><div id="limits"></div></aside></div></div>
 <p class="msg" id="msg" role="status">Loading units</p>
 </div></main>
 <footer class="band"><div class="in">
 <h2>How far to trust it</h2><br>
 <p>Lists at the middle setting won about 92% of simulated 2,000 point games against random legal lists from all 48 factions, and about 96% at 4,000 points. Random lists are an easy opponent. Those games have 3 to 5 objectives, morale, special rules and joined Heroes, but no terrain, no transports and no human player. Lists have not been tested on a real table.</p>
-<p>Killing and scoring mostly go together in these games, so moving the slider often changes only a few units. The full killing setting removes slightly more enemy points and wins a few percent fewer games.</p>
+<p>Each unit shows three things. Win rate added comes from full games between whole armies. Enemy points destroyed and the share of itself left come from one-on-one fights against 240 typical enemy units. Value for points is a side note, not what the list is picked on.</p>
+<p>The slider trades wins for the other two. At 2,000 points the surviving end loses about 5% fewer of its own points and wins about 8% fewer games. The damaging end destroys about 1% more enemy points and wins about 3% fewer games.</p>
 <p>Check the final list in <a href="https://army-forge.onepagerules.com">Army Forge</a>. This is an unofficial fan tool, not made or endorsed by One Page Rules. Aircraft and a few other units the simulator can't play are missing.</p>
 </div></footer>
 <script src="opt.js"></script>
@@ -82,20 +84,25 @@ const get = async path => { const r = await fetch(path); if (!r.ok) throw Error(
 const label = u => `${u.u}${u.n > 1 ? ` [${u.n}]` : ""}`;
 const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
 
+const damage = u => mean(u.kills);
 function reason(u, i, r) {
-  const parts = [], pool = r.pool.filter(x => x.hero === u.hero && x.kills.some(k => k));
-  const rel = data.types.map((t, k) => u.kills[k] / u.p / (mean(pool.map(x => x.kills[k] / x.p)) || 1));
-  const best = rel.indexOf(Math.max(...rel));
-  if (rel[best] > 1.15) parts.push(`${rel[best].toFixed(1)}x the damage per point of this faction's usual ${u.hero ? "Hero" : "unit"} against ${data.types[best].toLowerCase()}`);
-  const near = pool.filter(x => Math.abs(x.p - u.p) <= u.p * .25), rank = near.filter(x => x.hold > u.hold).length / near.length;
-  if (near.length > 5 && rank < .25) parts.push("holds an objective better than most choices at its price");
+  // Where the unit stands in its faction for each of the three, against units of the same kind.
+  const pool = r.pool.filter(x => x.hero === u.hero && !x.double), share = f => pool.filter(x => f(x) > f(u)).length / pool.length;
+  const stands = [[share(x => x.win), "adds more to winning than most of the faction"], [share(damage), "one of the faction's hardest hitters"], [share(x => x.left), "one of the hardest to remove"]]
+    .filter(x => x[0] < .25).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const parts = stands.slice(0, 2), best = u.kills.indexOf(Math.max(...u.kills));
+  if (damage(u) > 0 && u.kills[best] > 1.25 * damage(u)) parts.push(`does its best work against ${data.types[best].toLowerCase()}`);
   if (r.host[i] >= 0) {
     const host = r.list[r.host[i]], S = data.sizes[state.points].syn, good = u.auras.filter(a => (S[a]?.[host.kind] ?? 0) > .003);
     if (good.length) parts.push(`its ${good.join(" and ")} did well on units like the ${host.u}`);
   }
-  const per = x => (x.win) / x.p, top = pool.filter(x => per(x) > per(u)).length / pool.length;
-  if (!parts.length || top < .1) parts.push(top < .1 ? `among the top ${Math.max(1, Math.ceil(top * 100))}% of the faction for games won per point` : top < .5 ? "adds more wins than its points usually buy" : "fills the remaining points and slots best");
-  const s = parts.slice(0, 2).join("; "); return s[0].toUpperCase() + s.slice(1) + ".";
+  if (!parts.length) parts.push("fills the remaining points and slots best");
+  const t = parts.slice(0, 3).join("; "); return t[0].toUpperCase() + t.slice(1) + ".";
+}
+// Supporting note only: how the wins it adds compare with its price.
+function value(u, r) {
+  const pool = r.pool.filter(x => x.hero === u.hero), per = x => x.win / x.p, top = pool.filter(x => per(x) > per(u)).length / pool.length;
+  return top < .2 ? "Value for points: high" : top < .6 ? "Value for points: average" : "Value for points: low";
 }
 function order(r) {
   const rows = [], heroOf = r.list.map((_, i) => r.host.indexOf(i));
@@ -111,14 +118,18 @@ function draw(r) {
   $("list").innerHTML = rows.map(i => { const u = r.list[i], kept = state.must.some(k => k === u.i);
     return `<li class="${r.host[i] >= 0 ? "join" : ""}"><h3>${esc(label(u))}</h3><span class="pts">${u.p}</span>
 <p class="why" style="grid-column:1/-1">${r.host[i] >= 0 ? `Joins the ${esc(r.list[r.host[i]].u)}. ` : u.double ? `Combined unit, two of ${u.n / 2}. ` : ""}${esc(reason(u, i, r))}</p>
-<p class="gear" style="grid-column:1/-1">${esc(u.weapons)}<br>${esc(u.rules)}</p>
+<div class="three"><span><b>${u.win >= 0 ? "+" : ""}${(u.win * 100).toFixed(1)}</b>win rate added</span><span><b>${Math.round(damage(u))}</b>enemy points destroyed per fight</span><span><b>${Math.round(u.left * 100)}%</b>of itself left after a fight</span></div>
+<p class="gear" style="grid-column:1/-1">${esc(u.weapons)}<br>${esc(u.rules)}<br>${value(u, r)}</p>
 <div class="act"><button type="button" data-keep="${u.i}" aria-pressed="${kept}">${kept ? "Kept" : "Keep"}</button><button type="button" data-out="${esc(u.u)}">Leave out</button></div></li>`; }).join("");
+  const all = r.list.reduce((s, u) => s + u.p, 0), sum = f => r.list.reduce((s, u) => s + f(u), 0);
+  $("tot").innerHTML = `<span><b>${Math.round(sum(damage))}</b>enemy points its units destroy per fight</span><span><b>${Math.round(100 * sum(u => u.left * u.p) / all)}%</b>of the army left after a fight</span>`;
   $("cover").innerHTML = data.types.map((t, k) => `<div class="bar"><span>${esc(t)}</span><span>${Math.round(r.coverage[k] * 100)}%</span><b style="--w:${Math.min(100, r.coverage[k] * 50)}%"></b></div>`).join("");
   const copies = {}; r.list.forEach(u => copies[u.u] = (copies[u.u] || 0) + 1);
   $("limits").innerHTML = count(pts, state.points, "Points") + count(r.list.filter(u => u.hero).length, r.lim.heroes, "Heroes") + count(r.free, r.lim.units, "Units, joined Heroes not counted") + count(Math.max(...Object.values(copies)), r.lim.copies, "Most copies of one unit") + count(r.list.reduce((s, u) => s + u.w, 0), r.lim.tough, "Models and Tough");
   last = { r, rows, pts };
 }
-const asText = () => `${state.faction}, ${last.pts} points\n\n` + last.rows.map(i => { const u = last.r.list[i]; return `${last.r.host[i] >= 0 ? "  joined by " : ""}${label(u)}, ${u.p} pts\n    ${u.weapons}\n    ${u.rules}`; }).join("\n");
+// The simulator's own two lines per unit, so scripts/army_games.py can play the list.
+const asText = () => `== ${state.faction}, ${last.pts} points\n` + last.rows.map(i => { const u = last.r.list[i]; return `${last.r.host[i] >= 0 ? "+ " : ""}${u.head}\n${u.weapons}`; }).join("\n") + "\n";
 function chips() {
   $("chips").innerHTML = state.must.map((i, k) => { const a = data.units[i]; return a ? `<button type="button" data-drop="${k}">Keep ${esc(a[1])}, ${a[4]} pts ✕</button>` : ""; }).join("") + state.out.map(n => `<button type="button" data-back="${esc(n)}">Without ${esc(n)} ✕</button>`).join("");
 }
