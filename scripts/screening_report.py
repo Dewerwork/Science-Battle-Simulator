@@ -20,10 +20,13 @@ Writes CSV tables and summary.md to the output folder:
 
   overview.csv          headline numbers
   winrate_hist.csv      how many loadouts reach each win rate (1-point bins)
-  units.csv             per unit: loadout count, price range, spread of win rate
-                        across its loadouts, best build and how much it gains
+  units.csv             per unit, ranked by its best build's win rate: loadout
+                        count, price range, spread of win rate across its
+                        loadouts, the finalist that wins most, and the best
+                        build for the points (supporting)
   finalists.csv         every finalist with traits (class, range, damage, rules)
-  factions.csv          per faction: best-build value with 95% CI, spread
+  factions.csv          per faction: mean win rate of each unit's best build
+                        (95% CI), middle builds, best-build value alongside
   trait_effects.csv     best-build value by class, range, Quality, Defense, cost,
                         and where in the unit's price range the best build sits
   rule_effects.csv      best-build value with vs without each rule, and the
@@ -213,6 +216,12 @@ def main() -> None:
     U = U.join(best[["points", "win_rate", "expected_win_rate", "value_pp", "weapons"]]
                .rename(columns=lambda c: "best_" + c), on=["faction", "unit"])
     U["best_gain_over_median_pp"] = U.best_win_rate - U.win_median
+    # The finalist that wins most (finalists were picked by screen_sim's own rule)
+    topf = (fin.sort_values(["win_rate", "value_pp"], ascending=False)
+            .drop_duplicates(["faction", "unit"]).set_index(["faction", "unit"]))
+    U = U.join(topf[["points", "win_rate", "value_pp", "weapons"]]
+               .rename(columns=lambda c: "top_finalist_" + c), on=["faction", "unit"])
+    U["top_win_build_in_finals"] = (U.win_max - U.top_finalist_win_rate).abs() < 0.01
     # screen_sim's curve, read back from the finalists' (points, expected) pairs
     cv = fin.groupby("points").expected_win_rate.mean().sort_index()
     expected = lambda p: np.interp(p, cv.index.to_numpy(float), cv.to_numpy(float))
@@ -225,7 +234,9 @@ def main() -> None:
         [U.points_max == U.points_min, pos <= 0.001, pos < 0.5, pos < 0.999],
         ["only one price", "cheapest", "lower half", "upper half"], "most expensive")
     U = U.round(2)
-    U.sort_values("best_value_pp", ascending=False).to_csv(out / "units.csv", index=False)
+    U = U.sort_values(["win_max", "win_median"], ascending=False)
+    U.insert(0, "rank_win", range(1, len(U) + 1))
+    U.to_csv(out / "units.csv", index=False)
 
     # ---- histogram
     bins = np.arange(0, 101)
@@ -249,14 +260,19 @@ def main() -> None:
         ug = U[U.faction == fac]
         top = g.loc[g.value_pp.idxmax()]
         low = g.loc[g.value_pp.idxmin()]
+        wm, wlo, whi = mean_ci(ug.win_max)
+        tw = ug.loc[ug.win_max.idxmax()]
         frows.append(dict(faction=fac, units=len(g), loadouts=int(ug.loadouts.sum()),
+                          mean_top_win_rate=wm, win_ci_low=wlo, win_ci_high=whi,
+                          mean_median_win_rate=ug.win_median.mean(),
+                          top_win_unit=tw.unit, top_win_rate=tw.win_max,
                           mean_best_value_pp=m, ci_low=lo, ci_high=hi,
                           share_best_above_curve=100 * (g.value_pp > 0).mean(),
                           median_spread_pp=ug.spread_p10_p90.median(),
                           mean_best_gain_pp=ug.best_gain_over_median_pp.mean(),
                           best_unit=top.unit, best_unit_points=int(top.points), best_unit_value_pp=top.value_pp,
                           worst_unit=low.unit, worst_unit_value_pp=low.value_pp))
-    F = pd.DataFrame(frows).sort_values("mean_best_value_pp", ascending=False)
+    F = pd.DataFrame(frows).sort_values("mean_top_win_rate", ascending=False)
     F.insert(0, "rank", range(1, len(F) + 1))
     F.round(2).to_csv(out / "factions.csv", index=False)
 
@@ -340,6 +356,7 @@ def main() -> None:
     (out / "summary.json").write_text(json.dumps(ov, indent=2))
 
     top = U.sort_values("best_value_pp", ascending=False).head(15)
+    topw = U.head(15)
     spread = U[U.loadouts >= 20].sort_values("spread_p10_p90", ascending=False).head(10)
     lines = ["# Screening report", "",
              f"{ov['loadouts']:,} loadouts of {ov['units']:,} units from {ov['factions']} factions, each "
@@ -350,15 +367,25 @@ def main() -> None:
              f"the price. The best build "
              f"for the points is the unit's cheapest loadout for {ov['best_is_cheapest_pct']:.0f}% of units "
              f"and its most expensive for {ov['best_is_most_expensive_pct']:.0f}%.", "",
-             "## Best builds for the points", ""]
-    lines += [f"- {r.unit} ({r.faction}, {int(r.best_points)} pts): {r.best_win_rate:.1f}% vs panel, "
-              f"{r.best_value_pp:+.1f} pp. {r.best_weapons}" for r in top.itertuples()]
+             "Units are ranked by the win rate of their best build. This results file has no "
+             "damage figures; the finals (batch_sim -E) have damage dealt and taken.", "",
+             "## Highest win rate (each unit's best build)", ""]
+    lines += [f"- {r.unit} ({r.faction}): {r.win_max:.1f}% vs panel; middle build {r.win_median:.1f}%"
+              + (f". {r.top_finalist_weapons}" if r.top_win_build_in_finals else
+                 " (that build was not a finalist)") for r in topw.itertuples()]
     lines += ["", "## Where the loadout matters most (units with 20+ loadouts)", ""]
     lines += [f"- {r.unit} ({r.faction}, {r.loadouts:,} loadouts): {r.win_p10:.1f}% to {r.win_p90:.1f}%"
               for r in spread.itertuples()]
-    lines += ["", "## Factions (mean value of each unit's best build, pp)", ""]
-    lines += [f"{int(r['rank'])}. {r.faction}: {r.mean_best_value_pp:+.1f} "
-              f"(95% CI {r.ci_low:+.1f} to {r.ci_high:+.1f}, {int(r.units)} units)" for _, r in F.iterrows()]
+    lines += ["", "## Factions (mean win rate of each unit's best build)", ""]
+    lines += [f"{int(r['rank'])}. {r.faction}: {r.mean_top_win_rate:.1f}% (middle builds "
+              f"{r.mean_median_win_rate:.1f}%, {int(r.units)} units)" for _, r in F.iterrows()]
+    lines += ["", "## Supporting: best builds for the points", ""]
+    lines += [f"- {r.unit} ({r.faction}, {int(r.best_points)} pts): {r.best_win_rate:.1f}% vs panel, "
+              f"{r.best_value_pp:+.1f} pp. {r.best_weapons}" for r in top.itertuples()]
+    fv = F.sort_values("mean_best_value_pp", ascending=False)
+    lines += ["", "### Factions by value of each unit's best build (pp)", ""]
+    lines += [f"- {r.faction}: {r.mean_best_value_pp:+.1f} (95% CI {r.ci_low:+.1f} to {r.ci_high:+.1f})"
+              for _, r in fv.iterrows()]
     lines += ["", "Results are against the panel. Publish rankings from the finals.", ""]
     (out / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"Wrote 9 tables and summary.md to {out}")
