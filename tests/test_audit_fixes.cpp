@@ -110,9 +110,10 @@ struct P2Scenarios {
 
         // Impact hits come before Counter strikes back.
         const Unit spear = one("Fearless", "Spear (A60, Counter)");
+        const Unit ram_unit = one("Tough(200), Impact(60)", "Fist (A1)");   // the game keeps pointers to its units
         double lost = 0;
         for (int i = 0; i < 4000; ++i) {
-            s.init(one("Tough(200), Impact(60)", "Fist (A1)"), spear);
+            s.init(ram_unit, spear);
             s.pos_a = -2;
             s.pos_b = 2;
             game.execute_charge(true);
@@ -122,8 +123,9 @@ struct P2Scenarios {
 
         double back = 0;
         const Unit expert = one("Tough(200), Versatile Expert", "Blade (A60)", "Q4+ D2+");
+        const Unit fist_unit = one("Tough(200)", "Fist (A1)");
         for (int i = 0; i < 6000; ++i) {
-            s.init(one("Tough(200)", "Fist (A1)"), expert);
+            s.init(fist_unit, expert);
             s.pos_a = -2;
             s.pos_b = 2;
             game.execute_charge(true);
@@ -167,9 +169,10 @@ struct P2Scenarios {
 
         // The charger is not Fatigued yet when the enemy strikes back.
         auto struck_back = [&](const std::string& charger, const std::string& defender) {
+            const Unit first = one("Tough(200)" + charger, "Fist (A1)"), second = one("Tough(200)", "Blade (A60" + defender + ")");
             double lost = 0;
             for (int i = 0; i < 6000; ++i) {
-                s.init(one("Tough(200)" + charger, "Fist (A1)"), one("Tough(200)", "Blade (A60" + defender + ")"));
+                s.init(first, second);
                 s.pos_a = -2;
                 s.pos_b = 2;
                 game.execute_charge(true);
