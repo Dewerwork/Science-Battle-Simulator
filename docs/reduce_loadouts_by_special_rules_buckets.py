@@ -691,10 +691,18 @@ def reduce_loadouts(input_path: Path, output_path: Path,
         faction_lines.setdefault(lo.faction, [])
     bucket_stats = []
 
+    used_hashes: set = set()
     for key in buckets.keys():
         bucket = buckets[key]
         rep = select_representative(bucket, aggressive)
         bucket_hash = rep.bucket_hash(mapper)
+        # 8 hex digits = 32 bits; with millions of buckets a few hundred collide.
+        # Re-salt so every bucket in the file gets its own tag.
+        salt = 0
+        while bucket_hash in used_hashes:
+            salt += 1
+            bucket_hash = hashlib.sha1(f"{key}#{salt}".encode()).hexdigest()[:8].upper()
+        used_hashes.add(bucket_hash)
 
         # Track stats
         points_range = (min(lo.points for lo in bucket), max(lo.points for lo in bucket))

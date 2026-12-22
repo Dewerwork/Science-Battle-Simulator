@@ -1240,7 +1240,7 @@ inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_st
     // Check for count prefix: "2x WeaponName" or "5x WeaponName"
     // Count represents how many models have this weapon
     u8 weapon_count = 1;
-    std::regex count_re(R"(^(\d+)x\s+)");
+    static const std::regex count_re(R"(^(\d+)x\s+)");
     std::string remaining_str(remaining);
     std::smatch count_match;
     if (std::regex_search(remaining_str, count_match, count_re)) {
@@ -1258,7 +1258,7 @@ inline std::optional<Weapon> UnitParser::parse_weapon(std::string_view weapon_st
     }
 
     // Check for range prefix: '24" WeaponName' or '12" WeaponName'
-    std::regex range_re("^(\\d+)\"\\s*");
+    static const std::regex range_re("^(\\d+)\"\\s*");
     remaining_str = std::string(remaining);
     std::smatch range_match;
     if (std::regex_search(remaining_str, range_match, range_re)) {
@@ -1352,7 +1352,7 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit, std::str
     std::smatch match;
 
     // Try format with both FID and BKT tags
-    std::regex fid_bkt_re(R"(^(.+?)\s*\[FID:([A-Fa-f0-9]{8})\]\s*\[BKT:([A-Fa-f0-9]{8})\]\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
+    static const std::regex fid_bkt_re(R"(^(.+?)\s*\[FID:([A-Fa-f0-9]{8})\]\s*\[BKT:([A-Fa-f0-9]{8})\]\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
     if (std::regex_match(line_str, match, fid_bkt_re)) {
         unit.name = Name(trim(match[1].str()));
         unit.set_faction_id(match[2].str());
@@ -1377,7 +1377,7 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit, std::str
     }
 
     // Try format with FID tag only (from merge_all_factions.py)
-    std::regex fid_re(R"(^(.+?)\s*\[FID:([A-Fa-f0-9]{8})\]\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
+    static const std::regex fid_re(R"(^(.+?)\s*\[FID:([A-Fa-f0-9]{8})\]\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
     if (std::regex_match(line_str, match, fid_re)) {
         unit.name = Name(trim(match[1].str()));
         unit.set_faction_id(match[2].str());
@@ -1401,7 +1401,7 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit, std::str
     }
 
     // Try reduced format (BKT tag only)
-    std::regex reduced_re(R"(^(.+?)\s*\[BKT:([A-Fa-f0-9]{8})\]\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
+    static const std::regex reduced_re(R"(^(.+?)\s*\[BKT:([A-Fa-f0-9]{8})\]\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
     if (std::regex_match(line_str, match, reduced_re)) {
         unit.name = Name(trim(match[1].str()));
         unit.set_bucket_hash(match[2].str());
@@ -1425,7 +1425,7 @@ inline bool UnitParser::parse_header(std::string_view line, Unit& unit, std::str
     }
 
     // Fall back to original format (no tags)
-    std::regex header_re(R"(^(.+?)\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
+    static const std::regex header_re(R"(^(.+?)\s*\[(\d+)\]\s*Q(\d)\+\s*D(\d)\+\s*\|\s*(\d+)\s*pts\s*\|\s*(.*)$)");
     if (!std::regex_match(line_str, match, header_re)) {
         return false;
     }

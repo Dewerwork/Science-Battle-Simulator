@@ -423,27 +423,33 @@ def expand_members(df: pd.DataFrame, members_file: Path, out: Path) -> pd.DataFr
     loadout in a bucket played exactly the representative's games, so it gets
     the representative's results; name, faction and points become its own.
     """
-    m = pd.read_csv(members_file, sep="\t", dtype=str, keep_default_na=False,
-                    quoting=3)
-    need = {"bkt", "rep", "faction", "faction_id", "unit", "points"}
-    if not need <= set(m.columns):
-        sys.exit(f"{members_file}: not a members file (needs columns {sorted(need)})")
-    m["bkt"] = m.bkt.str.upper()
+    if (df.bucket == "").all():
+        sys.exit("The units file has no [BKT:] tags, so --members cannot be matched. "
+                 "Use the reduced file the members list was written with.")
+    # Read in pieces and keep only the simulated buckets: the full list has over 10M
+    # rows, and after a screening round only a few thousand of its buckets played.
+    need = ["bkt", "rep", "faction", "faction_id", "unit", "points"]
+    simulated, parts, others = set(df.bucket), [], 0
+    for part in pd.read_csv(members_file, sep="\t", dtype=str, keep_default_na=False,
+                            quoting=3, chunksize=1_000_000):
+        if not set(need) <= set(part.columns):
+            sys.exit(f"{members_file}: not a members file (needs columns {need})")
+        part["bkt"] = part.bkt.str.upper()
+        hit = part.bkt.isin(simulated)
+        others += int((~hit).sum())
+        parts.append(part.loc[hit, need])
+    m = pd.concat(parts) if parts else pd.DataFrame(columns=need)
     m["points"] = pd.to_numeric(m.points, errors="coerce").fillna(0).astype(int)
     m["rep"] = m.rep == "1"
     groups = (m.groupby(["bkt", "faction", "faction_id", "unit", "points"], sort=False)
                .agg(loadouts=("rep", "size"), is_representative=("rep", "any"))
                .reset_index())
-    if (df.bucket == "").all():
-        sys.exit("The units file has no [BKT:] tags, so --members cannot be matched. "
-                 "Use the reduced file the members list was written with.")
     known = set(groups.bkt)
     missing = df[~df.bucket.isin(known)]
     if len(missing):
         sys.exit(f"{len(missing)} simulated loadouts have a bucket that is not in "
                  f"{members_file} (e.g. {missing.name.iloc[0]} [BKT:{missing.bucket.iloc[0]}]). "
                  "Was the members file written with this reduced file?")
-    unsimulated = groups[~groups.bkt.isin(set(df.bucket))]
     keep = df.drop(columns=["name", "faction_id", "faction", "points"])
     x = keep.merge(groups.rename(columns={"bkt": "bucket", "unit": "name",
                                           "faction": "member_faction"}),
@@ -458,8 +464,8 @@ def expand_members(df: pd.DataFrame, members_file: Path, out: Path) -> pd.DataFr
         {"unit_id": "Int64", "simulated_points": "Int64"}).to_csv(out / "members.csv", index=False)
     print(f"Members: {len(df)} simulated loadouts stand for {len(x)} unit/points rows "
           f"({int(groups.loadouts.sum())} original loadouts)"
-          + (f"; {len(unsimulated)} rows have no results (their loadout was excluded "
-             "from the run)" if len(unsimulated) else ""))
+          + (f"; {others} other loadouts have no results (screened out or excluded "
+             "from the run)" if others else ""))
     return x
 
 
@@ -794,21 +800,28 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
 
 # ----------------------------------------------------------------------------- head to head
 
-def bradley_terry(S: np.ndarray, M: np.ndarray, iters: int = 2000) -> np.ndarray:
+def bradley_terry(S: np.ndarray, M: np.ndarray, iters: int = 50) -> np.ndarray:
     """Strengths p with P(i beats j) = p_i / (p_i + p_j). Each unit also gets one
     virtual win and one virtual loss against an average unit, so a unit that won
-    or lost everything still gets a finite rating."""
-    p = np.ones(len(S))
+    or lost everything still gets a finite rating. Newton's method on log p: a few
+    steps, where the usual fixed-point iteration needs hundreds."""
     wins = S.sum(1) + 1.0
+    share = wins / (M.sum(1) + 2.0)
+    t = np.log(share / (1 - share))
+    diagonal = np.diag_indices(len(S))
     for _ in range(iters):
-        denom = (M / (p[:, None] + p[None, :])).sum(1) + 2.0 / (p + 1.0)
-        new = wins / denom
-        new /= np.exp(np.log(new).mean())
-        if np.max(np.abs(np.log(new) - np.log(p))) < 1e-9:
-            p = new
+        q = 1 / (1 + np.exp(t[None, :] - t[:, None]))
+        average = 1 / (1 + np.exp(-t))
+        gradient = wins - (M * q).sum(1) - 2 * average
+        weight = M * q * (1 - q)
+        hessian = -weight
+        hessian[diagonal] += weight.sum(1) + 2 * average * (1 - average)
+        step = np.linalg.solve(hessian, gradient)
+        largest = np.abs(step).max()
+        t = t + step * min(1.0, 2.0 / max(largest, 1e-300))
+        if largest < 1e-9:
             break
-        p = new
-    return p
+    return np.exp(t - t.mean())
 
 
 def fit_points_model(x: np.ndarray, y: np.ndarray, w: np.ndarray) -> np.ndarray:
@@ -930,11 +943,27 @@ def analyse_h2h(df: pd.DataFrame, pairs: dict, out: Path, pairs_csv: bool) -> di
 
     # Rock-paper-scissors: strong wins (75%+) among units within 20% of each other's points.
     close = (pts[None, :] <= 1.2 * pts[:, None]) & (pts[None, :] >= pts[:, None] / 1.2)
-    A = (off & close & (share >= 0.75)).astype(np.int64)
-    T = (A @ A) * A.T
-    n_cycles = int(T.sum() // 3)
+    def wins_at(threshold):   # A[i, j]: i beats j; T[i, k]: loops i > j > k > i
+        A = off & close & (share >= threshold)
+        f = A.astype(np.float32)   # float matmul is hundreds of times faster than integer
+        return A, (f @ f) * f.T
+    A, T = wins_at(0.75)
+    n_cycles = int(T.sum(dtype=np.float64) // 3)
+    # Only the 300 strongest loops are listed. Thousands of units have millions of
+    # loops, so list them from the highest score that still gives 300.
+    if n_cycles > 5000:
+        for threshold in (1.0, 0.95, 0.9, 0.85, 0.8):
+            A2, T2 = wins_at(threshold)
+            if T2.sum(dtype=np.float64) >= 3 * 300:
+                A, T = A2, T2
+                break
     seen, cyc = set(), []
-    for i, k in np.argwhere(T > 0)[:20000]:
+    starts = np.argwhere(T > 0)
+    if len(starts) > 20000:   # spread over all units, not just the first ones
+        starts = np.random.default_rng(0).permutation(starts)
+    for i, k in starts:
+        if len(cyc) >= 20000:
+            break
         for j in np.where(A[i] & A[:, k])[0]:
             key = tuple(sorted((int(i), int(j), int(k))))
             if key in seen:
