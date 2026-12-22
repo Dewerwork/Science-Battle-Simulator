@@ -229,6 +229,18 @@ add_executable(reduce_loadouts src/reduce_loadouts.cpp)
 target_include_directories(reduce_loadouts PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_compile_options(reduce_loadouts PRIVATE ${COMMON_FLAGS})
 
+# army_profiles - what each loadout does to each kind of enemy (army list builder)
+add_executable(army_profiles src/army_profiles.cpp)
+target_include_directories(army_profiles PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(army_profiles PRIVATE battle_core Threads::Threads)
+target_compile_options(army_profiles PRIVATE ${COMMON_FLAGS})
+
+# army_battles - simplified full games between armies (checks the army list builder)
+add_executable(army_battles src/army_battles.cpp)
+target_include_directories(army_battles PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(army_battles PRIVATE battle_core Threads::Threads)
+target_compile_options(army_battles PRIVATE ${COMMON_FLAGS})
+
 # screen_sim - every loadout against a fixed panel, best per unit to a finals file
 add_executable(screen_sim src/screen_sim.cpp)
 target_include_directories(screen_sim PRIVATE ${CMAKE_SOURCE_DIR}/include)
@@ -308,6 +320,10 @@ if(BUILD_TESTING)
         add_test(NAME army_forge_pipeline COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_army_forge_pipeline.py
             $<TARGET_FILE:test_army_forge_pipeline>)
+        add_test(NAME army_builder COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_army_builder.py $<TARGET_FILE:opr_pipeline>
+            $<TARGET_FILE:reduce_loadouts> $<TARGET_FILE:army_battles>)
+        set_tests_properties(army_builder PROPERTIES SKIP_RETURN_CODE 77)   # needs numpy and Node.js
     endif()
     add_test(NAME p0_paths COMMAND test_p0)
     # Unscripted dice; BATTLE_TEST_DICE only exposes the runner's internals.

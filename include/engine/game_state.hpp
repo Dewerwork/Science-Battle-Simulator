@@ -130,6 +130,13 @@ struct GameState {
     bool unit_a_deployed_this_round = false;  // Can't contest objectives this round
     bool unit_b_deployed_this_round = false;  // Can't contest objectives this round
 
+    // Round in which each unit was first out of action (0: still in the game)
+    u8 out_round_a = 0, out_round_b = 0;
+    void note_losses() {
+        if (!out_round_a && state_a.is_out_of_action()) out_round_a = current_round;
+        if (!out_round_b && state_b.is_out_of_action()) out_round_b = current_round;
+    }
+
     // Statistics
     GameStats stats;
 
@@ -153,6 +160,7 @@ struct GameState {
         unit_a_activated = false;
         unit_b_activated = false;
         in_melee = false;
+        out_round_a = out_round_b = 0;
         unit_a_in_reserve = false;
         unit_b_in_reserve = false;
         unit_a_deployed_this_round = false;
@@ -368,6 +376,7 @@ struct GameResult {
     GameWinner winner = GameWinner::Draw;
     GameStats stats;
     u8 rounds_played = 0;
+    u8 out_round_a = 0, out_round_b = 0;  // round each unit was lost in, 0 if it survived
     bool a_destroyed = false;
     bool b_destroyed = false;
     bool a_routed = false;
@@ -378,6 +387,8 @@ struct GameResult {
         result.stats = state.stats;
         // GameRunner advances the round after scoring, including an early finish.
         result.rounds_played = std::min<int>(MAX_ROUNDS, state.current_round - 1);
+        result.out_round_a = state.out_round_a;
+        result.out_round_b = state.out_round_b;
         result.a_destroyed = state.state_a.is_destroyed();
         result.b_destroyed = state.state_b.is_destroyed();
         result.a_routed = state.state_a.is_routed();
