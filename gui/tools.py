@@ -587,6 +587,19 @@ TOOLS: List[Tool] = [
                         "faction and points value gets its loadout's results"),
              Field("pairs", "Also write every pairing (large CSV)", FLAG, "--pairs-csv"),
          ]),
+    Tool("screening_report", ANALYZE, "Screening report (tables)", "scripts/screening_report.py",
+         SCRIPT, "Report on a screen_sim run: best build of every unit, how much the loadout "
+         "matters, factions, traits and rules of the best builds. Reads the .screen.bin, "
+         ".finalists.tsv and .panel.json next to the input. Needs numpy and pandas.",
+         fields=[
+             Field("prefix", "Screening input (.json)", FILE, None, True,
+                   filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+                   help="The file screen_sim screened, e.g. all_factions_merged.reduced.json "
+                        "(only the files screen_sim wrote next to it are read)"),
+             Field("out", "Output folder", DIR, "-o", True, "screening_out"),
+             Field("analyzer", "analyze_results program", FILE, "--analyzer",
+                   help="Blank: the build folder the GUI uses (see Settings)"),
+         ]),
     Tool("combat_bin", ANALYZE, "View combat log (.bin)", "parse_combat_bin.py", SCRIPT,
          "Read a combat .bin file, or generate a sample one.",
          fields=[

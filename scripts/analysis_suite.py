@@ -12,11 +12,15 @@ short Markdown summary. Any batch_sim format works:
 
 Per-unit tables:
 
-  units.csv              every ranked unit: stats, expected win rate for its
-                         points, value (pp above expected), fair points, tier,
-                         playstyle, rank overall and within faction
+  units.csv              every ranked unit, in rank order: win rate first, ties
+                         broken by more wounds dealt, then fewer wounds taken,
+                         then value; wounds dealt/taken, survival (share of own
+                         wounds kept), kill ratio; then the supporting value
+                         columns (expected win rate for its points, value, tier,
+                         fair points) and playstyle
   cost_curve.csv         expected win rate by points, with the binned actual mean
-  factions.csv           faction leaderboard (mean value with 95% CI, best/worst unit)
+  factions.csv           faction leaderboard by mean win rate (95% CI), damage
+                         dealt and taken, top unit; value columns alongside
   trait_effects.csv      value by class, Quality, Defense, size, wounds, range, cost
   rule_effects.csv       value with vs without each special rule, and its effect
                          when all rules, class and statline are fitted together
@@ -92,6 +96,10 @@ FACTIONS = [
 ]
 FID_TO_FACTION = {hashlib.md5(f"faction:{f}".encode()).hexdigest()[:8].upper(): f
                   for f in FACTIONS}
+
+# Ranking order: win rate, then wounds dealt, then fewest wounds taken, then value.
+RANK_KEYS = ["win_rate", "wounds_dealt", "wounds_received", "value_pp"]
+RANK_ASC = [False, False, True, False]
 
 BRACKETS = ["0-99", "100-199", "200-299", "300-399", "400-499", "500+"]
 AGG_FORMAT = "<IHH6IQQIIIHH12H4H8H16s"   # AggregatedUnitResult, 128 bytes
@@ -551,15 +559,20 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     df["fair_points"] = np.round(fair_points(df.win_rate.to_numpy(), expected, lo, hi))
     df["points_gap"] = df.fair_points - df.points
     df["tier"] = assign_tiers(df.value_pp)
-    df["rank_overall"] = df.win_rate.rank(ascending=False, method="min").astype(int)
     df["rank_value"] = df.value_pp.rank(ascending=False, method="min").astype(int)
-    df["rank_in_faction"] = df.groupby("faction").value_pp.rank(
-        ascending=False, method="min").astype(int)
+    df["kill_ratio"] = df.wounds_dealt / df.wounds_received.clip(lower=0.01)
+    # Share of its own wounds a unit still has at the end of a matchup, on average.
+    df["survival_pct"] = 100 * (1 - df.wounds_received / df.wounds.clip(lower=1)).clip(0, 1)
+    # Main ranking: win rate; ties go to more damage dealt, then less damage taken,
+    # then value for points.
+    order = df.sort_values(RANK_KEYS, ascending=RANK_ASC, na_position="last").index
+    df.loc[order, "rank_overall"] = np.arange(1, len(df) + 1)
+    df["rank_overall"] = df.rank_overall.astype(int)
+    df["rank_in_faction"] = df.groupby("faction").rank_overall.rank(method="first").astype(int)
     df["underdog_win_rate"] = 100 * df.underdog_wins / df.underdog_matchups.where(
         df.underdog_matchups > 0)
     df["overdog_win_rate"] = 100 * df.overdog_wins / df.overdog_matchups.where(
         df.overdog_matchups > 0)
-    df["kill_ratio"] = df.wounds_dealt / df.wounds_received.clip(lower=0.01)
     for name in BRACKETS:
         df[f"win_rate_vs_{name}"] = 100 * df[f"vs_{name}_wins"] / df[
             f"vs_{name}_matchups"].where(df[f"vs_{name}_matchups"] > 0)
@@ -591,16 +604,16 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
                       weapon_rules=df.weapon_rules.map(rule_text))
     unit_cols = [
         "unit_id", "name", "faction", "points", "sim_class", "quality", "defense", "models",
-        "wounds", "tough", "max_range", "shooting_damage", "melee_damage", "win_rate",
-        "expected_win_rate", "value_pp", "tier", "fair_points", "points_gap",
-        "rank_overall", "rank_value", "rank_in_faction", "matchups", "game_win_rate", "draw_rate",
-        "wounds_dealt", "wounds_received", "kill_ratio", "models_killed", "models_lost",
+        "wounds", "tough", "max_range", "shooting_damage", "melee_damage", "rank_overall",
+        "rank_in_faction", "win_rate", "game_win_rate", "wounds_dealt", "wounds_received",
+        "survival_pct", "kill_ratio", "models_killed", "models_lost", "expected_win_rate",
+        "value_pp", "rank_value", "tier", "fair_points", "points_gap", "matchups", "draw_rate",
         "objective_rounds", "underdog_win_rate", "underdog_matchups", "overdog_win_rate",
         "overdog_matchups"] + [f"win_rate_vs_{b}" for b in BRACKETS] + [
         "wounds_dealt_vs_cost", "wounds_received_vs_cost", "playstyle", "unit_rules",
         "weapon_rules"] + [c for c in ("bucket", "loadouts", "is_representative")
                            if c in df.columns and "loadouts" in df.columns]
-    units[unit_cols].sort_values("value_pp", ascending=False).round(3).to_csv(
+    units[unit_cols].sort_values("rank_overall").round(3).to_csv(
         out / "units.csv", index=False)
 
     # ---- cost_curve.csv
@@ -622,18 +635,24 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     fac = []
     for name, g in df.groupby("faction"):
         m, lo_ci, hi_ci = mean_ci(g.value_pp)
+        wm, wlo, whi = mean_ci(g.win_rate)
         best = g.loc[g.value_pp.idxmax()]
         worst = g.loc[g.value_pp.idxmin()]
+        top = g.sort_values(RANK_KEYS, ascending=RANK_ASC).iloc[0]
         fac.append(dict(
-            faction=name, units=len(g), mean_value_pp=m, ci_low=lo_ci, ci_high=hi_ci,
+            faction=name, units=len(g), mean_win_rate=wm, win_ci_low=wlo, win_ci_high=whi,
+            mean_wounds_dealt=g.wounds_dealt.mean(), mean_wounds_received=g.wounds_received.mean(),
+            mean_survival_pct=g.survival_pct.mean(), mean_points=g.points.mean(),
+            top_unit=top["name"], top_unit_points=int(top.points), top_unit_win_rate=top.win_rate,
+            most_damaging_unit=g.loc[g.wounds_dealt.idxmax()]["name"] if g.wounds_dealt.notna().any() else "",
+            mean_value_pp=m, ci_low=lo_ci, ci_high=hi_ci,
             median_value_pp=g.value_pp.median(), share_above_expected=100 * (g.value_pp > 0).mean(),
-            mean_win_rate=g.win_rate.mean(), mean_points=g.points.mean(),
             s_or_a_tier_units=int(g.tier.isin(["S", "A"]).sum()),
             melee_share=100 * (g.sim_class == "Melee").mean(),
             shooting_share=100 * (g.sim_class == "Shooting").mean(),
             best_unit=best["name"], best_value_pp=best.value_pp,
             worst_unit=worst["name"], worst_value_pp=worst.value_pp))
-    factions = pd.DataFrame(fac).sort_values("mean_value_pp", ascending=False)
+    factions = pd.DataFrame(fac).sort_values("mean_win_rate", ascending=False)
     factions.insert(0, "rank", range(1, len(factions) + 1))
     factions.round(2).to_csv(out / "factions.csv", index=False)
 
@@ -776,6 +795,10 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
 
     # ---- summary
     giant = df[df.underdog_matchups >= 50].nlargest(10, "underdog_win_rate")
+    one = lambda d: d.drop_duplicates(["name", "faction"])   # one build per unit in top lists
+    cols = ["name", "faction", "points", "win_rate", "wounds_dealt", "wounds_received",
+            "survival_pct", "value_pp"]
+    ranked = one(df.sort_values(RANK_KEYS, ascending=RANK_ASC))
     summary = dict(
         units=int(len(df)), factions=int(df.faction.nunique()),
         matchups=int(df.matchups.sum() // 2), points_min=lo, points_max=hi,
@@ -783,12 +806,17 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
         cost_curve_beta=[float(b) for b in beta],
         points_r2=float(var_rows[0]["r2"]),
         value_sd_pp=float(df.value_pp.std()),
-        top_value=df.nlargest(10, "value_pp")[["name", "faction", "points", "win_rate", "value_pp"]].round(2).to_dict("records"),
-        bottom_value=df.nsmallest(10, "value_pp")[["name", "faction", "points", "win_rate", "value_pp"]].round(2).to_dict("records"),
-        top_win_rate=df.nlargest(10, "win_rate")[["name", "faction", "points", "win_rate"]].round(2).to_dict("records"),
+        top_win_rate=ranked.head(10)[cols].round(2).to_dict("records"),
+        bottom_win_rate=ranked.tail(10)[cols].round(2).to_dict("records")[::-1],
+        most_damage=one(df.sort_values("wounds_dealt", ascending=False)).head(10)[cols].round(2).to_dict("records") if has_combat else [],
+        least_damage_taken=one(df[df.win_rate >= 50].sort_values(["wounds_received", "win_rate"], ascending=[True, False])).head(10)[cols].round(2).to_dict("records") if has_combat else [],
+        best_survival=one(df.sort_values(["survival_pct", "win_rate"], ascending=False)).head(10)[cols].round(2).to_dict("records") if has_combat else [],
+        top_value=one(df.sort_values("value_pp", ascending=False)).head(10)[cols].round(2).to_dict("records"),
+        bottom_value=one(df.sort_values("value_pp")).head(10)[cols].round(2).to_dict("records"),
         giant_killers=giant[["name", "faction", "points", "underdog_win_rate", "underdog_matchups"]].round(2).to_dict("records"),
-        best_faction=factions.iloc[0][["faction", "mean_value_pp"]].to_dict(),
-        worst_faction=factions.iloc[-1][["faction", "mean_value_pp"]].to_dict(),
+        best_faction=factions.iloc[0][["faction", "mean_win_rate", "mean_value_pp"]].to_dict(),
+        worst_faction=factions.iloc[-1][["faction", "mean_win_rate", "mean_value_pp"]].to_dict(),
+        best_value_faction=factions.loc[factions.mean_value_pp.idxmax()][["faction", "mean_value_pp"]].to_dict(),
         class_value={k: float(v) for k, v in df.groupby("sim_class").value_pp.mean().items()},
         units_without_weapons=df[~df.has_weapons].name.tolist(),
     )
@@ -1049,21 +1077,45 @@ def analyse_h2h(df: pd.DataFrame, pairs: dict, out: Path, pairs_csv: bool) -> di
 
 
 def write_markdown(out: Path, s: dict, factions, variance, rules, traits, corr) -> None:
-    lines = ["# Default-loadout analysis", "",
+    def unit_line(u, extra=""):
+        dmg = (f", deals {u['wounds_dealt']:.1f} and takes {u['wounds_received']:.1f} wounds a game"
+               if u.get("wounds_dealt") == u.get("wounds_dealt") and u.get("wounds_dealt") is not None else "")
+        return f"- {u['name']} ({u['faction']}, {u['points']} pts): {u['win_rate']:.1f}% wins{dmg}{extra}"
+    lines = ["# Battle analysis", "",
              f"{s['units']} units from {s['factions']} factions, every unit against every "
              f"unit ({s['matchups']:,} matchups, best of 3). Draw rate {s['draw_rate']:.2f}%.", "",
-             f"Points alone explain {100*s['points_r2']:.0f}% of the spread in win rate. "
-             f"'Value' is a unit's win rate minus what the cost curve expects for its points "
-             f"(SD {s['value_sd_pp']:.1f} pp).", "", "## Best value", ""]
-    lines += [f"- {u['name']} ({u['faction']}, {u['points']} pts): {u['win_rate']:.1f}% wins, "
-              f"{u['value_pp']:+.1f} pp" for u in s["top_value"]]
-    lines += ["", "## Worst value", ""]
-    lines += [f"- {u['name']} ({u['faction']}, {u['points']} pts): {u['win_rate']:.1f}% wins, "
-              f"{u['value_pp']:+.1f} pp" for u in s["bottom_value"]]
-    lines += ["", "## Factions (mean value, pp)", ""]
-    lines += [f"{int(r['rank'])}. {r.faction}: {r.mean_value_pp:+.1f} "
-              f"(95% CI {r.ci_low:+.1f} to {r.ci_high:+.1f}, {int(r.units)} units)"
+             "Units are ranked by win rate; ties go to the one that deals more damage, then the "
+             "one that takes less. Value for points is further down, as supporting analysis.", "",
+             "## Highest win rate", ""]
+    lines += [unit_line(u) for u in s["top_win_rate"]]
+    if s.get("most_damage"):
+        lines += ["", "## Most damage dealt (wounds per game)", ""]
+        lines += [unit_line(u) for u in s["most_damage"]]
+        lines += ["", "## Hardest to hurt (fewest wounds taken per game, units winning at least half)", ""]
+        lines += [unit_line(u) for u in s["least_damage_taken"]]
+        lines += ["", "## Best survival (share of own wounds left at the end)", ""]
+        lines += [unit_line(u, f", keeps {u['survival_pct']:.0f}% of its wounds") for u in s["best_survival"]]
+    lines += ["", "## Lowest win rate", ""]
+    lines += [unit_line(u) for u in s["bottom_win_rate"]]
+    lines += ["", "## Factions (mean win rate)", ""]
+    lines += [f"{int(r['rank'])}. {r.faction}: {r.mean_win_rate:.1f}% wins, avg {r.mean_points:.0f} pts"
+              + (f", deals {r.mean_wounds_dealt:.1f} / takes {r.mean_wounds_received:.1f} wounds"
+                 if r.mean_wounds_dealt == r.mean_wounds_dealt else "")
+              + f" (value {r.mean_value_pp:+.1f} pp, {int(r.units)} units)"
               for _, r in factions.iterrows()]
+    lines += ["", "Faction win rates depend on how many expensive units a faction has; "
+              "value for points below allows for that.", "",
+              "## Supporting: value for points", "",
+              f"Points alone explain {100*s['points_r2']:.0f}% of the spread in win rate. "
+              f"'Value' is a unit's win rate minus what the cost curve expects for its points "
+              f"(SD {s['value_sd_pp']:.1f} pp).", "", "### Best value", ""]
+    lines += [unit_line(u, f", {u['value_pp']:+.1f} pp") for u in s["top_value"]]
+    lines += ["", "### Worst value", ""]
+    lines += [unit_line(u, f", {u['value_pp']:+.1f} pp") for u in s["bottom_value"]]
+    fv = factions.sort_values("mean_value_pp", ascending=False)
+    lines += ["", "### Factions by value (pp)", ""]
+    lines += [f"- {r.faction}: {r.mean_value_pp:+.1f} (95% CI {r.ci_low:+.1f} to {r.ci_high:+.1f})"
+              for _, r in fv.iterrows()]
     lines += ["", "## What explains win rate", ""]
     lines += [f"- {r.layer}: R2 {r.r2:.3f} (+{r.added:.3f})" for _, r in variance.iterrows()]
     lines += ["", "## Traits", ""]
@@ -1105,8 +1157,9 @@ def main() -> None:
         s["head_to_head"] = analyse_h2h(df, pairs, out, args.pairs_csv)
         (out / "summary.json").write_text(json.dumps(s, indent=2, default=float))
     print(f"Wrote {len(list(out.glob('*.csv')))} tables, summary.md and summary.json to {out}")
-    print(f"Points explain {100*s['points_r2']:.0f}% of win rate; best faction "
-          f"{s['best_faction']['faction']}, worst {s['worst_faction']['faction']}")
+    top = s["top_win_rate"][0]
+    print(f"Top unit {top['name']} ({top['faction']}, {top['win_rate']:.1f}% wins); highest faction "
+          f"win rate {s['best_faction']['faction']}. Points explain {100*s['points_r2']:.0f}% of win rate.")
 
 
 if __name__ == "__main__":
