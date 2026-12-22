@@ -152,6 +152,10 @@ struct P2Scenarios {
             }, 40000);
             check("Takedown finishes a wounded model", std::abs(killed / 40000 - 0.1697) < 0.01, std::to_string(killed / 40000));
 
+            // Protection Feat covers the wounds of the whole attack, however many models did them.
+            expect("Protection Feat against several snipers", loss(snipers, unit("Crowd [10] Q4+ D4+ | 100pts | Protection Feat", "10x Fist (A1)"), attack),
+                   5 * 0.5 * 4 / 6. * 4 / 6.);
+
             // Deadly(3) kills one, then the rest does its 6 wounds, wherever the weapon is listed.
             const Unit wall = unit("Wall [10] Q4+ D6+ | 100pts | Tough(3)", "10x Fist (A1)");
             const Unit mixed = unit("Squad [2] Q2+ D4+ | 100pts | Fearless",
@@ -211,6 +215,22 @@ struct P2Scenarios {
         cast("Regeneration", "12 hits", {}, T + ", Regeneration", 4);
         cast("Lacerate re-rolls saves of 6", "12 hits with Lacerate", {}, T, 7);
         cast("Puncture ignores Regeneration", "12 hits with Puncture", {}, T + ", Regeneration", 6);
+        {   // Three hits that go through go for a fresh model, not for one that is nearly dead.
+            SpellDef spell;
+            spell.effect_type = SpellEffectType::DirectDamage;
+            spell.target_type = SpellTargetType::EnemyDirect;
+            spell.hits = 3;
+            spell.range = 18;
+            spell.target_model = true;
+            spell.hit_rules.ap = 4;
+            const Unit wall = unit("Wall [3] Q4+ D4+ | 100pts | Tough(3)", "3x Fist (A1)");
+            expect("Spell at one model does the most wounds", loss(caster, wall, [&](UnitView x, UnitView y) {
+                y.apply_wound_to_model(0);
+                y.apply_wound_to_model(0);
+                SpellCastResult result;
+                game.spell_caster_.apply_spell_effect(x, y, spell, result, true, 6);
+            }) - 2, 3 * 5 / 6.);
+        }
         cast("Puncture against Defense 3+", "12 hits with Puncture", {}, T, 8, "Q4+ D3+");
     }
 
@@ -314,7 +334,11 @@ struct P2Scenarios {
         check("stops outside the enemy's charge", gap(fighter, fighter, -12, 12) == 13);
         check("comes close to a shooter", gap(fighter, one("Tough(200)", "24\" Gun (A2)"), -12, 12) == 12);
         check("does not give up the objective for it", gap(fighter, fighter, -12, 4) < 12);
+        check("and outside the reach of its free move", gap(fighter, one("Tough(200), Wolfborn", "Blade (A2)"), -12, 12) == 15);
         const Unit pistols = one("Tough(200)", "12\" Pistol (A60), Blade (A200)");
+        check("does not advance for a shot it can't get", gap(pistols, fighter, -10, 12) == 13 && std::abs(int(s.pos_a)) <= 3);
+        gap(pistols, one("Tough(3), Self-Destruct(3)", "Blade (A2)"), -12, 6);
+        check("takes the marker from a Self-Destruct unit", std::abs(int(s.pos_a)) <= 3, std::to_string(int(s.pos_a)));
         check("shoots on the way in", gap(pistols, fighter, -12, 6) == 12 && s.view(false).total_wounds_remaining() < 200);
 
         const Unit runner = one("Tough(6), Hit & Run", "24\" Gun (A1)");

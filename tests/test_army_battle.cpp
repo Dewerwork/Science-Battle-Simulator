@@ -367,6 +367,19 @@ struct ArmyScenarios {
         }
     }
 
+    void own_weapons() {
+        // All weapons strike at once: a unit its Hazardous weapon kills has used the others too.
+        set(army({unit(1, "Tough(3)", "Plas (A3, Deadly(3), Hazardous), Sword (A30)")}), army({unit(1, "Tough(200)", "CCW (A1)")}));
+        f64 dealt = 0;
+        const auto start = game->s_.units;
+        for (int t = 0; t < 8000; ++t) {
+            game->s_.units = start;
+            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step); });
+            dealt += (200 - theirs().left) / 8000.;
+        }
+        CHECK(about(dealt, 30 * 0.25 + 3 * 0.5 * 5 / 6 * 3, 0.2));
+    }
+
     void closest_target() {
         // Charging past a nearer enemy is not charging the closest one, wherever the charge ends.
         set(army({unit(1, "Fearless", "CCW (A60, AP(4))")}), army({unit(1, "Tough(100)", "CCW (A1)"), unit(1, "Tough(100)", "CCW (A1)")}));
@@ -381,6 +394,9 @@ struct ArmyScenarios {
         CHECK(!game->closest_charge(0, foe(0)));
         wall(0, 13, 18, 15, Terrain::DIFFICULT);
         CHECK(game->closest_charge(0, foe(0)));
+
+        // A Teleport reaches the nearer one too, so that still is the closest.
+        CHECK(!game->closest_charge(0, foe(0), 6));
 
         const LoadoutLines warbound = unit(1, "Tough(100), Warbound", "CCW (A60)");
         f64 dealt[2] = {0, 0};
@@ -527,6 +543,7 @@ int main() {
     run("transports", &ArmyScenarios::transports);
     run("Heroes and shields", &ArmyScenarios::hero_and_shields);
     run("squad and Hero as one unit", &ArmyScenarios::one_unit);
+    run("own Hazardous weapons", &ArmyScenarios::own_weapons);
     run("closest target", &ArmyScenarios::closest_target);
     run("half strength", &ArmyScenarios::half_strength);
     run("movement", &ArmyScenarios::movement);

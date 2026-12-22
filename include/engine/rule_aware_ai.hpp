@@ -106,7 +106,13 @@ public:
         if (best_action == ActionType::Rush && state.current_round + 1 < MAX_ROUNDS && unit->shooting_damage > 0) {
             const int range = state.get_effective_shooting_range(*unit, is_unit_a);
             const int move = state.get_move_speed(*unit, is_unit_a);
-            if (range > 0 && state.distance_between() - move <= range) return ActionType::Advance;
+            const int pos = is_unit_a ? state.pos_a : state.pos_b;
+            const int foe = is_unit_a ? state.pos_b : state.pos_a;
+            const int spot = std::clamp(melee_move_target(state, is_unit_a, move), pos - move, pos + move);
+            // A unit with Self-Destruct takes both down with it, so there it is the marker that wins.
+            const bool take_marker = (is_unit_a ? state.unit_b_ptr : state.unit_a_ptr)->has_rule(RuleId::SelfDestruct) &&
+                std::abs(pos) <= OBJECTIVE_CONTROL_RANGE + 2 * move;
+            if (range > 0 && std::abs(foe - spot) <= range && !take_marker) return ActionType::Advance;
         }
 
         // Validate the chosen action is possible
@@ -346,6 +352,14 @@ public:
             !uses_ranged_plan(state, is_unit_a) && std::abs(pos) > OBJECTIVE_CONTROL_RANGE;
     }
 
+    // The most a unit may move when it is activated, before its action.
+    static int free_move(const Unit& unit) {
+        if (unit.has_rule(RuleId::Bounding)) return 4;
+        const bool wolf = unit.has_rule(RuleId::Wolfborn), blink = unit.has_rule(RuleId::RapidBlink);
+        if ((wolf && unit.has_rule(RuleId::EnhancedWolfborn)) || (blink && unit.has_rule(RuleId::EnhancedRapidBlink))) return 6;
+        return wolf || blink ? 3 : 0;
+    }
+
     // Where the melee plan heads: for the enemy, but not into the charge range of one that
     // would rather fight, as long as the spot just outside it still holds the objective.
     static int melee_move_target(const GameState& state, bool is_unit_a, int speed) {
@@ -354,11 +368,12 @@ public:
         const int foe = is_unit_a ? state.pos_b : state.pos_a;
         const Unit* enemy = is_unit_a ? state.unit_b_ptr : state.unit_a_ptr;
         if (enemy->ai_type != AIType::Melee || enemy->has_rule(RuleId::Cumbersome) || enemy->has_rule(RuleId::Immobile)) return foe;
-        const int away = pos < foe ? -1 : 1;
-        const int safe = foe + away * (state.get_charge_distance(*enemy, !is_unit_a) + 1);
-        const bool ahead = (pos - safe) * away >= 0;             // it doesn't have to step back
-        const bool enters = std::abs(foe - pos) - speed < std::abs(foe - safe);
-        return ahead && enters && std::abs(safe) <= OBJECTIVE_CONTROL_RANGE ? safe : foe;
+        const int away = pos < foe ? -1 : 1, gap = std::abs(foe - pos);
+        const int reach = state.get_charge_distance(*enemy, !is_unit_a);
+        // It never steps back, and keeps out of reach of the enemy's free move too if it can.
+        for (int keep = std::min(gap, reach + free_move(*enemy) + 1); keep > reach; --keep)
+            if (gap - speed < keep && std::abs(foe + away * keep) <= OBJECTIVE_CONTROL_RANGE) return foe + away * keep;
+        return foe;
     }
 
     // Where Hit & Run and the like ("may move by up to X inches") take the unit; its own

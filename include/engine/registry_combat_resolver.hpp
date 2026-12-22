@@ -1131,11 +1131,11 @@ private:
     // Rules are applied via registered effects, not manual if-checks.
 
 public:
-    // The model one Takedown attack goes for: a Hero first, then where it can be expected to do
-    // the most wounds (a third of its attacks get through), then whichever is closest to dying.
-    static i8 select_model(UnitView defender, bool takedown, u32 deadly = 1, u32 attacks = 1) {
+    // The model one Takedown attack goes for: a Hero first, then where it does the most wounds
+    // (`unsaved`: how many unsaved hits to expect), then whichever is closest to dying.
+    static i8 select_model(UnitView defender, bool takedown, u32 deadly = 1, u32 unsaved = 1) {
         i8 best = -1;
-        const int punch = static_cast<int>(std::max<u32>(1, (attacks + 1) / 3) * std::max<u32>(1, deadly));
+        const int punch = static_cast<int>(std::max<u32>(1, unsaved) * std::max<u32>(1, deadly));
         auto rank = [&](u8 i) {
             const int left = defender.model_remaining_wounds(i);
             return std::tuple(takedown && defender.unit->models[i].is_hero, std::min(left, punch), -left);
@@ -1254,7 +1254,7 @@ private:
         ctx.defending = defender.state;
         ctx.has_takedown = picks_model(weapon);
         const i8 target = ctx.has_takedown ? select_model(defender,weapon.has_rule(RuleId::Takedown),
-            weapon.get_rule_value(RuleId::Deadly),static_cast<u32>(models_attacking)*weapon.attacks) : -1;
+            weapon.get_rule_value(RuleId::Deadly),(static_cast<u32>(models_attacking)*weapon.attacks+1)/3) : -1;   // about a third get through
         ctx.target_count = ctx.has_takedown ? 1 : defender.alive_count();
         ctx.attacker = const_cast<Unit*>(attacker.unit);
         ctx.defender = const_cast<Unit*>(defender.unit);
@@ -2487,7 +2487,7 @@ public:
             strike.attacker = &attacker;
             const u32 unsaved = roll_automatic_hits(defender,hits,strike).wounds;
             const u32 before = result.wounds_dealt;
-            deal(unsaved,select_model(defender,true,3,attacks),3);
+            deal(unsaved,select_model(defender,true,3,unsaved),3);
             if (logger_) {
                 const char* name = shot ? "Takedown Shot" : "Takedown Strike";
                 logger_->on_rule_triggered(name, "attacks", attacks);
@@ -2805,7 +2805,7 @@ public:
         // Deadly multiplies a wound before the target rolls to ignore wounds ("takes wounds"),
         // so every multiplied wound gets its own roll. A Deadly wound stays on one model.
         const bool feat = unit.has_rule(RuleId::ProtectionFeat) && !unit.state->resources.protection_used;
-        if (feat) unit.state->resources.protection_used = true;
+        if (feat) unit.state->resources.protection_spent = true;   // it lasts for the whole attack
         const bool protect = !bypass_protected && unit.has_rule_with_modifiers(RuleId::Protected);
         const bool regen = !bypass_regeneration && unit.has_rule_with_modifiers(RuleId::Regeneration);
         const bool resist = unit.has_rule_with_modifiers(RuleId::Resistance);

@@ -520,6 +520,7 @@ private:
             f.arrived |= at(size_t(f.carrier)).arrived;     // came in with it this round
             f.carrier = -1;
         }
+        const bool nearest = plan.kind != Plan::CHARGE || closest_charge(i, size_t(plan.foe), extra_inches(f, roll)[2]);   // before Teleport and Speed Feat are spent
         const bool moving = plan.kind == Plan::ADVANCE || plan.kind == Plan::RUSH || plan.kind == Plan::CHARGE;
         if (moving) {
             const f64 usual = plan.kind == Plan::ADVANCE ? f.advance : plan.kind == Plan::RUSH ? f.rush : f.charge;
@@ -527,7 +528,6 @@ private:
             f.state.modifiers.use(RuleId::Teleport);
         }
         const f64 went = distance(f.at, plan.to);
-        const bool nearest = plan.kind != Plan::CHARGE || closest_charge(i, size_t(plan.foe));
         const f64 charged = plan.kind == Plan::CHARGE ? ArmyState::gap(f, at(size_t(plan.foe))) : 0;
         if (trace && plan.kind != Plan::HOLD)
             say(name(i), plan.kind == Plan::ADVANCE ? " advances " : plan.kind == Plan::RUSH ? " rushes " : " charges ", std::lround(went * 10) / 10.0,
@@ -1020,8 +1020,8 @@ private:
     // `count`: how many of its models attack, if some fell to their own weapons since it began.
     template <class F> CombatResult attack(size_t x, size_t y, int p, F resolve, int count = -1) {
         auto &f = at(x), &g = at(y);
-        if (count < 0) count = f.alive[size_t(p)];
-        if (!count || f.out() || g.out()) return {};
+        if (count < 0) count = f.out() ? 0 : f.alive[size_t(p)];
+        if (!count || g.out()) return {};
         const Unit& a = attacker_unit(x, p, y);
         const Unit& d = defender_unit(y, int(x));
         const bool part_of_more = f.state.modifiers.held();     // shoot_at and fight return the tokens
@@ -1248,14 +1248,15 @@ private:
         return static_cast<u16>(before - at(y).left);
     }
 
-    // Is d the closest enemy that x could charge from where it stands?
-    bool closest_charge(size_t x, size_t d) const {
+    // Is d the closest enemy that x could charge from where it stands? `extra`: inches it can
+    // be placed or moved besides the charge.
+    bool closest_charge(size_t x, size_t d, f64 extra = 0) const {
         const auto& f = s_.units[x];
         const f64 to_foe = ArmyState::gap(f, s_.units[d]);
         Point spot;
         for (size_t j = 0; j < s_.units.size(); ++j) {
             const auto& e = s_.units[j];
-            if (j != d && e.side != f.side && e.on_table() && ArmyState::gap(f, e) < to_foe - 1e-6 && s_.charge_spot(x, j, 0, spot)) return false;
+            if (j != d && e.side != f.side && e.on_table() && ArmyState::gap(f, e) < to_foe - 1e-6 && s_.charge_spot(x, j, extra, spot)) return false;
         }
         return true;
     }

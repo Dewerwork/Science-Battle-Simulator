@@ -66,8 +66,11 @@ struct UnitSimState {
         // Tokens removed for the attack being resolved; they help all of its weapons.
         bool precision_tag_spent = false, piercing_tag_spent = false;
         bool precision_spots_spent = false, piercing_spots_spent = false;
+        bool protection_spent = false;
         bool borrowed = false;    // full game: the tokens are the target's, see ArmyBattle::attack
         void remove_spent() {
+            protection_used |= protection_spent;
+            protection_spent = false;
             precision_tags = static_cast<u8>(precision_tags - precision_tag_spent);
             piercing_tags = static_cast<u8>(piercing_tags - piercing_tag_spent);
             if (precision_spots_spent) precision_spots = 0;

@@ -300,7 +300,6 @@ private:
                     const std::string_view text(spell.wording);
                     auto has = [&](std::string_view rule) { return text.find(rule) != text.npos; };
                     RegistryCombatResolver resolver(get_default_registry(),dice_,logger_);
-                    const i8 target = spell.target_model ? resolver.select_model(enemy,false,rules.has_deadly ? rules.deadly_value : 1,spell.hits) : i8(-1);
                     u32 hits = spell.hits;
 
                     // "Roll as many dice as hits to see if 'on rolls of 6' (or 1) effects trigger."
@@ -321,6 +320,9 @@ private:
                         six_hits *= spread;
                     }
 
+                    const u32 deadly = rules.has_deadly ? rules.deadly_value : 1;
+                    const u32 expected = (hits * static_cast<u32>(std::clamp(enemy.defense() + (hazardous ? std::max<int>(rules.ap, 4) : rules.ap) - 1, 1, 5)) + 3) / 6;
+                    const i8 target = spell.target_model ? resolver.select_model(enemy,false,deadly,expected) : i8(-1);
                     const bool far = distance * 2 > spell.range;
                     const bool tough = RegistryCombatResolver::tough_majority(enemy);
                     const bool weakened = enemy.is_shaken() || enemy.is_fatigued();
@@ -355,7 +357,7 @@ private:
                     const bool no_regeneration = rules.has_bane || has("Disintegrate") || has("Puncture") || has("Obliterate");
                     const auto outcome = resolver.apply_wounds(enemy,
                         saves.wounds + (rules.has_shred ? saves.ones : 0),no_regeneration,target,
-                        rules.has_deadly ? rules.deadly_value : 1,true,rules.has_rupture);
+                        deadly,true,rules.has_rupture);
                     if (hazardous) result.self_wounds = ones;
                     result.hits_dealt = static_cast<u8>(hits);
                     result.wounds_dealt = static_cast<u8>(outcome.wounds_dealt);
