@@ -764,6 +764,8 @@ private:
                     case RuleId::PiercingTarget: case RuleId::PrecisionTarget: case RuleId::Vengeance:
                     case RuleId::PrecisionSpotter: case RuleId::PiercingSpotter: case RuleId::Deathstrike:
                     case RuleId::Guardian: case RuleId::Ferocious:
+                    case RuleId::FerociousBoost: case RuleId::FerociousBoostAura:
+                    case RuleId::DevoutBoost: case RuleId::DevoutBoostAura:
                     case RuleId::Bloodborn: case RuleId::PredatorFighter: case RuleId::TargetingVisor:
                     case RuleId::Watchborn: case RuleId::Instinctive: case RuleId::Devout:
                     case RuleId::Havocbound: case RuleId::Warbound: case RuleId::Changebound:
@@ -1365,10 +1367,21 @@ private:
         // Note: Phase effects (Surge, Furious, etc.) update ctx.hits directly
         apply_all_phase_effects(CombatSubPhase::HIT_BONUSES, ctx);
         // Only original rolls trigger further effects. Fresh attacks can miss.
+        const bool ferocious_on = attacker.has_rule(RuleId::Ferocious) &&
+            (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedFerocious));
+        const bool devout_on = attacker.has_rule(RuleId::Devout) &&
+            (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedDevout));
         if ((attacker.has_rule(RuleId::TargetingVisor) && (shooting || attacker.has_rule_with_modifiers(RuleId::EnhancedTargetingVisor))) ||
-            (attacker.has_rule(RuleId::Ferocious) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedFerocious))) ||
-            (attacker.has_rule(RuleId::Devout) && (offensive || attacker.has_rule_with_modifiers(RuleId::EnhancedDevout))))
+            ferocious_on || devout_on)
             ctx.hits += hit_result.sixes;
+        // Ferocious Boost / Devout Boost: extra hits on unmodified 5-6 instead of only 6,
+        // so each unmodified 5 that hits adds one more hit (the 6s are counted above).
+        if (((ferocious_on && (attacker.has_rule_with_modifiers(RuleId::FerociousBoost) ||
+                               attacker.has_rule_with_modifiers(RuleId::FerociousBoostAura))) ||
+             (devout_on && (attacker.has_rule_with_modifiers(RuleId::DevoutBoost) ||
+                            attacker.has_rule_with_modifiers(RuleId::DevoutBoostAura)))) &&
+            int(ctx.quality_used) - ctx.hit_modifier <= 5)
+            ctx.hits += hit_result.fives;
         u32 extra = 0;
         if (attacker.has_rule(RuleId::Bloodborn)) {
             extra += hit_result.sixes;

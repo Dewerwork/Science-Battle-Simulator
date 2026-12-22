@@ -111,6 +111,15 @@ struct P2Scenarios {
         sh("Defense Debuff: target -1 Defense", "Defense Debuff", "", T, 4.0);
         sh("Defense Debuff: bearer keeps its Defense", "Hero", "", T + ", Defense Debuff", base);
         sh("Casting Buff: no to-hit bonus", "Casting Buff", "", T, base);
+        // Ferocious Boost / Devout Boost (legacy): extra hits on unmodified 5-6 instead of only 6.
+        auto fatigued = [](GameState& g) { g.view_a().state->is_fatigued = true; };
+        me("Ferocious charging: +1 hit per 6", "Ferocious", "", T, 12 * 4 / 6. * 0.5);
+        me("Ferocious Boost charging: +1 hit per 5 or 6", "Ferocious, Ferocious Boost", "", T, 12 * 5 / 6. * 0.5);
+        me("Ferocious Boost Aura charging", "Ferocious, Ferocious Boost Aura", "", T, 12 * 5 / 6. * 0.5);
+        me("Ferocious Boost striking back: no extra hits", "Ferocious, Ferocious Boost", "", T, base, false);
+        me("Ferocious Boost while Fatigued: 5s miss, no extra hit", "Ferocious, Ferocious Boost", "", T, 12 * 2 / 6. * 0.5, true, fatigued);
+        me("Ferocious Boost without Ferocious: nothing to boost", "Ferocious Boost", "", T, base);
+        me("Devout Boost charging: +1 hit per 5 or 6", "Devout, Devout Boost", "", T, 12 * 5 / 6. * 0.5);
         (void)six_rr;
 
         // ---- Dec 2026 follow-up: v3.6.1 names that reuse existing logic ----

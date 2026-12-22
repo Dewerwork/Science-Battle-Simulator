@@ -882,17 +882,10 @@ void deathstrike_effect(CombatContextCore& /*ctx*/, CombatContextExtended* ext, 
 // Category G: Enhanced Combat Modifiers & Boost Rules Effect Implementations
 // ==============================================================================
 
-void ferocious_boost_effect(CombatContextCore& ctx, CombatContextExtended* ext, u8 /*value*/) {
-    // Ferocious Boost - Extra hits on 5-6 to hit (instead of just 6)
-    // Count both 5s and 6s for bonus hits
-    u32 bonus = ctx.natural_sixes;  // Already counted 6s
-    // Note: natural_fives would need to be tracked separately if we want exact 5s
-    // For now, we double the bonus since 5-6 is twice as likely as just 6
-    ctx.hits += bonus;  // Additional bonus for the 5s (approximation)
-    if (ext) {
-        ext->bonus_hits += bonus;
-        ext->ferocious_boost_active = true;
-    }
+void ferocious_boost_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {
+    // Ferocious Boost - Ferocious extra hits on unmodified 5-6 instead of only 6.
+    // Applied in RegistryCombatResolver HIT_BONUSES next to Ferocious, which knows
+    // whether Ferocious applies and whether a 5 actually hit.
 }
 
 void changebound_boost_effect(CombatContextCore& ctx, CombatContextExtended* /*ext*/, u8 /*value*/) {
@@ -1362,7 +1355,7 @@ void defensive_growth_aura_effect(CombatContextCore& ctx, CombatContextExtended*
 void machine_fog_boost_aura_effect(CombatContextCore& ctx, CombatContextExtended* /*ext*/, u8 /*value*/) { ctx.hit_modifier -= 1; }
 void reanimation_aura_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // End round handling
 void grounded_reinforcement_aura_effect(CombatContextCore& ctx, CombatContextExtended* /*ext*/, u8 /*value*/) { ctx.ap_modifier -= 1; }
-void devout_boost_aura_effect(CombatContextCore& /*ctx*/, CombatContextExtended* ext, u8 /*value*/) { if (ext) ext->bonus_hits += 1; }  // Extra hits on 5-6
+void devout_boost_aura_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Extra hits on 5-6: applied in the resolver next to Devout
 void courage_aura_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Morale phase handling
 void hold_the_line_boost_aura_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Morale phase handling
 void rapid_rush_aura_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Movement phase handling
@@ -1429,7 +1422,7 @@ void rapid_blink_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext
 void bounding_movement_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Movement phase handling
 
 // Category W: Faction/Morale/Misc - using existing fields or stubs
-void devout_boost_effect(CombatContextCore& /*ctx*/, CombatContextExtended* ext, u8 /*value*/) { if (ext) ext->bonus_hits += 1; }  // Extra hits on 5-6
+void devout_boost_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Extra hits on 5-6: applied in the resolver next to Devout
 void mend_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Activation phase handling
 void hive_bond_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Morale phase handling
 void re_position_artillery_effect(CombatContextCore& /*ctx*/, CombatContextExtended* /*ext*/, u8 /*value*/) {}  // Movement phase handling
