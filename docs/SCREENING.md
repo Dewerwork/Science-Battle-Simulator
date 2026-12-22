@@ -20,6 +20,11 @@ python ../scripts/analysis_suite.py finals.bin all_factions_merged.reduced.final
 `--members` only matters if identical loadouts were merged across units; it gives
 the merged units their results back.
 
+The analysis suite reads the finals results, not the screening's `.screen.bin`:
+the screening results of the finalists are in `<prefix>.finalists.tsv`. In the
+finals tables, faction and rule averages describe each unit's best builds, not
+all of its builds.
+
 ## How it works
 
 - **Panel.** Each unit's cheapest, middle (median by loadout count) and most
