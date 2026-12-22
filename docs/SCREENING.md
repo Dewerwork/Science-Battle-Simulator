@@ -33,10 +33,16 @@ all of its builds.
   `--panel-only` to see the size of the run before starting it.
 - **Matches.** One best-of-3 match against each panel opponent (`-n` for more),
   alternating seats.
-- **Choosing finalists.** A curve fitted over all units (each unit counting once)
-  gives the win rate expected for a points cost. Loadouts are ranked within their
-  unit by how far their odds of winning beat that curve. Raw win rate would nearly
-  always pick the most expensive build.
+- **Choosing finalists.** The loadouts of a unit are ranked by win rate against the
+  panel. Ties go to the loadout that deals the most damage, then to the one that takes
+  the least, then to the best value for its points. Damage is wounds per game over the
+  same matches. Value is how far the odds of winning beat a curve fitted over all units
+  (each unit counting once), which gives the win rate expected for a points cost.
+- **Damage.** `.screen.bin` holds wins and draws only. The dice of a loadout are fixed
+  by the seed, so `screen_sim` plays the few loadouts that can make the cut again and
+  counts their wounds. A finished screening therefore gives new finalists in minutes:
+  run the same command again. It overwrites the finalists files, so first rename the old
+  ones if you have finals results that belong to them.
 - **Stopping and continuing.** Results are saved every few seconds. Run the same
   command again to continue. It refuses to continue with other loadouts or options;
   use `--fresh` to start over.
@@ -50,6 +56,11 @@ all of its builds.
 
 ## Limits
 
+- Within a unit, win rate mostly rises with points, so the finalists are usually among
+  its more expensive builds. `value_pp` in `<prefix>.finalists.tsv` shows how each did
+  for its cost.
+- With one match per opponent the dice move a win rate by up to about a point, so
+  builds closer than that are not clearly different. Use `-n` for more matches.
 - Results are relative to the panel. A build that beats most of the panel but
   loses to the field's best builds is only found out in the finals.
 - Describe the finals as "best of the loadouts that made the finals".

@@ -442,8 +442,9 @@ TOOLS: List[Tool] = [
          ]),
     Tool("screen_sim", SIM, "Screening round (screen_sim)", "screen_sim", EXE,
          "For loadout sets too big for all-vs-all. Every loadout plays a panel (each "
-         "unit's cheapest, middle and most expensive loadout), then the best few of each "
-         "unit for their points go to <prefix>.finalists.json. Run batch_sim on that file "
+         "unit's cheapest, middle and most expensive loadout), then the few of each "
+         "unit that win most go to <prefix>.finalists.json (ties: most damage dealt, least "
+         "damage taken, best value for points). Run batch_sim on that file "
          "for the finals. A stopped run continues when you start it again.",
          fields=[
              Field("units", "Reduced loadouts", FILE, None, True, filetypes=TXT_JSON,
