@@ -283,6 +283,7 @@ int run(const Options& opt) {
     std::unordered_map<std::string, u32> unit_index;
     std::map<std::tuple<std::string, std::string, std::string>, u64> excluded;
     u64 fingerprint = fnv(ruleset_revision);
+    u64 old_fingerprint = fnv(previous_ruleset_revision);
     for_each_slab(opt.input, 100000, [&](u64, std::vector<Loadout>& slab) {
         struct Parsed { u16 points = 0; bool armed = false; std::string issue; };
         std::vector<Parsed> parsed(slab.size());
@@ -304,7 +305,7 @@ int run(const Options& opt) {
             } else {
                 ++excluded[{l.faction, name, parsed[i].issue}];
             }
-            fingerprint = fnv(l.weapons, fnv(l.header, fnv(l.faction, fingerprint)));
+            for (u64* f : {&fingerprint, &old_fingerprint}) *f = fnv(l.weapons, fnv(l.header, fnv(l.faction, *f)));
         }
     });
     u64 total = 0;
@@ -354,7 +355,7 @@ int run(const Options& opt) {
             if (p.set) {
                 panel.push_back(*UnitParser::parse_unit(p.loadout.header, p.loadout.weapons, p.loadout.faction));
                 panel.back().unit_id = static_cast<u32>(panel.size() - 1);
-                fingerprint = fnv(p.loadout.weapons, fnv(p.loadout.header, fingerprint));
+                for (u64* f : {&fingerprint, &old_fingerprint}) *f = fnv(p.loadout.weapons, fnv(p.loadout.header, *f));
                 panel_lines.push_back(std::move(p.loadout));
             }
     picks.clear();
@@ -366,7 +367,22 @@ int run(const Options& opt) {
     if (opt.panel_only) return 0;
 
     // ---- 2. Screening
-    fingerprint = mix(fingerprint ^ mix(opt.matches) ^ mix(mix(opt.seed)));
+    for (u64* f : {&fingerprint, &old_fingerprint}) *f = mix(*f ^ mix(opt.matches) ^ mix(mix(opt.seed)));
+    // Loadout i against the whole panel. The dice depend only on i and the seed.
+    const auto screen = [&](u64 i, const Unit& unit) {
+        DiceRoller dice(mix(opt.seed ^ mix(i + 1)));
+        GameRunner runner(dice);
+        Record mine;
+        for (size_t o = 0; o < panel.size(); ++o)
+            for (u32 r = 0; r < opt.matches; ++r) {
+                // Alternate seats, so going first or second favours nobody.
+                const bool swap = (o + r) % 2;
+                const auto m = swap ? runner.run_match(panel[o], unit) : runner.run_match(unit, panel[o]);
+                if (m.overall_winner == GameWinner::Draw) ++mine.draws;
+                else if ((m.overall_winner == GameWinner::UnitB) == swap) ++mine.wins;
+            }
+        return mine;
+    };
     const std::string bin = file(".screen.bin");
     std::vector<Record> results;
     results.reserve(info.size());
@@ -374,12 +390,41 @@ int run(const Options& opt) {
         std::ifstream in(bin, std::ios::binary);
         FileHeader h;
         in.read(reinterpret_cast<char*>(&h), sizeof(h));
-        if (!in || h.magic != FileHeader{}.magic || h.fingerprint != fingerprint)
+        const bool update = in && h.magic == FileHeader{}.magic && h.fingerprint == old_fingerprint;
+        if (!in || h.magic != FileHeader{}.magic || (h.fingerprint != fingerprint && !update))
             throw std::runtime_error(bin + " is from a run with other loadouts, rules or options. "
                                      "Use --fresh to replace it, or -o for another name.");
         results.resize(std::min<u64>((fs::file_size(bin) - sizeof(h)) / sizeof(Record), info.size()));
         in.read(reinterpret_cast<char*>(results.data()), std::streamsize(results.size() * sizeof(Record)));
         in.close();
+        if (update) {
+            // Made before Buffs, Marks and Debuffs became single use. Their effect on
+            // everyone else (through the few panel opponents that have them) is far below
+            // the dice noise, so only the loadouts that have one are played again.
+            std::cout << "This screening was made before Buffs, Marks and Debuffs became single use.\n"
+                      << "Playing the loadouts that have one again and keeping the other results "
+                      << "(--fresh plays all of them again)\n" << std::flush;
+            std::atomic<u64> replayed{0};
+            start = Clock::now();
+            for_each_slab(opt.input, 100000, [&](u64 first, std::vector<Loadout>& slab) {
+                parallel_for(opt.threads, slab.size(), [&](size_t i) {
+                    if (first + i >= results.size() || !info[first + i].ranked) return;
+                    const Unit unit = *UnitParser::parse_unit(slab[i].header, slab[i].weapons, slab[i].faction);
+                    if (!changed_since_previous_ruleset(unit)) return;
+                    results[first + i] = screen(first + i, unit);
+                    ++replayed;
+                });
+            });
+            h.fingerprint = fingerprint;
+            const std::string temp = bin + ".new";   // the old file stays valid until this one is complete
+            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char*>(&h), sizeof(h));
+            out.write(reinterpret_cast<const char*>(results.data()), std::streamsize(results.size() * sizeof(Record)));
+            out.close();
+            if (!out) throw std::runtime_error("cannot write " + temp + " (disk full?)");
+            fs::rename(temp, bin);
+            std::cout << "  " << replayed << " loadouts played again in " << duration(since(start)) << "\n";
+        }
         fs::resize_file(bin, sizeof(h) + results.size() * sizeof(Record));   // drop a half-written record
         std::cout << "Continuing: " << results.size() << " of " << info.size() << " loadouts already done\n";
     } else {
@@ -406,18 +451,7 @@ int run(const Options& opt) {
                 const size_t i = k + skip;
                 if (!info[first + i].ranked) return;
                 const Unit unit = *UnitParser::parse_unit(slab[i].header, slab[i].weapons, slab[i].faction);
-                DiceRoller dice(mix(opt.seed ^ mix(first + i + 1)));
-                GameRunner runner(dice);
-                Record mine;   // not rec[i]: neighbours share its cache line with other threads
-                for (size_t o = 0; o < panel.size(); ++o)
-                    for (u32 r = 0; r < opt.matches; ++r) {
-                        // Alternate seats, so going first or second favours nobody.
-                        const bool swap = (o + r) % 2;
-                        const auto m = swap ? runner.run_match(panel[o], unit) : runner.run_match(unit, panel[o]);
-                        if (m.overall_winner == GameWinner::Draw) ++mine.draws;
-                        else if ((m.overall_winner == GameWinner::UnitB) == swap) ++mine.wins;
-                    }
-                rec[i] = mine;
+                rec[i] = screen(first + i, unit);
             });
             out.write(reinterpret_cast<const char*>(rec.data() + skip),
                       std::streamsize((rec.size() - skip) * sizeof(Record)));
