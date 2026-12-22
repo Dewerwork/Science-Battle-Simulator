@@ -224,10 +224,10 @@ private:
         spell_caster_.process_spell_phase(caster,opponent,127,a);
     }
 
-    void cast(UnitView caster, UnitView enemy, i8 distance, bool a, bool before_moving = false) {
+    void cast(UnitView caster, UnitView enemy, i8 distance, bool a, ActionType before = ActionType::Idle) {
         const auto wounds = enemy.total_wounds_remaining();
         const auto count = enemy.alive_count();
-        spell_caster_.process_spell_phase(caster,enemy,distance,a,before_moving);
+        spell_caster_.process_spell_phase(caster,enemy,distance,a,before);
         if (enemy.state->push_pending) {
             state_.withdraw(!a,6);
             enemy.state->controlled = true;
@@ -571,7 +571,7 @@ private:
         if (unit.is_caster() && !unit.is_shaken() && state_.present(!is_unit_a)) {
             const ActionType plan = RuleAwareAI::decide_action(state_, is_unit_a);
             if (plan == ActionType::Advance || plan == ActionType::Rush)
-                cast(unit,enemy,state_.distance_between(),is_unit_a,true);
+                cast(unit,enemy,state_.distance_between(),is_unit_a,plan);
         }
         // Reanimation: roll a die per lost wound/model; each 5+ restores one.
         if (unit.has_rule(RuleId::ReanimationAura)) reanimate(unit);

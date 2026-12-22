@@ -327,6 +327,21 @@ struct ArmyScenarios {
         CHECK(mine(1).carrier < 0 && mine(1).arrived);
     }
 
+    void hero_and_shields() {
+        // A joined Hero uses its unit's Defense and doesn't count for how many have a shield.
+        const LoadoutLines squad = unit(3, "Tough(3), 2x Defense(2)", "3x CCW (A1)", "Q3+ D3+"), leader = unit(1, "Tough(3), Hero", "CCW (A1)", "Q3+ D5+");
+        for (const bool joined : {false, true}) {
+            std::vector<ArmyUnit> side;
+            side.push_back(make_army_unit(squad, joined ? &leader : nullptr));
+            set(std::move(side), army({unit(5, "Fearless", "5x CCW (A1)")}));
+            CHECK(mine().state.alive_count == 3 + int(joined) && mine().defense() == 2);
+            CHECK(UnitView(&mine().target_unit(), &mine().state).defense() == 2);
+        }
+        // One Weapon Team hardly makes a squad wider.
+        set(army({unit(10, "Fearless", "10x CCW (A1)"), unit(10, "1x Tough(3)", "10x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        CHECK(mine(1).radius > mine(0).radius && mine(1).radius < 1.1 * mine(0).radius);
+    }
+
     void half_strength() {
         // Three of five models left is more than half, whatever wounds they carry.
         set(army({unit(5, "Tough(3)", "5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
@@ -455,6 +470,7 @@ int main() {
     run("melee", &ArmyScenarios::melee);
     run("marks and buffs", &ArmyScenarios::marks_and_buffs);
     run("transports", &ArmyScenarios::transports);
+    run("Heroes and shields", &ArmyScenarios::hero_and_shields);
     run("half strength", &ArmyScenarios::half_strength);
     run("movement", &ArmyScenarios::movement);
     run("whole games", &ArmyScenarios::whole_games);

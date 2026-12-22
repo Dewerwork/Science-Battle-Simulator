@@ -338,23 +338,51 @@ struct Unit {
             weapons[index - 1].name.view() == w.name.view() ? static_cast<u8>(index - 1) : index;
     }
 
-    // Decides which models hold which weapons. Within the ranged and the melee weapons, the
-    // rarest go first, to the models that are removed last (the better one if two are as rare).
+    // Decides which models hold which weapons. The rarest go first, to the models that are
+    // removed last. What isn't known exactly (a loadout only lists how many of each there are)
+    // follows what Army Forge can build:
+    // - The melee profile of an Assault weapon is on the same model as its ranged one.
+    // - A model that swapped its shield for a gun has no shield, so guns start after the shields.
+    // - The tougher model of a Weapon Team holds the gun with the longest range.
+    // - Weapons that only differ in name count as one.
     void hand_out_weapons() {
+        struct Lot { u8 index; int copies; double damage; std::array<u32, MAX_RULES_PER_ENTITY + 1> profile; };
+        const auto profile = [&](const Weapon& w) {
+            std::array<u32, MAX_RULES_PER_ENTITY + 1> key{};
+            key[0] = u32(w.range) << 16 | u32(w.attacks) << 8 | w.ap;
+            for (u8 r = 0; r < w.rule_count; ++r) key[r + 1u] = u32(w.rules[r].id) << 8 | w.rules[r].value;
+            std::sort(key.begin() + 1, key.begin() + 1 + w.rule_count);
+            return key;
+        };
+        const bool shields = shield_count && shield_count < model_count;
+        int teams = 0;
+        for (u8 m = 0; m < model_count; ++m) teams += models[m].tougher;
         for (const bool melee : {false, true}) {
-            std::array<u8, MAX_WEAPONS_PER_MODEL * 2> order{};
+            std::array<Lot, MAX_WEAPONS_PER_MODEL * 2> lots{};
             u8 n = 0;
-            for (u8 i = 0; i < weapon_count; ++i) if (weapons[i].is_melee() == melee) order[n++] = i;
-            std::sort(order.begin(), order.begin() + n, [&](u8 a, u8 b) {
-                const double x = mean_damage(weapons[a]), y = mean_damage(weapons[b]);
-                return weapons[a].count != weapons[b].count ? weapons[a].count < weapons[b].count : x != y ? x > y : a < b;
+            for (u8 i = 0; i < weapon_count; ++i)
+                if (weapons[i].is_melee() == melee && main_profile(i) == i)
+                    lots[n++] = {i, 0, mean_damage(weapons[i]), profile(weapons[i])};
+            for (u8 i = 0; i < n; ++i)
+                for (u8 k = 0; k < n; ++k)
+                    if (lots[i].profile == lots[k].profile) lots[i].copies += weapons[lots[k].index].count;
+            std::sort(lots.begin(), lots.begin() + n, [&](const Lot& a, const Lot& b) {
+                const Weapon &x = weapons[a.index], &y = weapons[b.index];
+                if (!melee && x.range != y.range && a.copies <= teams && b.copies <= teams) return x.range > y.range;
+                if (shields && !melee && x.has_rule(RuleId::Assault) != y.has_rule(RuleId::Assault)) return y.has_rule(RuleId::Assault);
+                if (shields && melee && a.damage != b.damage) return a.damage < b.damage;   // the spare weapon goes with the gun
+                if (a.copies != b.copies) return a.copies < b.copies;
+                if (a.damage != b.damage) return a.damage > b.damage;
+                if (a.profile != b.profile) return a.profile < b.profile;
+                return a.index < b.index;
             });
-            int next = 0;
+            int next = shields ? shield_count : 0;
             for (u8 i = 0; i < n; ++i) {
-                weapons[order[i]].first = static_cast<u8>(model_count ? next % model_count : 0);
-                next += weapons[order[i]].count;
+                weapons[lots[i].index].first = static_cast<u8>(model_count ? next % model_count : 0);
+                next += weapons[lots[i].index].count;
             }
         }
+        for (u8 i = 0; i < weapon_count; ++i) weapons[i].first = weapons[main_profile(i)].first;
     }
 
     const Weapon& get_weapon(u8 index) const {

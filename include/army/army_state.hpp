@@ -71,7 +71,7 @@ struct Fighter {
     }
     // A Hero uses its unit's Defense and rules when attacked, until the rest are dead.
     const Unit& target_unit() const { return kit->part_count > 1 && !alive[0] ? *part(1).unit : kit->body; }
-    u8 defense() const { return target_unit().defense_of(state.alive_count); }
+    u8 defense() const { return target_unit().defense_of(alive[0] ? alive[0] : state.alive_count); }
     const Unit* hero() const {
         for (int p = kit->part_count - 1; p >= 0; --p)
             if (alive[size_t(p)] && part(p).unit->has_rule(RuleId::Hero)) return part(p).unit;
@@ -95,17 +95,21 @@ public:
         f.alive = {};
         f.left = 0;
         f.base = 0;
+        f64 area = 0;
         const auto& body = f.kit->body;
         for (int p = 0; p < f.kit->part_count; ++p)
             for (u8 m = f.part(p).first; m < f.part(p).first + f.part(p).count; ++m)
                 if (f.state.models[m].is_alive()) {
                     ++f.alive[size_t(p)];
                     f.left += body.models[m].tough - f.state.models[m].wounds_taken;
-                    f.base = std::max(f.base, base_radius(body.models[m].tough));
+                    const f64 r = base_radius(body.models[m].tough);
+                    f.base = std::max(f.base, r);
+                    area += r * r;
                 }
         f.state.alive_count = static_cast<u8>(f.alive[0] + f.alive[1]);
+        f.state.table.heroes = f.alive[0] ? f.alive[1] : u8(0);
         if (!f.state.alive_count) return;
-        f.radius = f.state.alive_count == 1 ? f.base : f.base * 1.25 * std::sqrt(f64(f.state.alive_count));
+        f.radius = f.state.alive_count == 1 ? f.base : 1.25 * std::sqrt(area);
         f.advance = f.rush = f.charge = 99;
         for (int p = 0; p < f.kit->part_count; ++p) {
             if (!f.alive[size_t(p)]) continue;

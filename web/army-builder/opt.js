@@ -60,6 +60,8 @@ function optimize(pool, lim, opts) {
   return best && { list: best, score: bestScore, tops, ...attach(best, lim, bonus) };
 }
 const AURA = /(?:^|, )([^,]*? Aura)(?=,|$)/g;
+/** Wounds added by single tougher models, such as a Weapon Team listed as "1x Tough(3)". */
+const tougher = (rules, tough) => [...rules.matchAll(/(?:^|, )(\d+)x Tough\((\d+)\)/g)].reduce((s, m) => s + m[1] * (m[2] - tough), 0);
 /** Units of one faction, valued for a slider position from 0 (surviving) over 0.5 (winning) to 1 (damaging). */
 function valuedPool(data, faction, points, slider, leaveOut = []) {
   const S = data.sizes[points], pool = [];
@@ -68,7 +70,7 @@ function valuedPool(data, faction, points, slider, leaveOut = []) {
     if (a[0] !== faction || out.has(a[1])) return;
     const s = slider * 2, v = s < 1 ? (1 - s) * S.surv[i] + s * S.win[i] : (2 - s) * S.win[i] + (s - 1) * S.kill[i];
     const rules = a[2].split("|")[2].trim();
-    pool.push({ i, u: a[1], head: a[2], rules, weapons: a[3], p: a[4], n: a[5], t: a[6], w: a[5] * a[6], hero: !!a[7], uniq: !!a[8],
+    pool.push({ i, u: a[1], head: a[2], rules, weapons: a[3], p: a[4], n: a[5], t: a[6], w: a[5] * a[6] + tougher(rules, a[6]), hero: !!a[7], uniq: !!a[8],
       double: !!a[9], kind: a[10], kills: a[11], hold: a[12], left: a[13], v, win: S.win[i], surv: S.surv[i], kill: S.kill[i],
       auras: a[7] ? [...rules.matchAll(AURA)].map(m => m[1]) : [] });
   });

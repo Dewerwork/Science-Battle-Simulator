@@ -173,6 +173,32 @@ struct P2Scenarios {
             total += team.models[size_t(i)].tough;
         }
         check("a Weapon Team is one Tough(3) model", tough == 1 && total == 7);
+
+        // Who holds what: `alive` models left, the last ones.
+        auto held = [](const Unit& u, const char* weapon, int alive) {
+            for (int i = 0; i < u.weapon_count; ++i)
+                if (u.weapons[size_t(i)].name.view() == weapon) return int(u.weapons[size_t(i)].held(static_cast<u8>(alive), u.model_count));
+            throw std::runtime_error(std::string("no weapon ") + weapon);
+        };
+        const Unit mixed = unit("Destroyers [3] Q3+ D3+ | 200pts | 1x Defense(2), Tough(3)",
+                                "2x Hand Weapon (A1), Energy Fist (A3, AP(2)), 18\" Rifle (A3), 30\" Gatling (A6)");
+        check("the model with a shield has no gun", !held(mixed, "Rifle", 1) && !held(mixed, "Gatling", 1) &&
+              held(mixed, "Energy Fist", 1) == 1 && held(mixed, "Rifle", 3) == 1 && held(mixed, "Gatling", 3) == 1);
+        const Unit infantry = unit("Infantry [10] Q5+ D5+ | 140pts | 1x Tough(3)",
+                                   "10x Strike (A1), 7x 24\" Rifle (A1), 18\" Shredder (A3, AP(4)), 24\" Plasma (A2, AP(4)), 30\" Mortar (A1)");
+        check("the Weapon Team holds the team's gun", held(infantry, "Mortar", 1) == 1 && !held(infantry, "Plasma", 1));
+        const Unit pistols = unit("Raiders [5] Q4+ D4+ | 100pts | Fearless",
+                                  "12\" Pistol (A1, Assault), 4x 12\" Carbine (A1, Assault), 2x Axe (A1), 3x Sword (A1)");
+        bool same = true;
+        for (int i = 0; i < pistols.weapon_count; ++i)
+            same &= pistols.weapons[size_t(i)].first == pistols.weapons[pistols.main_profile(static_cast<u8>(i))].first;
+        check("an Assault weapon is on one model, shooting and in melee", same);
+        const Unit split = unit("Raiders [5] Q4+ D4+ | 100pts | Fearless", "24\" Gun (A1), 24\" Sgt. Gun (A1), 3x 24\" Rifle (A2)");
+        const Unit merged = unit("Raiders [5] Q4+ D4+ | 100pts | Fearless", "2x 24\" Gun (A1), 3x 24\" Rifle (A2)");
+        for (int alive = 1; alive <= 5; ++alive)
+            same &= held(split, "Rifle", alive) == held(merged, "Rifle", alive) &&
+                held(split, "Gun", alive) + held(split, "Sgt. Gun", alive) == held(merged, "Gun", alive);
+        check("a weapon's name doesn't change who holds it", same);
     }
 
     // How often the unit charges an enemy `gap` inches away when nothing holds the objective.
@@ -213,6 +239,14 @@ struct P2Scenarios {
             s.next_round();
         }
         check("a Cumbersome gun walks to a free objective", std::abs(int(s.pos_a)) <= 3, std::to_string(int(s.pos_a)));
+
+        // Before a Rush only a spell that makes the Rush longer, before an Advance the same.
+        SpellDef advance, rush;
+        advance.advance = 4;
+        rush.rush = 6;
+        advance.target_type = rush.target_type = SpellTargetType::FriendlyBuff;
+        check("movement spells fit the move", SpellCaster::helps(advance, ActionType::Advance) && !SpellCaster::helps(advance, ActionType::Rush) &&
+              SpellCaster::helps(rush, ActionType::Rush) && !SpellCaster::helps(rush, ActionType::Advance));
 
         const Unit runner = one("Tough(6), Hit & Run", "24\" Gun (A1)");
         s.init(runner, far);

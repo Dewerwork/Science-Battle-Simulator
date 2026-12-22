@@ -50,6 +50,8 @@ std::string effect(const Unit& base, const Unit& u) {
     if (!u.input_issue.view().empty()) parts.push_back("!" + std::string(u.input_issue.view()));
     if (u.quality != base.quality) parts.push_back("Q=" + val(u.quality));
     if (u.defense != base.defense) parts.push_back("D=" + val(u.defense));
+    if (u.shield_count) parts.push_back("DS=" + val(u.shield_count) + "x" + val(u.shield_defense));
+    if (const auto& last = u.models[u.model_count - 1u]; last.tougher) parts.push_back("TS=" + val(last.tough));
     if (u.models[0].tough != base.models[0].tough) parts.push_back("T=" + val(u.models[0].tough));
     for (u8 i = 0; i < u.rule_count; ++i) {
         bool had = false;

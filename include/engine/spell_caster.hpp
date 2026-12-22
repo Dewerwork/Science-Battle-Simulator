@@ -54,10 +54,10 @@ public:
         UnitView& enemy,
         i8 distance,
         bool is_caster_unit_a,
-        bool before_moving = false   // only spells that make this move longer; the rest wait
+        ActionType before = ActionType::Idle   // Advance or Rush: only spells that make that move longer
     ) {
         if (!caster.is_caster() || caster.is_shaken() || caster.state->cast_window) return 0;
-        if (!before_moving) caster.state->cast_window = true;
+        if (before == ActionType::Idle) caster.state->cast_window = true;
         if (caster.spell_tokens() == 0) return 0;
         if (caster.is_out_of_action()) return 0;
 
@@ -72,7 +72,7 @@ public:
         // AI spell selection loop: keep casting until out of tokens or no valid spells
         while (caster.spell_tokens() > 0 && !caster.is_out_of_action()) {
             // Select best spell using AI priority
-            i8 selected_spell = select_spell_ai(caster, *spell_list, enemy.is_out_of_action() ? 127 : distance, before_moving);
+            i8 selected_spell = select_spell_ai(caster, *spell_list, enemy.is_out_of_action() ? 127 : distance, before);
             if (selected_spell < 0) break;  // No valid spell found
 
             const SpellDef* spell = spell_list->get_spell(static_cast<u8>(selected_spell));
@@ -119,7 +119,7 @@ private:
         const UnitView& caster,
         const FactionSpellList& spell_list,
         i8 distance,
-        bool before_moving = false
+        ActionType before = ActionType::Idle
     ) {
         u8 tokens = caster.spell_tokens();
         i8 best_direct = -1;
@@ -150,8 +150,8 @@ private:
             // Check range for enemy-targeting spells
             bool in_range = (spell->range >= static_cast<u8>(distance));
 
-            if (before_moving) {
-                if (helps_moving(*spell)) return i;
+            if (before != ActionType::Idle) {
+                if (helps(*spell, before)) return i;
                 continue;
             }
             if (spell->is_direct_damage() && in_range) {
@@ -182,8 +182,8 @@ private:
         return -1;  // No valid spell
     }
 
-    static bool helps_moving(const SpellDef& spell) {
-        return spell.targets_self() && (spell.speed > 0 || spell.advance || spell.rush);
+    static bool helps(const SpellDef& spell, ActionType move) {
+        return spell.targets_self() && (spell.speed > 0 || (move == ActionType::Rush ? spell.rush : spell.advance));
     }
 
     // Attempt to cast a spell

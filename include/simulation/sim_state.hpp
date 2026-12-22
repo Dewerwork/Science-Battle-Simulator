@@ -37,6 +37,7 @@ struct TableState {
     bool grounded_defense = false, grounded_evasion = false;
     u8 morale_quality = 0;      // a Hero's Quality used for morale, 0 for the unit's own
     u32 ignores_cover = 0;      // bit per weapon index
+    u8 heroes = 0;              // joined Heroes among the living, who use their unit's Defense
     u8 crew = 0;                // models the attacking part started with (a joined Hero is its own part)
 };
 
@@ -260,7 +261,10 @@ struct UnitView {
     u16 points_cost() const { return unit->points_cost; }
     u8 model_count() const { return unit->model_count; }
     u8 quality() const { return unit->quality; }
-    u8 defense() const { return unit->defense_of(state->alive_count); }
+    u8 defense() const {
+        const u8 alive = state->alive_count, heroes = state->table.heroes;
+        return unit->defense_of(alive > heroes ? static_cast<u8>(alive - heroes) : alive);
+    }
     u8 max_range() const { return unit->max_range; }
     // Effective max range includes Darkborn bonus (+3" when shooting)
     u8 effective_max_range() const {
