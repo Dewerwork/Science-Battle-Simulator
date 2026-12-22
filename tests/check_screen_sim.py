@@ -84,7 +84,25 @@ with tempfile.TemporaryDirectory() as tmp:
     table = list(csv.DictReader(open(f"{out}.finalists.tsv", encoding="utf-8", newline=""),
                                 delimiter="\t", quoting=csv.QUOTE_NONE))
     top = [r for r in table if r["unit"] == "Beast" and r["rank_in_unit"] == "1"]
-    assert len(top) == 1 and top[0]["points"] == "140", top   # best for its points, not the priciest
+    assert len(top) == 1 and top[0]["points"] == "140", top   # the 20-attack build wins most
+
+    # Finalists: most wins, then damage dealt, damage taken, value for points. Few
+    # opponents and one match each, so many builds tie on wins.
+    crowd = [l for k in range(60) for l in loadout("Crowd", 100 + k, 4 + k % 5)] + loadout("Loner", 90, 3)
+    tied = tmp / "tied.json"
+    tied.write_text(json.dumps({"factions": [{"name": "GF - One", "units": crowd}]}), encoding="utf-8")
+    read = lambda p: list(csv.DictReader(open(p, encoding="utf-8", newline=""),  # noqa: E731
+                                         delimiter="\t", quoting=csv.QUOTE_NONE))
+    run(screen, tied, "-o", tmp / "all", "--top", 100)
+    run(screen, tied, "-o", tmp / "few", "--top", 5)
+    ranked = sorted((r for r in read(tmp / "all.finalists.tsv") if r["unit"] == "Crowd"),
+                    key=lambda r: int(r["rank_in_unit"]))
+    assert len(ranked) == 60 and len({r["win_rate"] for r in ranked}) < 60, ranked
+    keys = [(-float(r["win_rate"]), -float(r["damage_dealt"]), float(r["damage_taken"])) for r in ranked]
+    assert keys == sorted(keys), keys
+    few = sorted((r for r in read(tmp / "few.finalists.tsv") if r["unit"] == "Crowd"),
+                 key=lambda r: int(r["rank_in_unit"]))
+    assert few == ranked[:5], (few, ranked[:5])               # the shortlist drops nobody it shouldn't
 
     # Same seed, other thread count: identical results.
     run(screen, src, "-o", tmp / "again", "--top", 2, "-n", 4, "-t", 1)
