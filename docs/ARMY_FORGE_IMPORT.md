@@ -53,6 +53,15 @@ each upgrade group taken from Army Forge:
 | `affects` | which models/items: `all`, `any`, `exactly N`, `up to N` |
 | `select`  | how many options may be picked: `any`, `exactly N`, `up to N` |
 
+Units and options also carry `gear`: each weapon and item whole, so an item that is
+replaced takes its rules and weapons with it.
+
+`opr_pipeline` takes upgrades one at a time, like a player in Army Forge, and checks each
+against what the unit carries at that moment. A weapon can only be replaced while the unit
+has it, "replace all" changes the models that still have the weapon, and Tough from
+equipment adds up. All 48 books give 2.36 million loadouts; combining the groups freely
+gave 10.56 million, most of them impossible.
+
 When `variant` is present `opr_pipeline` uses these fields instead of guessing from the
 header text. PDF-parser output has no `variant` and expands exactly as before.
 
@@ -69,11 +78,9 @@ defense stat.
 
 ## Known limits
 
-- Upgrade groups are still expanded independently, so two groups that replace the same item
-  can both be applied in one loadout (pre-existing pipeline behaviour).
-- Rules are never removed: replacing a Combat Shield keeps its `Defense(X)`.
-- Duplicate rule strings are de-duplicated, so a hero with Tough(3) who takes a Combat Bike
-  (Tough(3)) ends up with Tough(3), not Tough(6).
+- A `*_units.json` made before December 22, 2026 has no `gear`, so its upgrade groups are
+  combined freely and most of the loadouts can't really be built. Import again.
+- A rule from equipment that one model carries counts for its whole unit, except Tough.
 - Several v3.6.1 rule names in Army Forge data are not in the parser's rule map yet (for
   example Assault, Ignores Cover, Spell Amplifier, Transport). Loadouts with them parse but
   are flagged as unrankable via `Unit::input_issue`.

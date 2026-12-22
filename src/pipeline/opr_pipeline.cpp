@@ -5,6 +5,7 @@
  */
 
 #include "pipeline/opr_pipeline.hpp"
+#include "pipeline/legal_loadouts.hpp"
 #include <iostream>
 #include <algorithm>
 #include <numeric>
@@ -208,6 +209,55 @@ OprPipeline::OprPipeline(const PipelineConfig& config)
 // Load Units from JSON
 // ==============================================================================
 
+namespace {
+
+WeaponData parse_weapon_object(const JsonValue& w) {
+    WeaponData weapon;
+    weapon.count = static_cast<int>(w.get<int64_t>("count", 1));
+    weapon.name = w.get<std::string>("name", "");
+    weapon.attacks = static_cast<int>(w.get<int64_t>("attacks", 0));
+    if (w.contains("range") && !w["range"].is_null()) {
+        weapon.range = std::to_string(w["range"].as_int()) + "\"";
+    } else {
+        weapon.range = "-";
+    }
+    if (w.contains("ap") && !w["ap"].is_null()) {
+        weapon.ap = static_cast<int>(w["ap"].as_int());
+    }
+    if (w.contains("special_rules") && w["special_rules"].is_array()) {
+        for (const auto& rule : w["special_rules"].as_array()) {
+            if (rule.is_string()) weapon.special_rules.push_back(rule.as_string());
+        }
+    }
+    return weapon;
+}
+
+std::vector<std::string> parse_strings(const JsonValue& list) {
+    std::vector<std::string> out;
+    for (const auto& s : list.as_array()) {
+        if (s.is_string()) out.push_back(s.as_string());
+    }
+    return out;
+}
+
+std::vector<GearData> parse_gear(const JsonValue& list) {
+    std::vector<GearData> out;
+    for (const auto& g : list.as_array()) {
+        GearData gear;
+        gear.kind = g.get<std::string>("kind", "");
+        gear.name = g.get<std::string>("name", "");
+        gear.count = static_cast<int>(g.get<int64_t>("count", 1));
+        if (g.contains("rules")) gear.rules = parse_strings(g["rules"]);
+        if (g.contains("weapons")) {
+            for (const auto& w : g["weapons"].as_array()) gear.weapons.push_back(parse_weapon_object(w));
+        }
+        out.push_back(std::move(gear));
+    }
+    return out;
+}
+
+} // anonymous namespace
+
 std::vector<UnitData> OprPipeline::load_units_from_json(const std::filesystem::path& json_path) {
     std::ifstream file(json_path);
     if (!file.is_open()) {
@@ -287,6 +337,12 @@ std::vector<UnitData> OprPipeline::load_units_from_json(const std::filesystem::p
             }
         }
 
+        if (u.contains("gear") && u.contains("own_rules")) {
+            unit.gear = parse_gear(u["gear"]);
+            unit.own_rules = parse_strings(u["own_rules"]);
+            unit.has_gear = true;
+        }
+
         // Upgrade groups
         if (u.contains("upgrade_groups") && u["upgrade_groups"].is_array()) {
             for (const auto& ug : u["upgrade_groups"].as_array()) {
@@ -311,6 +367,8 @@ std::vector<UnitData> OprPipeline::load_units_from_json(const std::filesystem::p
                 };
                 read_count_spec("affects", group.affects_type, group.affects_value);
                 read_count_spec("select", group.select_type, group.select_value);
+                group.limit = ug.get<std::string>("limit", "");
+                group.model = ug.contains("model") && ug["model"].as_bool();
 
                 if (ug.contains("options") && ug["options"].is_array()) {
                     for (const auto& opt : ug["options"].as_array()) {
@@ -318,31 +376,7 @@ std::vector<UnitData> OprPipeline::load_units_from_json(const std::filesystem::p
                         option.text = opt.get<std::string>("text", "");
                         option.pts = static_cast<int>(opt.get<int64_t>("cost", 0));
 
-                        // Parse weapons - support both new format (weapons array) and legacy format (weapon singular)
-                        auto parse_weapon_object = [](const auto& w) -> WeaponData {
-                            WeaponData weapon;
-                            weapon.count = static_cast<int>(w.template get<int64_t>("count", 1));
-                            weapon.name = w.template get<std::string>("name", "");
-                            weapon.attacks = static_cast<int>(w.template get<int64_t>("attacks", 0));
-                            if (w.contains("range") && !w["range"].is_null()) {
-                                int64_t rng = w["range"].as_int();
-                                weapon.range = std::to_string(rng) + "\"";
-                            } else {
-                                weapon.range = "-";
-                            }
-                            if (w.contains("ap") && !w["ap"].is_null()) {
-                                weapon.ap = static_cast<int>(w["ap"].as_int());
-                            }
-                            if (w.contains("special_rules") && w["special_rules"].is_array()) {
-                                for (const auto& rule : w["special_rules"].as_array()) {
-                                    if (rule.is_string()) {
-                                        weapon.special_rules.push_back(rule.as_string());
-                                    }
-                                }
-                            }
-                            return weapon;
-                        };
-
+                        // Weapons: an array, or a single object in the legacy format
                         if (opt.contains("weapons") && opt["weapons"].is_array()) {
                             // New format: weapons array
                             for (const auto& w : opt["weapons"].as_array()) {
@@ -352,6 +386,8 @@ std::vector<UnitData> OprPipeline::load_units_from_json(const std::filesystem::p
                             // Legacy format: single weapon object - convert to array
                             option.weapons.push_back(parse_weapon_object(opt["weapon"]));
                         }
+
+                        if (opt.contains("gear")) option.gear = parse_gear(opt["gear"]);
 
                         // Parse rules_granted if present
                         if (opt.contains("rules_granted") && opt["rules_granted"].is_array()) {
@@ -1360,13 +1396,19 @@ RawLoadout OprPipeline::build_raw_loadout(
 
     std::vector<std::string> all_rules = base_rules;
     all_rules.insert(all_rules.end(), add_rules.begin(), add_rules.end());
-    auto rules_sig = normalize_rules(all_rules);
-
     std::map<std::string, int> weapons = base_weapons;
     for (const auto& [k, dv] : weapon_delta) {
         weapons[k] += dv;
         if (weapons[k] < 0) weapons[k] = 0;
     }
+    return finish_raw_loadout(unit, combo_idx, points, all_rules, weapons);
+}
+
+RawLoadout OprPipeline::finish_raw_loadout(
+    const UnitData& unit, size_t combo_idx, int points,
+    const std::vector<std::string>& all_rules, const std::map<std::string, int>& weapons)
+{
+    auto rules_sig = normalize_rules(all_rules);
 
     // Convert weapon keys back to WeaponData
     std::vector<WeaponData> weapon_list;
@@ -1467,18 +1509,29 @@ UnitPipelineResult OprPipeline::process_unit(const UnitData& unit) {
     int base_pts = unit.base_points;
     std::vector<std::string> base_rules = unit.special_rules;
 
+    // Army Forge data: list the loadouts its rules allow. Other data has too little
+    // structure for that, so its groups are combined freely.
+    std::vector<LegalLoadout> legal;
+    if (unit.has_gear) legal = expand_legal_loadouts(unit, config_.max_loadouts_per_unit);
+
     // Generate variants for each option group
     std::vector<std::vector<Variant>> group_variants;
-    for (const auto& group : unit.options) {
-        group_variants.push_back(generate_group_variants(unit, group, name_to_key));
+    if (!unit.has_gear) {
+        for (const auto& group : unit.options) {
+            group_variants.push_back(generate_group_variants(unit, group, name_to_key));
+        }
     }
+    auto make_loadout = [&](size_t i) {
+        return unit.has_gear ? finish_raw_loadout(unit, i, legal[i].points, legal[i].rules, legal[i].weapons)
+                             : build_raw_loadout(unit, i, group_variants, base_pts, base_rules, base_weapons);
+    };
 
     std::vector<size_t> radices;
     for (const auto& gv : group_variants) {
         radices.push_back(gv.empty() ? 1 : gv.size());
     }
 
-    size_t total = total_combinations(radices);
+    size_t total = unit.has_gear ? legal.size() : total_combinations(radices);
     if (config_.max_loadouts_per_unit > 0 && total > config_.max_loadouts_per_unit) {
         total = config_.max_loadouts_per_unit;
     }
@@ -1493,11 +1546,9 @@ UnitPipelineResult OprPipeline::process_unit(const UnitData& unit) {
 
         for (size_t start = 0; start < total; start += chunk_size) {
             size_t end = std::min(start + chunk_size, total);
-            futures.push_back(pool_.submit([this, &unit, &group_variants, base_pts, &base_rules,
-                                            &base_weapons, &result, start, end]() {
+            futures.push_back(pool_.submit([&make_loadout, &result, start, end]() {
                 for (size_t i = start; i < end; ++i) {
-                    result.raw_loadouts[i] = build_raw_loadout(
-                        unit, i, group_variants, base_pts, base_rules, base_weapons);
+                    result.raw_loadouts[i] = make_loadout(i);
                 }
             }));
         }
@@ -1517,13 +1568,11 @@ UnitPipelineResult OprPipeline::process_unit(const UnitData& unit) {
 
         for (size_t start = 0; start < total; start += chunk_size) {
             size_t end = std::min(start + chunk_size, total);
-            futures.push_back(pool_.submit([this, &unit, &group_variants, base_pts, &base_rules,
-                                            &base_weapons, &sig_map, &mutex, start, end]() {
+            futures.push_back(pool_.submit([this, &unit, &make_loadout, &sig_map, &mutex, start, end]() {
                 std::map<std::string, Stage1Group> local_map;
 
                 for (size_t combo_idx = start; combo_idx < end; ++combo_idx) {
-                    auto loadout = build_raw_loadout(unit, combo_idx, group_variants,
-                                                      base_pts, base_rules, base_weapons);
+                    auto loadout = make_loadout(combo_idx);
 
                     auto it = local_map.find(loadout.signature);
                     if (it == local_map.end()) {

@@ -165,6 +165,16 @@ def split_gain(gain: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
     raise ValueError(f"Unknown gain type: {gtype!r}")
 
 
+def convert_gear(gain: Dict[str, Any]) -> Dict[str, Any]:
+    """One Army Forge gain kept whole, so an item that is replaced takes its
+    rules and weapons with it. opr_pipeline builds legal loadouts from these."""
+    weapons, rules = split_gain(gain)
+    kind = {"ArmyBookWeapon": "weapon", "ArmyBookItem": "item"}.get(gain["type"], "rule")
+    count = int(gain.get("count", 1) or 1)
+    weapons = [{**w, "count": w["count"] // count} for w in weapons]  # per piece of gear
+    return {"kind": kind, "name": gain["name"], "count": count, "rules": rules, "weapons": weapons}
+
+
 def option_cost(option: Dict[str, Any], unit_id: str) -> int:
     """Cost of an option for a specific unit.
 
@@ -198,6 +208,7 @@ def convert_option(option: Dict[str, Any], unit_id: str) -> Dict[str, Any]:
         "cost": option_cost(option, unit_id),
         "rules_granted": rules,
         "weapons": weapons,
+        "gear": [convert_gear(g) for g in option.get("gains", []) or []],
     }
 
 
@@ -207,7 +218,7 @@ def convert_section(section: Dict[str, Any], unit_id: str) -> Dict[str, Any]:
         "variant": section.get("variant"),
         "options": [convert_option(o, unit_id) for o in section.get("options", [])],
     }
-    for key in ("targets", "affects", "select"):
+    for key in ("targets", "affects", "select", "limit", "model"):
         if section.get(key) is not None:
             group[key] = section[key]
     return group
@@ -254,6 +265,9 @@ def convert_unit(unit: Dict[str, Any], packages: Dict[str, Dict[str, Any]]) -> D
         "special_rules": special_rules,
         "weapons": weapons,
         "upgrade_groups": groups,
+        "own_rules": [rule_label(r) for r in unit.get("rules", []) or []],
+        "gear": [convert_gear({**w, "type": "ArmyBookWeapon"}) for w in unit.get("weapons", []) or []]
+                + [convert_gear({**i, "type": "ArmyBookItem"}) for i in unit.get("items", []) or []],
         "army_forge_id": unit["id"],
     }
     if items:

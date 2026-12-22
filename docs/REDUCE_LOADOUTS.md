@@ -15,7 +15,8 @@ load and more than 35 GB of RAM. The C++ tool reads the input twice instead of
 holding it: the first pass keeps a few numbers per bucket, the second writes the
 representatives and the member list.
 
-Measured on a 4-core cloud container (Dec 21 2026):
+Measured on a 4-core cloud container (Dec 21 2026, before `opr_pipeline` stopped writing
+loadouts that can't be built; 48 books are now 2.36M loadouts and take 24 s):
 
 | Input | Python | C++ |
 |---|---|---|

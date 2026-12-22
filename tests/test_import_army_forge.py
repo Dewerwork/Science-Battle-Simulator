@@ -61,6 +61,20 @@ class ConvertBookTest(unittest.TestCase):
         self.assertEqual([(w["name"], w["count"]) for w in u["weapons"]],
                          [("Battle Rifle", 10), ("Strike", 10)])
 
+    def test_gear_keeps_items_whole(self):
+        for book in (self.hdf, self.bb, self.ah):
+            for u in book["units"]:
+                self.assertEqual({w["name"] for g in u["gear"] for w in g["weapons"]},
+                                 {w["name"] for w in u["weapons"]}, u["name"])
+                for o in (o for g in u["upgrade_groups"] for o in g["options"]):
+                    self.assertEqual(sum(g["count"] * w["count"] for g in o["gear"] for w in g["weapons"]),
+                                     sum(w["count"] for w in o["weapons"]), o["text"])
+        bike = [g for u in self.bb["units"] for gr in u["upgrade_groups"] for o in gr["options"]
+                for g in o["gear"] if g["name"] == "Combat Bike"][0]
+        self.assertEqual(bike["kind"], "item")
+        self.assertIn("Tough(3)", bike["rules"])
+        self.assertTrue(bike["weapons"])
+
     def test_ap_is_split_from_rules(self):
         g = group(unit(self.hdf, "Company Leader"), "Replace Pistol and Hand Weapon")
         o = option(g, "Sniper Rifle")
