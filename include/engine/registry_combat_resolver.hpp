@@ -709,12 +709,14 @@ private:
         ext.dice = &dice_;
 
         // Collect all rules that apply in this phase
-        auto rules = registry_.collect_combat_rules(
+        auto& rules = phase_rules_;
+        registry_.collect_combat_rules(
             phase,
             uctx.combat_type,
             *uctx.attacker,
             *uctx.defender,
-            *uctx.weapon
+            *uctx.weapon,
+            rules
         );
 
         // Apply each rule's effect
@@ -736,9 +738,7 @@ private:
         collect(uctx.attacking, false);
         collect(uctx.defending, true);
         if (native_count != rules.size())
-            std::stable_sort(rules.begin(),rules.end(),[](auto& a, auto& b) {
-                return a.hot_data->priority < b.hot_data->priority;
-            });
+            RuleRegistry::sort_by_priority(rules);
 
         // Deduplicate within this weapon and side, keeping distinct sources alive
         // for expiry. Different rules (e.g. Furious and Surge) still combine.
@@ -2970,6 +2970,7 @@ private:
     const RuleRegistry& registry_;
     DiceRoller& dice_;
     MatchLogger* logger_;
+    std::vector<ApplicableRule> phase_rules_;  // reused by apply_all_phase_effects
     bool sergeant_attack_ = false;  // Resolving the Sergeant model's share of a profile
     u32 attack_log_seq_ = 0;        // Attacks logged so far in the current shooting (logging only)
 };
