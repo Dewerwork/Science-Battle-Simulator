@@ -408,14 +408,16 @@ int run(const Options& opt) {
                 const Unit unit = *UnitParser::parse_unit(slab[i].header, slab[i].weapons, slab[i].faction);
                 DiceRoller dice(mix(opt.seed ^ mix(first + i + 1)));
                 GameRunner runner(dice);
+                Record mine;   // not rec[i]: neighbours share its cache line with other threads
                 for (size_t o = 0; o < panel.size(); ++o)
                     for (u32 r = 0; r < opt.matches; ++r) {
                         // Alternate seats, so going first or second favours nobody.
                         const bool swap = (o + r) % 2;
                         const auto m = swap ? runner.run_match(panel[o], unit) : runner.run_match(unit, panel[o]);
-                        if (m.overall_winner == GameWinner::Draw) ++rec[i].draws;
-                        else if ((m.overall_winner == GameWinner::UnitB) == swap) ++rec[i].wins;
+                        if (m.overall_winner == GameWinner::Draw) ++mine.draws;
+                        else if ((m.overall_winner == GameWinner::UnitB) == swap) ++mine.wins;
                     }
+                rec[i] = mine;
             });
             out.write(reinterpret_cast<const char*>(rec.data() + skip),
                       std::streamsize((rec.size() - skip) * sizeof(Record)));

@@ -101,7 +101,17 @@ public:
     // ==============================================================================
 
     // Collect all rules that apply in a combat sub-phase
-    // Returns rules sorted by priority
+    // Returns rules sorted by priority. The first form fills a list the caller
+    // keeps: it runs dozens of times per game, and allocating a list each time
+    // makes threads queue for the heap (worst on Windows).
+    void collect_combat_rules(
+        CombatSubPhase sub_phase,
+        CombatType combat_type,
+        const Unit& attacker,
+        const Unit& defender,
+        const Weapon& weapon,
+        std::vector<ApplicableRule>& out
+    ) const;
     std::vector<ApplicableRule> collect_combat_rules(
         CombatSubPhase sub_phase,
         CombatType combat_type,
@@ -111,18 +121,20 @@ public:
     ) const;
 
     // Collect rules from a single unit for a phase
-    std::vector<ApplicableRule> collect_unit_rules(
+    void collect_unit_rules(
         CombatSubPhase sub_phase,
         CombatType combat_type,
         const Unit& unit,
-        Target source
+        Target source,
+        std::vector<ApplicableRule>& out
     ) const;
 
     // Collect rules from a weapon for a phase
-    std::vector<ApplicableRule> collect_weapon_rules(
+    void collect_weapon_rules(
         CombatSubPhase sub_phase,
         CombatType combat_type,
-        const Weapon& weapon
+        const Weapon& weapon,
+        std::vector<ApplicableRule>& out
     ) const;
 
     // ==============================================================================
@@ -148,6 +160,17 @@ public:
 
     // Get count of registered rules
     size_t registered_count() const;
+
+    // Stable insertion sort: the lists are short, and std::stable_sort allocates.
+    static void sort_by_priority(std::vector<ApplicableRule>& rules) {
+        for (size_t i = 1; i < rules.size(); ++i) {
+            const ApplicableRule rule = rules[i];
+            size_t j = i;
+            for (; j > 0 && rule.hot_data->priority < rules[j - 1].hot_data->priority; --j)
+                rules[j] = rules[j - 1];
+            rules[j] = rule;
+        }
+    }
 
 private:
     // Hot data indexed by RuleId
@@ -232,6 +255,21 @@ inline std::optional<RuleId> RuleRegistry::parse_rule_name(std::string_view name
     return std::nullopt;
 }
 
+inline void RuleRegistry::collect_combat_rules(
+    CombatSubPhase sub_phase,
+    CombatType combat_type,
+    const Unit& attacker,
+    const Unit& defender,
+    const Weapon& weapon,
+    std::vector<ApplicableRule>& out
+) const {
+    out.clear();
+    collect_unit_rules(sub_phase, combat_type, attacker, Target::ATTACKER, out);
+    collect_unit_rules(sub_phase, combat_type, defender, Target::DEFENDER, out);
+    collect_weapon_rules(sub_phase, combat_type, weapon, out);
+    sort_by_priority(out);
+}
+
 inline std::vector<ApplicableRule> RuleRegistry::collect_combat_rules(
     CombatSubPhase sub_phase,
     CombatType combat_type,
@@ -240,27 +278,7 @@ inline std::vector<ApplicableRule> RuleRegistry::collect_combat_rules(
     const Weapon& weapon
 ) const {
     std::vector<ApplicableRule> result;
-    result.reserve(16);  // Typical max rules per combat
-
-    // Collect from attacker
-    auto attacker_rules = collect_unit_rules(sub_phase, combat_type, attacker, Target::ATTACKER);
-    result.insert(result.end(), attacker_rules.begin(), attacker_rules.end());
-
-    // Collect from defender
-    auto defender_rules = collect_unit_rules(sub_phase, combat_type, defender, Target::DEFENDER);
-    result.insert(result.end(), defender_rules.begin(), defender_rules.end());
-
-    // Collect from weapon
-    auto weapon_rules = collect_weapon_rules(sub_phase, combat_type, weapon);
-    result.insert(result.end(), weapon_rules.begin(), weapon_rules.end());
-
-    // Sort by priority (stable sort preserves order within same priority)
-    std::stable_sort(result.begin(), result.end(),
-        [](const ApplicableRule& a, const ApplicableRule& b) {
-            return static_cast<u8>(a.hot_data->priority) <
-                   static_cast<u8>(b.hot_data->priority);
-        });
-
+    collect_combat_rules(sub_phase, combat_type, attacker, defender, weapon, result);
     return result;
 }
 
@@ -344,14 +362,13 @@ inline void RuleRegistry::rebuild_trait_index() const {
 
 namespace battle {
 
-inline std::vector<ApplicableRule> RuleRegistry::collect_unit_rules(
+inline void RuleRegistry::collect_unit_rules(
     CombatSubPhase sub_phase,
     CombatType combat_type,
     const Unit& unit,
-    Target source
+    Target source,
+    std::vector<ApplicableRule>& out
 ) const {
-    std::vector<ApplicableRule> result;
-
     for (u8 i = 0; i < unit.rule_count; ++i) {
         const auto& compact_rule = unit.rules[i];
         if (!compact_rule.is_valid()) continue;
@@ -367,24 +384,21 @@ inline std::vector<ApplicableRule> RuleRegistry::collect_unit_rules(
             hot_data.target != Target::SELF) continue;
         if (source == Target::DEFENDER && hot_data.target != Target::DEFENDER) continue;
 
-        result.push_back(ApplicableRule{
+        out.push_back(ApplicableRule{
             .id = compact_rule.id,
             .value = compact_rule.value,
             .hot_data = &hot_data,
             .source = source
         });
     }
-
-    return result;
 }
 
-inline std::vector<ApplicableRule> RuleRegistry::collect_weapon_rules(
+inline void RuleRegistry::collect_weapon_rules(
     CombatSubPhase sub_phase,
     CombatType combat_type,
-    const Weapon& weapon
+    const Weapon& weapon,
+    std::vector<ApplicableRule>& out
 ) const {
-    std::vector<ApplicableRule> result;
-
     for (u8 i = 0; i < weapon.rule_count; ++i) {
         const auto& compact_rule = weapon.rules[i];
         if (!compact_rule.is_valid()) continue;
@@ -398,15 +412,13 @@ inline std::vector<ApplicableRule> RuleRegistry::collect_weapon_rules(
         // Weapon rules should have target = WEAPON
         if (hot_data.target != Target::WEAPON && hot_data.target != Target::ATTACKER) continue;
 
-        result.push_back(ApplicableRule{
+        out.push_back(ApplicableRule{
             .id = compact_rule.id,
             .value = compact_rule.value,
             .hot_data = &hot_data,
             .source = Target::WEAPON
         });
     }
-
-    return result;
 }
 
 // ==============================================================================
