@@ -132,6 +132,57 @@ struct P2Scenarios {
         expect("Versatile Expert does nothing when striking back", back / 6000, 15);
     }
 
+    void takedown() {
+        const Unit crowd = unit("Crowd [10] Q4+ D4+ | 100pts | Fearless", "10x Fist (A1)");
+        for (const bool melee : {false, true}) {
+            const std::string gun = melee ? "" : "24\" ";
+            const Unit snipers = unit("Snipers [5] Q4+ D4+ | 100pts | Fearless", "5x " + gun + "Rifle (A1, AP(1), Takedown)");
+            auto attack = [&](UnitView x, UnitView y) { if (melee) strike(x, y, false); else shoot(x, y); };
+            expect("each Takedown model picks its own target", loss(snipers, crowd, attack), 5 * 0.5 * 4 / 6.);
+
+            // Six attacks that each do a wound one time in four: three wounds are one dead model.
+            const Unit three = unit("Snipers [3] Q4+ D4+ | 100pts | Fearless", "3x " + gun + "Rifle (A1, Takedown)");
+            double killed = 0;
+            loss(three, unit("Wall [3] Q4+ D4+ | 100pts | Tough(3)", "3x Fist (A1)"), [&](UnitView x, UnitView y) {
+                attack(x, y);
+                attack(x, y);
+                killed += 3 - y.alive_count();
+            }, 40000);
+            check("Takedown finishes a wounded model", std::abs(killed / 40000 - 0.1697) < 0.01, std::to_string(killed / 40000));
+
+            // Deadly(3) kills one, then the rest does its 6 wounds, wherever the weapon is listed.
+            const Unit wall = unit("Wall [10] Q4+ D6+ | 100pts | Tough(3)", "10x Fist (A1)");
+            const Unit mixed = unit("Squad [2] Q2+ D4+ | 100pts | Fearless",
+                                    gun + "Rifle (A12, Reliable), " + gun + "Laser (A6, AP(4), Deadly(3), Reliable)");
+            const Unit swapped = unit("Squad [2] Q2+ D4+ | 100pts | Fearless",
+                                      gun + "Laser (A6, AP(4), Deadly(3), Reliable), " + gun + "Rifle (A12, Reliable)");
+            expect("Deadly goes first", loss(mixed, wall, attack), loss(swapped, wall, attack));
+        }
+    }
+
+    void melee() {
+        const Unit big = one("Tough(200)", "Fist (A1)");
+        expect("Warbound and Shred each give a wound for a 1",
+               loss(one("Warbound", "Blade (A60, Shred)"), big, [&](UnitView x, UnitView y) { strike(x, y, true); }), 30 * (0.5 + 2 / 6.));
+
+        // The charger is not Fatigued yet when the enemy strikes back.
+        auto struck_back = [&](const std::string& charger, const std::string& defender) {
+            double lost = 0;
+            for (int i = 0; i < 6000; ++i) {
+                s.init(one("Tough(200)" + charger, "Fist (A1)"), one("Tough(200)", "Blade (A60" + defender + ")"));
+                s.pos_a = -2;
+                s.pos_b = 2;
+                game.execute_charge(true);
+                lost += 200 - s.view(true).total_wounds_remaining();
+                if (!s.view(true).is_fatigued() || !s.view(false).is_fatigued()) throw std::runtime_error("not Fatigued after a melee");
+            }
+            return lost / 6000;
+        };
+        expect("Dodge helps a charger against the strike back", struck_back(", Dodge", ""), 60 / 3. * 0.5);
+        expect("Reap does nothing to a fresh charger", struck_back("", ", Reap"), 15);
+        expect("Purge does nothing to a fresh charger", struck_back("", ", Purge"), 15);
+    }
+
     void spells() {
         const Unit caster = one("Caster(1), Tough(200)", "Fist (A1)");
         auto cast = [&](const std::string& name, const char* wording, SpellHitRules rules, const std::string& target,
@@ -248,6 +299,21 @@ struct P2Scenarios {
         check("movement spells fit the move", SpellCaster::helps(advance, ActionType::Advance) && !SpellCaster::helps(advance, ActionType::Rush) &&
               SpellCaster::helps(rush, ActionType::Rush) && !SpellCaster::helps(rush, ActionType::Advance));
 
+        // Fighters stop just outside a fighter's 12" charge, but come close to shooters.
+        auto gap = [&](const Unit& mover, const Unit& enemy, int from, int to) {
+            s.init(mover, enemy);
+            s.pos_a = static_cast<i8>(from);
+            s.pos_b = static_cast<i8>(to);
+            game.activate_unit(true);
+            return int(s.distance_between());
+        };
+        const Unit fighter = one("Tough(200)", "Blade (A2)");
+        check("stops outside the enemy's charge", gap(fighter, fighter, -12, 12) == 13);
+        check("comes close to a shooter", gap(fighter, one("Tough(200)", "24\" Gun (A2)"), -12, 12) == 12);
+        check("does not give up the objective for it", gap(fighter, fighter, -12, 4) < 12);
+        const Unit pistols = one("Tough(200)", "12\" Pistol (A60), Blade (A200)");
+        check("shoots on the way in", gap(pistols, fighter, -12, 6) == 12 && s.view(false).total_wounds_remaining() < 200);
+
         const Unit runner = one("Tough(6), Hit & Run", "24\" Gun (A1)");
         s.init(runner, far);
         s.pos_a = 0;
@@ -260,6 +326,8 @@ struct P2Scenarios {
         initialize_faction_rules();
         attacks();
         automatic_hits();
+        takedown();
+        melee();
         spells();
         shields();
         decisions();

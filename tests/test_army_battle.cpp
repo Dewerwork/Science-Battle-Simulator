@@ -265,7 +265,7 @@ struct ArmyScenarios {
             game->s_.units = start;
             mine().state.is_fatigued = true;
             const int before = theirs().left;
-            game->strikes(0, foe(), [&](UnitView x, UnitView y) { return game->combat_.resolve_melee_phased(x, y, true); });
+            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, true, 0, WeaponFilter::ALL, 0, false, step); });
             tired += before - theirs().left;
         }
         CHECK(about(tired / 4000, 10. / 6 / 2, 0.06));
@@ -340,6 +340,61 @@ struct ArmyScenarios {
         // One Weapon Team hardly makes a squad wider.
         set(army({unit(10, "Fearless", "10x CCW (A1)"), unit(10, "1x Tough(3)", "10x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
         CHECK(mine(1).radius > mine(0).radius && mine(1).radius < 1.1 * mine(0).radius);
+    }
+
+    void one_unit() {
+        // The Hero's Deadly hits go on before the squad's, as if one unit held all the weapons.
+        for (const bool melee : {false, true}) {
+            const std::string gun = melee ? "" : "24\" ";
+            const std::string rifles = "10x " + gun + "Rifle (A2)", laser = gun + "Laser (A8, AP(4), Deadly(3))";
+            const LoadoutLines squad = unit(10, "Fearless", rifles), leader = unit(1, "Hero", laser);
+            const LoadoutLines wall = unit(10, "Tough(3)", "10x CCW (A1)");
+            f64 killed[2] = {0, 0};
+            for (const bool joined : {false, true}) {
+                std::vector<ArmyUnit> side;
+                side.push_back(joined ? make_army_unit(squad, &leader) : make_army_unit(unit(11, "Fearless", rifles + ", " + laser)));
+                set(std::move(side), army({wall}));
+                theirs().at = {10, 22};
+                const auto start = game->s_.units;
+                for (int t = 0; t < 8000; ++t) {
+                    game->s_.units = start;
+                    if (melee) game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step); });
+                    else game->shoot(0, false, false);
+                    killed[joined] += (10 - int(theirs().state.alive_count)) / 8000.;
+                }
+            }
+            CHECK(killed[0] > 4 && about(killed[1], killed[0], 0.08));
+        }
+    }
+
+    void closest_target() {
+        // Charging past a nearer enemy is not charging the closest one, wherever the charge ends.
+        set(army({unit(1, "Fearless", "CCW (A60, AP(4))")}), army({unit(1, "Tough(100)", "CCW (A1)"), unit(1, "Tough(100)", "CCW (A1)")}));
+        theirs(0).at = {20, 10};
+        theirs(1).at = {10, 17};
+        CHECK(!game->closest_charge(0, foe(0)) && game->closest_charge(0, foe(1)));
+        theirs(1).at = {10, 40};
+        CHECK(game->closest_charge(0, foe(0)));
+        // One it can't get to is no valid target.
+        theirs(0).at = {24, 10};
+        theirs(1).at = {10, 22};
+        CHECK(!game->closest_charge(0, foe(0)));
+        wall(0, 13, 18, 15, Terrain::DIFFICULT);
+        CHECK(game->closest_charge(0, foe(0)));
+
+        const LoadoutLines warbound = unit(1, "Tough(100), Warbound", "CCW (A60)");
+        f64 dealt[2] = {0, 0};
+        for (const bool nearest : {false, true}) {
+            set(army({warbound}), army({unit(1, "Tough(200)", "CCW (A1)")}));
+            theirs().at = {10, 14};
+            const auto start = game->s_.units;
+            for (int t = 0; t < 2000; ++t) {
+                game->s_.units = start;
+                game->fight(0, foe(), 5, nearest);
+                dealt[nearest] += (200 - theirs().left) / 2000.;
+            }
+        }
+        CHECK(about(dealt[0], 15, 0.4) && about(dealt[1], 20, 0.5));
     }
 
     void half_strength() {
@@ -471,6 +526,8 @@ int main() {
     run("marks and buffs", &ArmyScenarios::marks_and_buffs);
     run("transports", &ArmyScenarios::transports);
     run("Heroes and shields", &ArmyScenarios::hero_and_shields);
+    run("squad and Hero as one unit", &ArmyScenarios::one_unit);
+    run("closest target", &ArmyScenarios::closest_target);
     run("half strength", &ArmyScenarios::half_strength);
     run("movement", &ArmyScenarios::movement);
     run("whole games", &ArmyScenarios::whole_games);

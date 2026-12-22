@@ -63,6 +63,8 @@ def gun(rules="", a=10, ap=0, rng=24):
 
 FIST = "FistB (A2)"
 DUMMY = unit("Def", "", FIST)
+RUNNER = unit("Def", "Fast", FIST)     # charges 16", so it gets a charge in round 1
+SITTER = unit("Def", "Immobile", FIST)  # cannot charge, so nobody keeps out of its reach
 
 # Row sets used again and again.
 A_MELEE = "att WHERE {s} AND weapon = 'BladeA'"
@@ -236,7 +238,7 @@ add("(no rule)", "Baseline movement for a shooting unit: Advance 6\".",
     Check("Advance moves at most 6\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 6"),
     name="Baseline_advance")
 add("Fast", "Moves +2\" when using Advance, and +4\" when using Rush/Charge.",
-    unit("Att", "Fast", blade()), DUMMY,
+    unit("Att", "Fast", blade()), SITTER,
     Check("Rush and Charge move at most 16\"", MOVES + " AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 16"),
     Check("The extra 4\" is actually used at least once",
           "(SELECT {s} AS scenario_ok, MAX(ABS(distance_moved)) AS far FROM mv WHERE {s} AND who = 'A' AND move_type IN ('rush', 'charge')) WHERE 1",
@@ -335,7 +337,7 @@ add("Evasive Aura", "This model and its unit get Evasive.",
 add("Dodge", "If most models in this unit have this rule, as long as they aren't Fatigued, enemy units get -1 to hit rolls in melee against them.",
     unit("Att", "", blade()), unit("Def", "Dodge", FIST),
     Check("Charging an unfatigued Dodge unit: hits on 5+", A_CHARGE + " AND fresh = 1 AND enemy_fresh = 1", "hit_target <> 5"),
-    Check("Striking back after it charged (it is now Fatigued): hits on 4+", A_BACK + " AND fresh = 1", "hit_target <> 4"))
+    Check("Striking back after it charged (Fatigued only once the melee ends): hits on 5+", A_BACK + " AND fresh = 1 AND enemy_fresh = 1", "hit_target <> 5"))
 add("Dodge", "As above: melee only.",
     unit("Att", "", gun()), unit("Def", "Dodge", FIST), hits_on(4, A_SHOOT, "Shooting: "), name="Dodge_vs_shooting")
 STILL = "If most models in this unit have this rule, enemy units shooting/charging them get -1 to hit rolls, as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
@@ -343,7 +345,7 @@ for r in ("Changebound", "Machine-Fog", "Screened"):
     add(r, STILL, unit("Att", "", gun()), unit("Def", r, FIST),
         hits_on(5, A_SHOOT + " AND enemy_moved = 0", "Shot before it moved: "),
         hits_on(4, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "), name=r + "_shot")
-    add(r, STILL, unit("Att", "", blade()), unit("Def", r, FIST),
+    add(r, STILL, unit("Att", "Fast", blade()), unit("Def", r, FIST),
         hits_on(5, A_CHARGE + " AND enemy_moved = 0", "Charged before it moved: "),
         hits_on(4, A_CHARGE + " AND enemy_moved = 1", "Charged after it moved: "),
         hits_on(4, A_BACK, "Attacker striking back: "), name=r + "_charged")
@@ -514,7 +516,7 @@ add("Enhanced Plaguebound", "If most models in this unit have Plaguebound, they 
 # ------------------------------------------------------------ movement
 def speed(rule, text, rush, extra_used, charge=None, tag=""):
     charge = charge or rush
-    add(rule, text, unit("Att", rule + tag, blade()), DUMMY,
+    add(rule, text, unit("Att", rule + tag, blade()), SITTER,
         Check(f"Rush moves at most {rush}\"", MOVES + " AND move_type = 'rush'", f"ABS(distance_moved) > {rush}"),
         Check(f"Charge moves at most {charge}\"", MOVES + " AND move_type = 'charge'", f"ABS(distance_moved) > {charge}"),
         at_least_once("The bonus is actually used", MOVES + " AND move_type IN ('rush', 'charge')", "MAX(ABS(distance_moved))", extra_used))
@@ -824,7 +826,7 @@ add("Morale Debuff", "Pick one enemy unit, which gets -1 to Morale Test rolls." 
 
 # Movement and deployment variants
 add("Speed Buff", "Pick one friendly unit, which moves +2\" when using Advance actions and +4\" when using Rush/Charge actions." + ONCE,
-    unit("Att", "Speed Buff", blade()), DUMMY,
+    unit("Att", "Speed Buff", blade()), SITTER,
     Check("Rush moves at most 16\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 16"),
     at_least_once("The bonus is actually used", MOVES + " AND move_type IN ('rush', 'charge')", "MAX(ABS(distance_moved))", 13))
 add("Speed Debuff", "Pick one enemy model, which moves -2\" when using Advance actions and -4\" when using Rush/Charge actions." + ONCE,
@@ -1264,22 +1266,22 @@ for r in ("Martial Prowess", "Inquisitorial Agent"):
 NO_GROWTH = "Defensive Growth Aura is recognised but has no effect: the unit never gets its Defense bonus."
 GROWTH = "at the beginning of each round if it's on the table and isn't Shaken, up to a max. of four tokens. For every two tokens, "
 add("Precision Growth", "Place one token on this unit " + GROWTH + "models with this rule in this unit get +1 to hit rolls.",
-    unit("Att", "Precision Growth", blade()), DUMMY,
+    unit("Att", "Precision Growth", blade()), RUNNER,
     hits_on(4, A_MELEE + " AND fresh = 1 AND round = 1", "Round 1 (1 token): "),
     hits_on(3, A_MELEE + " AND fresh = 1 AND round IN (2, 3)", "Rounds 2-3 (2-3 tokens): "),
     hits_on(2, A_MELEE + " AND fresh = 1 AND round = 4", "Round 4 (4 tokens): ", ))
 add("Piercing Growth", "Place one token on this unit " + GROWTH + "models with this rule in this unit get AP(+1) on their weapons.",
-    unit("Att", "Piercing Growth", blade()), DUMMY,
+    unit("Att", "Piercing Growth", blade()), RUNNER,
     saves_on(4, A_MELEE + " AND fresh = 1 AND round = 1", "Round 1 (1 token): "),
     saves_on(5, A_MELEE + " AND fresh = 1 AND round IN (2, 3)", "Rounds 2-3 (2-3 tokens): "),
     saves_on(6, A_MELEE + " AND fresh = 1 AND round = 4", "Round 4 (4 tokens): "))
 add("Fortified Growth", "If most models in this unit have this rule, place one token on it " + GROWTH + "enemies attacking this unit get AP(-1) to a min. of AP(0).",
-    unit("Att", "", blade(a=4, ap=2)), unit("Def", "Fortified Growth, Fearless", "FistB (A10)", tough=60),
+    unit("Att", "Fast", blade(a=4, ap=2)), unit("Def", "Fortified Growth, Fearless", "FistB (A10)", tough=60),
     saves_on(6, A_MELEE + " AND enemy_fresh = 1 AND round = 1", "AP(2), round 1 (1 token): "),
     saves_on(5, A_MELEE + " AND enemy_fresh = 1 AND round IN (2, 3)", "AP(2), rounds 2-3 (2-3 tokens): "),
     saves_on(4, A_MELEE + " AND enemy_fresh = 1 AND round = 4", "AP(2), round 4 (4 tokens): "))
 add("Defensive Growth Aura", "This model and its unit get Defensive Growth: place one token on it " + GROWTH + "this unit gets +1 to Defense rolls.",
-    unit("Att", "", blade(a=4)), unit("Def", "Defensive Growth Aura, Fearless", "FistB (A10)", tough=60),
+    unit("Att", "Fast", blade(a=4)), unit("Def", "Defensive Growth Aura, Fearless", "FistB (A10)", tough=60),
     saves_on(4, A_MELEE + " AND enemy_fresh = 1 AND round = 1", "Round 1 (1 token): "),
     Check("Rounds 2-3 (2-3 tokens): target saves on 3+", A_MELEE + " AND enemy_fresh = 1 AND round IN (2, 3)", "defense_target <> 3"),
     Check("Round 4 (4 tokens): target saves on 2+", A_MELEE + " AND enemy_fresh = 1 AND round = 4", "defense_target <> 2"))
@@ -1363,7 +1365,7 @@ add("Dangerous Terrain Debuff", "Once per activation, before attacking, pick one
     rate("About 1 die in 6 wounds", "trig WHERE {s} AND rule_name = 'Dangerous Terrain Debuff'",
          "SUM(CASE WHEN effect = 'wounds_on_1' THEN value END)", "SUM(CASE WHEN effect = 'dice' THEN value END)", 1.0 / 6, 0.05))
 add("Unwieldy Debuff", "Once per activation, before attacking, pick one enemy unit within 18\" in line of sight, which gets Unwieldy on its weapons in melee once (next time the effect would apply)." + " [Unwieldy: strikes last when charging]",
-    unit("Att", "Unwieldy Debuff", blade()), DUMMY,
+    unit("Att", "Unwieldy Debuff", blade()), RUNNER,
     Check("An enemy that charges right after the bearer's activation strikes after the bearer",
           "att WHERE {s} AND weapon = 'FistB' AND role = 'charge' AND first_act = 0 AND enemy_fresh = 1",
           "NOT EXISTS (SELECT 1 FROM att i WHERE " + SAME_ACT + " AND i.weapon = 'BladeA' AND i.attack_order < att.attack_order)"))

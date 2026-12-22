@@ -103,7 +103,8 @@ struct P1Scenarios {
         b.models[1].tough = 5;
         b.models[1].is_hero = true;
         state.init(a,b);
-        CHECK(game.combat_.select_model(state.view(false),false) == 0);
+        CHECK(game.combat_.select_model(state.view(false),false,10) == 0);   // the most wounds
+        CHECK(game.combat_.select_model(state.view(false),false) == 1);      // the same wounds: closest to dying
         CHECK(game.combat_.select_model(state.view(false),true) == 1);
         dice.prescribe({2,1});
         for(int i=0;i<2;i++) CHECK(game.combat_.resolve_melee_phased(state.view(true),state.view(false),true).wounds_dealt == (i?0:3));
@@ -112,7 +113,7 @@ struct P1Scenarios {
         a.weapons[0].add_rule(RuleId::Blast,3);
         dice.prescribe({4,1});
         CHECK(game.combat_.resolve_shooting_phased(state.view(true),state.view(false),12,false).wounds_dealt == 1);
-        CHECK(state.view(false).model_wounds_taken(0) == 1);
+        CHECK(state.view(false).model_wounds_taken(1) == 4);
         a = make_unit("Flying, Crossing Attack(1)");
         a.weapons[0].add_rule(RuleId::CrossingStrike);
         state.init(a,b);
@@ -346,10 +347,10 @@ struct P1Scenarios {
         a = make_unit("Takedown Shot(1)");
         b = make_unit();
         state.init(a,b);
-        dice.prescribe({1,2,1,1});
+        dice.prescribe({2,1,1,1});
         auto fire = [&] { return game.combat_.resolve_shooting_phased(
             state.view(true),state.view(false),8,false).wounds_dealt; };
-        CHECK(fire() == 3);
+        CHECK(fire() == 3);   // the Takedown Shot goes before the gun
         state.next_round();
         CHECK(fire() == 0);
         a = make_unit("Ravage(1)");

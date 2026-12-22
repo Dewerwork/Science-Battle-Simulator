@@ -963,8 +963,9 @@ private:
         u16 defender_wounds = 0;
 
         attacker.state->scourge = defender.state->scourge = 0;
+        // Striking makes a unit Fatigued for the next melee, not for the rest of this one.
+        bool attacker_struck = false, defender_struck = false;
         // Unwieldy: those weapons strike last when charging.
-        const bool attacker_fatigued_before = attacker.is_fatigued();
         const bool unwieldy_last = is_charging && combat_.has_unwieldy_weapon(attacker);
         const WeaponFilter charge_filter = unwieldy_last ? WeaponFilter::SKIP_UNWIELDY : WeaponFilter::ALL;
         const auto attacking_bearers = attacker.alive_count();
@@ -998,7 +999,7 @@ private:
         }
 
         if (defender.is_out_of_action()) {
-            attacker.set_fatigued(true);   // destroyed by the Impact hits
+            attacker_struck = true;   // destroyed by the Impact hits
         } else if (use_counter_attack_order) {
             // Counter-Attack ordering (unit rule):
             // 1. ALL defender weapons strike first (no Impact reduction)
@@ -1012,24 +1013,14 @@ private:
             if (logger_ && def_result.wounds_dealt > 0) {
                 logger_->on_rule_triggered("Counter-Attack", "all_weapons_struck_first", def_result.wounds_dealt);
             }
-
-            // Mark defender as fatigued after striking
-            defender.set_fatigued(true);
-            if (logger_) {
-                logger_->on_fatigue_changed(!is_unit_a, true, "struck_in_melee");
-            }
+            defender_struck = true;
 
             // Phase 2: Attacker's all weapons (if not destroyed)
             if (!attacker.is_out_of_action()) {
                 CombatResult atk_result = attacker_strikes(brace_dice, charge_filter);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
-
-                // Mark attacker as fatigued after striking
-                attacker.set_fatigued(true);
-                if (logger_) {
-                    logger_->on_fatigue_changed(is_unit_a, true, "struck_in_melee");
-                }
+                attacker_struck = true;
             }
         } else if (use_counter_weapon_order) {
             // Three-phase Counter ordering (weapon rule):
@@ -1051,12 +1042,7 @@ private:
                 CombatResult atk_result = attacker_strikes(brace_dice, charge_filter);
                 state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
                 defender_wounds += atk_result.wounds_dealt;
-
-                // Mark attacker as fatigued after striking
-                attacker.set_fatigued(true);
-                if (logger_) {
-                    logger_->on_fatigue_changed(is_unit_a, true, "struck_in_melee");
-                }
+                attacker_struck = true;
             }
 
             // Phase 3: Defender's non-Counter weapons (if not destroyed)
@@ -1064,24 +1050,14 @@ private:
                 CombatResult def_result = defender_strikes(WeaponFilter::SKIP_COUNTER);
                 state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
                 attacker_wounds += def_result.wounds_dealt;
-
-                // Mark defender as fatigued after striking
-                defender.set_fatigued(true);
-                if (logger_) {
-                    logger_->on_fatigue_changed(!is_unit_a, true, "struck_in_melee");
-                }
+                defender_struck = true;
             }
         } else {
             // Normal order: attacker first (Brace reduces Impact)
             CombatResult atk_result = attacker_strikes(brace_dice, charge_filter);
             state_.stats.record_wounds(is_unit_a, atk_result.wounds_dealt, atk_result.models_killed);
             defender_wounds = atk_result.wounds_dealt;
-
-            // Mark attacker as fatigued after striking
-            attacker.set_fatigued(true);
-            if (logger_) {
-                logger_->on_fatigue_changed(is_unit_a, true, "struck_in_melee");
-            }
+            attacker_struck = true;
 
             // Defender may strike back if not destroyed
             // Shaken units CAN strike back, but count as fatigued (only hit on 6s)
@@ -1096,22 +1072,24 @@ private:
                 CombatResult def_result = defender_strikes(WeaponFilter::ALL);
                 state_.stats.record_wounds(!is_unit_a, def_result.wounds_dealt, def_result.models_killed);
                 attacker_wounds = def_result.wounds_dealt;
-
-                // Mark defender as fatigued after striking
-                defender.set_fatigued(true);
-                if (logger_) {
-                    logger_->on_fatigue_changed(!is_unit_a, true, "struck_in_melee");
-                }
+                defender_struck = true;
             }
         }
 
         if (unwieldy_last && !attacker.is_out_of_action() && !defender.is_out_of_action()) {
             // The charger's Unwieldy weapons strike after everything else, in the same melee.
-            attacker.set_fatigued(attacker_fatigued_before);
             CombatResult late = attacker_strikes(0, WeaponFilter::UNWIELDY_ONLY);
             state_.stats.record_wounds(is_unit_a, late.wounds_dealt, late.models_killed);
             defender_wounds = static_cast<u16>(defender_wounds + late.wounds_dealt);
+        }
+
+        if (attacker_struck) {
             attacker.set_fatigued(true);
+            if (logger_) logger_->on_fatigue_changed(is_unit_a, true, "struck_in_melee");
+        }
+        if (defender_struck) {
+            defender.set_fatigued(true);
+            if (logger_) logger_->on_fatigue_changed(!is_unit_a, true, "struck_in_melee");
         }
 
         one_melee.reset();
@@ -1310,7 +1288,7 @@ private:
             state_.move_toward(a,RuleAwareAI::ranged_move_target(state_,a,rush),speed);
         } else if (RuleAwareAI::seeks_objective(state_,a)) {
             state_.move_toward(a,0,speed);
-        } else state_.move_toward(a,state_.present(!a) ? (a ? state_.pos_b : state_.pos_a) : 0,speed);
+        } else state_.move_toward(a,RuleAwareAI::melee_move_target(state_,a,speed),speed);
     }
 
     // Battleborn: 4+ to rally from Shaken at round start

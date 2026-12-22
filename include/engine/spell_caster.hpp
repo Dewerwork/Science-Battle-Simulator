@@ -300,7 +300,7 @@ private:
                     const std::string_view text(spell.wording);
                     auto has = [&](std::string_view rule) { return text.find(rule) != text.npos; };
                     RegistryCombatResolver resolver(get_default_registry(),dice_,logger_);
-                    const i8 target = spell.target_model ? resolver.select_model(enemy,false) : i8(-1);
+                    const i8 target = spell.target_model ? resolver.select_model(enemy,false,rules.has_deadly ? rules.deadly_value : 1,spell.hits) : i8(-1);
                     u32 hits = spell.hits;
 
                     // "Roll as many dice as hits to see if 'on rolls of 6' (or 1) effects trigger."

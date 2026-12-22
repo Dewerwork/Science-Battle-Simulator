@@ -1131,15 +1131,26 @@ private:
     // Rules are applied via registered effects, not manual if-checks.
 
 public:
-    static i8 select_model(UnitView defender, bool takedown) {
+    // The model one Takedown attack goes for: a Hero first, then where it can be expected to do
+    // the most wounds (a third of its attacks get through), then whichever is closest to dying.
+    static i8 select_model(UnitView defender, bool takedown, u32 deadly = 1, u32 attacks = 1) {
         i8 best = -1;
+        const int punch = static_cast<int>(std::max<u32>(1, (attacks + 1) / 3) * std::max<u32>(1, deadly));
         auto rank = [&](u8 i) {
-            return std::tuple(takedown && defender.unit->models[i].is_hero,
-                              defender.model_remaining_wounds(i), defender.model_wounds_taken(i)>0);
+            const int left = defender.model_remaining_wounds(i);
+            return std::tuple(takedown && defender.unit->models[i].is_hero, std::min(left, punch), -left);
         };
         for (u8 i=0; i<defender.unit->model_count; ++i)
             if (defender.model_is_alive(i) && (best < 0 || rank(i)>rank(best))) best = i;
         return best;
+    }
+
+    static bool picks_model(const Weapon& w) { return w.has_rule(RuleId::Takedown) || w.has_rule(RuleId::Sniper); }
+
+    // The order wounds go on in: Takedown attacks before other weapons, then Deadly, then the rest.
+    enum AttackStep : u8 { TAKEDOWN_STEP = 1, DEADLY_STEP = 2, LAST_STEP = 4, ALL_STEPS = 7 };
+    static AttackStep step_of(const Weapon& w) {
+        return picks_model(w) ? TAKEDOWN_STEP : w.has_rule(RuleId::Deadly) ? DEADLY_STEP : LAST_STEP;
     }
 
     // The profile a Sergeant uses: the most common weapon of that kind in the unit.
@@ -1174,11 +1185,34 @@ private:
         u8 log_slot = 0;   // which attack of this shooting the packet came from (logging only)
         bool logged = false;
     };
+public:
+    // Everything one unit shot at a target, before the wounds go on. A squad and its joined
+    // Hero share one.
+    struct Volley {
+        std::array<DamagePacket, (MAX_WEAPONS_PER_MODEL * 2 + 1) * 2> packets;
+        size_t count = 0;
+        DamagePacket* add() { packets[count] = {}; return &packets[count++]; }
+    };
+
+private:
     struct WeaponAttackResult {
         u32 wounds_dealt = 0;
         u8 models_killed = 0;
         u32 self_destruct_hits = 0;
     };
+
+    // Each model with a Takedown weapon picks its own target.
+    void resolve_takedown(UnitView attacker, UnitView defender, const Weapon& w, u8 index, CombatType type,
+                          u8 distance, bool is_charge, u8 bearers, bool moved, bool sergeant, CombatResult& result) {
+        for (u8 b = 0; b < bearers && !defender.is_out_of_action(); ++b) {
+            sergeant_attack_ = sergeant && b == 0;
+            const auto one = resolve_weapon_attack_phased(attacker, defender, w, index, type, distance, is_charge, 1, moved);
+            result.wounds_dealt = static_cast<u16>(result.wounds_dealt + one.wounds_dealt);
+            result.models_killed = static_cast<u8>(result.models_killed + one.models_killed);
+            result.self_destruct_hits += one.self_destruct_hits;
+        }
+        sergeant_attack_ = false;
+    }
 
     WeaponAttackResult resolve_weapon_attack_phased(
         UnitView attacker,
@@ -1218,8 +1252,9 @@ private:
         UnifiedCombatContext ctx;
         ctx.attacking = attacker.state;
         ctx.defending = defender.state;
-        ctx.has_takedown = weapon.has_rule(RuleId::Sniper) || weapon.has_rule(RuleId::Takedown);
-        const i8 target = ctx.has_takedown ? select_model(defender,weapon.has_rule(RuleId::Takedown)) : -1;
+        ctx.has_takedown = picks_model(weapon);
+        const i8 target = ctx.has_takedown ? select_model(defender,weapon.has_rule(RuleId::Takedown),
+            weapon.get_rule_value(RuleId::Deadly),static_cast<u32>(models_attacking)*weapon.attacks) : -1;
         ctx.target_count = ctx.has_takedown ? 1 : defender.alive_count();
         ctx.attacker = const_cast<Unit*>(attacker.unit);
         ctx.defender = const_cast<Unit*>(defender.unit);
@@ -1570,7 +1605,10 @@ private:
                           (!shooting && attacker.has_rule(RuleId::BaneInMelee));
         ctx.forces_defense_reroll |= bane || (weapon.has_rule(RuleId::Smash)
             && weapon.is_ranged() && 2 * distance > weapon.range);
-        bool warbound_active = (attacker.has_rule(RuleId::Warbound) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedWarbound))) || weapon.has_rule(RuleId::Shred);
+        // Two different rules, so a weapon with both does two extra wounds for each 1.
+        const u32 wounds_per_one = (attacker.has_rule(RuleId::Warbound) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedWarbound))) +
+            weapon.has_rule(RuleId::Shred);
+        const bool warbound_active = wounds_per_one > 0;
         u32 extra_wounds_from_ones = 0;
 
         // Roll defense for normal hits
@@ -1587,9 +1625,9 @@ private:
                 ctx.normal_hits, defense_target, ctx.effective_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
             wounds_from_normal = def_result.wounds;
             scourge_ones += scourge ? def_result.ones : 0;
-            extra_wounds_from_ones = warbound_active ? def_result.ones : 0;
+            extra_wounds_from_ones = wounds_per_one * def_result.ones;
             if (warbound_active && def_result.ones > 0 && logger_) {
-                logger_->on_rule_triggered("Warbound", "extra_wounds_on_defense_1s", def_result.ones);
+                logger_->on_rule_triggered("Warbound", "extra_wounds_on_defense_1s", wounds_per_one * def_result.ones);
             }
         } else {
             wounds_from_normal = dice_.roll_defense_test(
@@ -1652,9 +1690,9 @@ private:
                     ctx.rending_hits, defense_target, rending_ap, ctx.defense_modifier, ctx.forces_defense_reroll, reroll_min);
                 wounds_from_rending = def_result.wounds;
                 scourge_ones += scourge ? def_result.ones : 0;
-                extra_wounds_from_ones += warbound_active ? def_result.ones : 0;
+                extra_wounds_from_ones += wounds_per_one * def_result.ones;
                 if (warbound_active && def_result.ones > 0 && logger_) {
-                    logger_->on_rule_triggered("Warbound", "extra_wounds_on_defense_1s_rending", def_result.ones);
+                    logger_->on_rule_triggered("Warbound", "extra_wounds_on_defense_1s_rending", wounds_per_one * def_result.ones);
                 }
             } else {
                 wounds_from_rending = dice_.roll_defense_test(
@@ -2449,7 +2487,7 @@ public:
             strike.attacker = &attacker;
             const u32 unsaved = roll_automatic_hits(defender,hits,strike).wounds;
             const u32 before = result.wounds_dealt;
-            deal(unsaved,select_model(defender,true),3);
+            deal(unsaved,select_model(defender,true,3,attacks),3);
             if (logger_) {
                 const char* name = shot ? "Takedown Shot" : "Takedown Strike";
                 logger_->on_rule_triggered(name, "attacks", attacks);
@@ -2461,8 +2499,9 @@ public:
     }
 
     // weapon_mask: one bit per weapon index, for units that split their fire.
+    // shared: collects the wounds instead of applying them; apply_volley puts them on.
     CombatResult resolve_shooting_phased(UnitView attacker, UnitView defender, i8 distance, bool moved, bool crossing = false,
-                                         u32 weapon_mask = ~0u) {
+                                         u32 weapon_mask = ~0u, Volley* shared = nullptr) {
         CombatResult result;
 
         u8 models_shooting = attacker.alive_count();
@@ -2489,15 +2528,18 @@ public:
                                        defender.unit->name.c_str(), distance, models_shooting);
         }
 
-        // Roll against a single defender snapshot. Commit casualties only
-        // after every profile has resolved, in a stable damage order.
+        // Takedown attacks are resolved before other weapons. The others roll against a
+        // single defender snapshot: their casualties go on only after every profile has
+        // resolved, in a stable damage order.
         attack_log_seq_ = 0;
-        std::array<DamagePacket, MAX_WEAPONS_PER_MODEL * 2 + 1> packets{};
-        size_t packet_count = 0;
+        Volley own;
+        Volley& volley = shared ? *shared : own;
         const int sergeant_idx = sergeant_weapon(attacker, false);
-        // Process each weapon using phased resolution
+        if (!crossing) special_strike(attacker,defender,true,result);
+        for (const bool takedown : {true, false})
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
+            if (picks_model(w) != takedown) continue;
             if (w.has_rule(RuleId::CrossingStrike) != crossing || !w.is_ranged() || (range_of(w)) < static_cast<u8>(distance)) continue;
             if (!(weapon_mask >> i & 1) || !w.count) continue;
 
@@ -2516,10 +2558,15 @@ public:
 
             // Sergeant: one model's attacks with this profile get AP(+1).
             const bool sergeant = i == sergeant_idx;
+            if (takedown) {
+                resolve_takedown(attacker, defender, w, i, CombatType::SHOOTING, static_cast<u8>(distance),
+                                 false, models_with_weapon, moved, sergeant, result);
+                continue;
+            }
             if (sergeant && models_with_weapon > 1) {
                 resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::SHOOTING,
                     static_cast<u8>(distance), false, static_cast<u8>(models_with_weapon - 1),
-                    moved, &packets[packet_count++]);
+                    moved, volley.add());
                 models_with_weapon = 1;
             }
             sergeant_attack_ = sergeant;
@@ -2529,20 +2576,34 @@ public:
                 CombatType::SHOOTING, static_cast<u8>(distance),
                 false,  // not charging
                 models_with_weapon,
-                moved, &packets[packet_count++]);
+                moved, volley.add());
             sergeant_attack_ = false;
         }
-        std::sort(packets.begin(), packets.begin()+packet_count, [](const auto& a, const auto& b) {
-            return std::tie(a.deadly,a.bypass_regen,a.bypass_protected) >
-                   std::tie(b.deadly,b.bypass_regen,b.bypass_protected);
-        });
         if (!crossing) {
             attacker.state->shooting_ap = 0;
             attacker.state->range_spell = 0;
-            special_strike(attacker,defender,true,result);
         }
-        for (size_t i=0; i<packet_count; ++i) {
-            const auto& packet = packets[i];
+        if (!shared) apply_volley(attacker, defender, volley, result);
+
+        result.target_destroyed = defender.is_destroyed();
+        result.target_shaken = defender.is_shaken();
+        result.target_routed = defender.is_routed();
+
+        if (logger_) {
+            logger_->on_shooting_end(true, result.wounds_dealt, result.models_killed, result.target_destroyed);
+        }
+
+        return result;
+    }
+
+    // Puts the wounds of a volley on the target: Deadly first.
+    void apply_volley(UnitView attacker, UnitView defender, Volley& volley, CombatResult& result) {
+        std::sort(volley.packets.begin(), volley.packets.begin()+volley.count, [](const auto& a, const auto& b) {
+            return std::tie(a.deadly,a.bypass_regen,a.bypass_protected) >
+                   std::tie(b.deadly,b.bypass_regen,b.bypass_protected);
+        });
+        for (size_t i=0; i<volley.count; ++i) {
+            const auto& packet = volley.packets[i];
             if (!packet.wounds) continue;
             // Shooting wounds are applied after every weapon has rolled; point the
             // logger back at the attack they belong to so its row gets the outcome.
@@ -2555,16 +2616,6 @@ public:
                 logger_->on_weapon_attack_end("", w.wounds_dealt, w.models_killed,
                                               attacker.total_wounds_remaining(), defender.total_wounds_remaining());
         }
-
-        result.target_destroyed = defender.is_destroyed();
-        result.target_shaken = defender.is_shaken();
-        result.target_routed = defender.is_routed();
-
-        if (logger_) {
-            logger_->on_shooting_end(true, result.wounds_dealt, result.models_killed, result.target_destroyed);
-        }
-
-        return result;
     }
 
     // Check if a unit has any melee weapon with the Counter rule
@@ -2587,9 +2638,12 @@ public:
     // Resolve melee using phase-based effect dispatch
     // weapon_filter: controls which weapons participate (for Counter ordering)
     // charge_distance: distance the attacker charged from (for Reinforced/Guardian rule)
+    // steps: which AttackSteps to resolve, for a squad and its Hero that strike as one unit.
+    // Impact and the once-per-game strikes belong to the first.
     CombatResult resolve_melee_phased(UnitView attacker, UnitView defender, bool is_charging,
                                       u8 brace_dice = 0, WeaponFilter weapon_filter = WeaponFilter::ALL,
-                                      u8 charge_distance = 0, bool impact_done = false) {
+                                      u8 charge_distance = 0, bool impact_done = false,
+                                      u8 steps = ALL_STEPS) {
         CombatResult result;
 
         u8 models_fighting = attacker.alive_count();
@@ -2601,7 +2655,7 @@ public:
         // brace_dice: the defender's total Brace(X) reduction (0 if it is Fatigued).
         // It comes before either unit attacks: IMPACT_ONLY resolves it ahead of Counter, and
         // the strikes that follow are then called with impact_done.
-        if (is_charging && !impact_done && !attacker.is_fatigued() && weapon_filter != WeaponFilter::UNWIELDY_ONLY) {
+        if (is_charging && !impact_done && (steps & TAKEDOWN_STEP) && !attacker.is_fatigued() && weapon_filter != WeaponFilter::UNWIELDY_ONLY) {
             for (const bool heavy : {false, true}) {
                 const RuleId id = heavy ? RuleId::HeavyImpact : RuleId::Impact;
                 if (!attacker.has_rule(id)) continue;
@@ -2670,13 +2724,14 @@ public:
                               " vs " + defender.unit->name.c_str() + charge_str;
         }
 
-        if (!defender.is_out_of_action() && weapon_filter != WeaponFilter::UNWIELDY_ONLY)
+        if (!defender.is_out_of_action() && (steps & TAKEDOWN_STEP) && weapon_filter != WeaponFilter::UNWIELDY_ONLY)
             special_strike(attacker,defender,false,result);
         // Process each melee weapon using phased resolution
-        for (u8 i = 0; i < attacker.weapon_count(); ++i) {
+        for (const u8 step : {TAKEDOWN_STEP, DEADLY_STEP, LAST_STEP})
+        for (u8 i = 0; i < attacker.weapon_count() && (steps & step); ++i) {
             if (defender.is_out_of_action()) break;
             const Weapon& w = attacker.get_weapon(i);
-            if (!w.is_melee()) continue;
+            if (!w.is_melee() || step_of(w) != step) continue;
 
             // Apply weapon filter for Counter ordering
             bool has_counter = w.has_rule(RuleId::Counter);
@@ -2702,6 +2757,11 @@ public:
 
             // Sergeant: one model's attacks with this profile get AP(+1).
             const bool sergeant = i == sergeant_weapon(attacker, true);
+            if (step == TAKEDOWN_STEP) {
+                resolve_takedown(attacker, defender, w, i, CombatType::MELEE, charge_distance,
+                                 is_charging, models_with_weapon, false, sergeant, result);
+                continue;
+            }
             if (sergeant && models_with_weapon > 1) {
                 auto rest = resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::MELEE,
                     charge_distance, is_charging, static_cast<u8>(models_with_weapon - 1));

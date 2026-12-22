@@ -527,6 +527,7 @@ private:
             f.state.modifiers.use(RuleId::Teleport);
         }
         const f64 went = distance(f.at, plan.to);
+        const bool nearest = plan.kind != Plan::CHARGE || closest_charge(i, size_t(plan.foe));
         const f64 charged = plan.kind == Plan::CHARGE ? ArmyState::gap(f, at(size_t(plan.foe))) : 0;
         if (trace && plan.kind != Plan::HOLD)
             say(name(i), plan.kind == Plan::ADVANCE ? " advances " : plan.kind == Plan::RUSH ? " rushes " : " charges ", std::lround(went * 10) / 10.0,
@@ -541,7 +542,7 @@ private:
 
         before_attacking(i, plan);
         if (!f.out() && plan.kind == Plan::CHARGE) {
-            if (!at(size_t(plan.foe)).out()) fight(i, size_t(plan.foe), charged);
+            if (!at(size_t(plan.foe)).out()) fight(i, size_t(plan.foe), charged, nearest);
         } else if (!f.out()) {
             const bool moved = f.state.moved;
             const bool allowed = plan.kind == Plan::HOLD || (plan.kind == Plan::ADVANCE && !(f.cumbersome && moved)) || plan.kind == Plan::RUSH;
@@ -1016,9 +1017,11 @@ private:
     }
 
     // One part of x (the squad, or its Hero) attacks y.
-    template <class F> CombatResult attack(size_t x, size_t y, int p, F resolve) {
+    // `count`: how many of its models attack, if some fell to their own weapons since it began.
+    template <class F> CombatResult attack(size_t x, size_t y, int p, F resolve, int count = -1) {
         auto &f = at(x), &g = at(y);
-        if (!f.alive[size_t(p)] || f.out() || g.out()) return {};
+        if (count < 0) count = f.alive[size_t(p)];
+        if (!count || f.out() || g.out()) return {};
         const Unit& a = attacker_unit(x, p, y);
         const Unit& d = defender_unit(y, int(x));
         const bool part_of_more = f.state.modifiers.held();     // shoot_at and fight return the tokens
@@ -1031,7 +1034,7 @@ private:
         r.precision_spots = g.precision_spots;
         r.piercing_spots = g.piercing_spots;
         f.state.choose_ap = g.defense() <= a.quality;
-        f.state.alive_count = f.alive[size_t(p)];
+        f.state.alive_count = static_cast<u8>(count);
         f.state.table.crew = f.part(p).count;
         const CombatResult result = resolve(UnitView(&a, &f.state), UnitView(&d, &g.state));
         r.precision_target = r.piercing_target = false;
@@ -1129,10 +1132,18 @@ private:
         if (!moved && RegistryCombatResolver::tough_majority(target)) own |= USE_SLAY;
         if (RegistryCombatResolver::stationary_target(target)) theirs |= d > 12 ? USE_GUARDED | USE_ENTRENCHED : USE_GUARDED;
         std::optional<AttackScope> one_attack(std::in_place, f.state, g.state);   // the squad and its Hero together
+        // One unit: every Deadly wound goes on before the others, the Hero's too.
+        RegistryCombatResolver::Volley volley;
+        const auto alive = f.alive;
         for (int p = 0; p < f.kit->part_count; ++p) {
             f.state.shooting_ap = ap;
             f.state.range_spell = std::max<u8>(range, f.part(p).unit->has_rule(RuleId::VersatileReachAura) ? 4 : 0);
-            attack(i, y, p, [&](UnitView a, UnitView b) { return combat_.resolve_shooting_phased(a, b, static_cast<i8>(d), moved, false, weapons); });
+            attack(i, y, p, [&](UnitView a, UnitView b) { return combat_.resolve_shooting_phased(a, b, static_cast<i8>(d), moved, false, weapons, &volley); }, alive[size_t(p)]);
+        }
+        if (volley.count && !g.out()) {
+            CombatResult total;
+            combat_.apply_volley(UnitView(&attacker_unit(i, 0, y), &f.state), UnitView(&defender_unit(y, int(i)), &g.state), volley, total);
+            s_.refresh(g);
         }
         one_attack.reset();
         return_tokens(f, g);
@@ -1227,21 +1238,35 @@ private:
     // ---- melee -----------------------------------------------------------------------
     template <class F> u16 strikes(size_t x, size_t y, F resolve) {
         const int before = at(y).left, own = at(x).left;
-        for (int p = 0; p < at(x).kit->part_count; ++p) attack(x, y, p, resolve);
+        const auto alive = at(x).alive;
+        // The squad and its Hero strike as one unit: Takedown, then Deadly, then the rest.
+        for (const u8 step : {RegistryCombatResolver::TAKEDOWN_STEP, RegistryCombatResolver::DEADLY_STEP, RegistryCombatResolver::LAST_STEP})
+            for (int p = 0; p < at(x).kit->part_count; ++p)
+                attack(x, y, p, [&](UnitView a, UnitView d) { return resolve(a, d, step); }, alive[size_t(p)]);
         settle(int(x), y, before);
         settle(int(y), x, own);
         return static_cast<u16>(before - at(y).left);
     }
 
-    void fight(size_t a, size_t d, f64 distance_charged) {
+    // Is d the closest enemy that x could charge from where it stands?
+    bool closest_charge(size_t x, size_t d) const {
+        const auto& f = s_.units[x];
+        const f64 to_foe = ArmyState::gap(f, s_.units[d]);
+        Point spot;
+        for (size_t j = 0; j < s_.units.size(); ++j) {
+            const auto& e = s_.units[j];
+            if (j != d && e.side != f.side && e.on_table() && ArmyState::gap(f, e) < to_foe - 1e-6 && s_.charge_spot(x, j, 0, spot)) return false;
+        }
+        return true;
+    }
+
+    void fight(size_t a, size_t d, f64 distance_charged, bool nearest = true) {
         auto &f = at(a), &g = at(d);
         take_spell_marks(a, d, true);
         read_ground(f);
         read_ground(g);
         f.state.instinct = f.has(RuleId::Instinctive);
-        f.state.table.far_target = false;
-        for (const auto& e : units())
-            if (&e != &g && e.side != f.side && e.on_table() && ArmyState::gap(f, e) < 0.9) f.state.table.far_target = true;
+        f.state.table.far_target = !nearest;
         f.state.scourge = g.state.scourge = 0;
         const int own_start = f.left, foe_start = g.left;
         const u8 inches = static_cast<u8>(std::ceil(distance_charged));
@@ -1254,7 +1279,6 @@ private:
         counter &= !g.state.is_fatigued && !g.state.is_shaken() && !counter_all;
         for (int p = 0; p < f.kit->part_count; ++p) if (f.alive[size_t(p)]) unwieldy |= has_melee(*f.part(p).unit, RuleId::Unwieldy);
         u8 brace = g.state.is_fatigued ? 0 : static_cast<u8>(g.value(RuleId::Brace));
-        const bool tired = f.state.is_fatigued;
         const u8 own_models = f.state.alive_count, foe_models = g.state.alive_count;
 
         u32 own = 0, theirs = 0;
@@ -1268,13 +1292,13 @@ private:
             if (f.out() || g.out()) return;
             own |= USE_ATTACK | USE_MELEE | USE_CHARGE | slay;
             theirs |= USE_ATTACKED | USE_TARGETED | guarded_d;
-            strikes(a, d, [&](UnitView x, UnitView y) { return combat_.resolve_melee_phased(x, y, true, std::exchange(brace, u8(0)), filter, inches, impact_done); });
+            strikes(a, d, [&](UnitView x, UnitView y, u8 step) { return combat_.resolve_melee_phased(x, y, true, std::exchange(brace, u8(0)), filter, inches, impact_done, step); });
         };
         auto strike_back = [&](WeaponFilter filter) {
             if (f.out() || g.out()) return;
             back_own |= USE_ATTACK | USE_MELEE;
             back_theirs |= USE_ATTACKED | guarded_a;
-            strikes(d, a, [&](UnitView x, UnitView y) { return combat_.resolve_melee_phased(x, y, false, 0, filter); });
+            strikes(d, a, [&](UnitView x, UnitView y, u8 step) { return combat_.resolve_melee_phased(x, y, false, 0, filter, 0, false, step); });
         };
         const WeaponFilter main = unwieldy ? WeaponFilter::SKIP_UNWIELDY : WeaponFilter::ALL;
         if (f.has(RuleId::Impact) || f.has(RuleId::HeavyImpact)) {    // before either unit attacks
@@ -1283,21 +1307,16 @@ private:
         }
         if (counter_all) {
             strike_back(WeaponFilter::ALL);
-            g.state.is_fatigued = true;
             charge(main);
-            f.state.is_fatigued = true;
         } else {
             if (counter) strike_back(WeaponFilter::COUNTER_ONLY);
             charge(main);
-            f.state.is_fatigued = true;
             strike_back(counter ? WeaponFilter::SKIP_COUNTER : WeaponFilter::ALL);
-            if (!g.out()) g.state.is_fatigued = true;
         }
-        if (unwieldy) {
-            f.state.is_fatigued = tired;
-            charge(WeaponFilter::UNWIELDY_ONLY);
-            f.state.is_fatigued = true;
-        }
+        if (unwieldy) charge(WeaponFilter::UNWIELDY_ONLY);
+        // Striking makes a unit Fatigued for the next melee, not for the rest of this one.
+        f.state.is_fatigued = true;
+        if (counter_all || !g.out()) g.state.is_fatigued = true;
         one_melee.reset();
         return_tokens(f, g);
         return_tokens(g, f);
