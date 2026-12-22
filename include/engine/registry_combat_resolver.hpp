@@ -1772,7 +1772,7 @@ public:
             }
 
             // Calculate models with this weapon
-            u8 models_with_weapon = std::min(w.count, models_shooting);
+            u8 models_with_weapon = attacker.armed(w, models_shooting);
             if (models_with_weapon == 0) continue;
 
             // Calculate attacks
@@ -2085,7 +2085,7 @@ public:
                 if (logger_) logger_->on_rule_triggered("Limited", "using_one_time_weapon", i);
             }
 
-            u8 models_with_weapon = std::min(w.count, models_fighting);
+            u8 models_with_weapon = attacker.armed(w, models_fighting);
             if (models_with_weapon == 0) continue;
 
             // Calculate attacks
@@ -2454,7 +2454,7 @@ public:
                 if (logger_) logger_->on_rule_triggered("Limited", "using_one_time_weapon", i);
             }
 
-            u8 models_with_weapon = attacker.state->table.armed(w.count, models_shooting);
+            u8 models_with_weapon = attacker.armed(w, models_shooting);
             if (models_with_weapon == 0) continue;
 
             // Sergeant: one model's attacks with this profile get AP(+1).
@@ -2627,7 +2627,7 @@ public:
                 if (logger_) logger_->on_rule_triggered("Limited", "using_one_time_weapon", i);
             }
 
-            u8 models_with_weapon = attacker.state->table.armed(w.count, models_fighting);
+            u8 models_with_weapon = attacker.armed(w, models_fighting);
             if (models_with_weapon == 0) continue;
 
             // Sergeant: one model's attacks with this profile get AP(+1).

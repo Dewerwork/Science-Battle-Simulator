@@ -430,7 +430,7 @@ private:
         table.on = true;
         table.crew = f.part(p).count;
         const u8 count = f.part(p).unit->weapons[w].count;
-        return count ? f64(table.armed(count, f.alive[size_t(p)])) / table.armed(count, table.crew) : 0;
+        return count ? f64(table.armed(count, f.alive[size_t(p)], table.crew)) / table.armed(count, table.crew, table.crew) : 0;
     }
     static f64 cover_factor(const Fighter& f, u8 w, const Fighter& g) {
         const auto& weapon = f.kit->body.weapons[w];

@@ -46,11 +46,12 @@ all of its builds.
 - **Stopping and continuing.** Results are saved every few seconds. Run the same
   command again to continue. It refuses to continue with other loadouts or options;
   use `--fresh` to start over.
-- **After the Buffs change.** Buffs, Marks and Debuffs became single use in December
-  2026. A screening made before that is updated when you run the same command: only
-  the loadouts that have such a rule (0.3% of the full set) are played again. The
-  others also met a few panel opponents that have one, which moved their win rate by
-  0.03 points on average, against 0.5 of dice noise. `--fresh` plays everything again.
+- **After a rule change.** A screening made under other rules can't be continued: use
+  `--fresh` or another `-o` name. Every loadout has to play again, because the panel's
+  opponents changed too. The last change (December 2026): a model with several identical
+  weapons, such as "4x claws", now attacks with all of them instead of one. In a test on
+  a panel of 3,018, that moved the 220 loadouts it applies to by 4.6 points of win rate
+  on average (up to 22) and all others by -0.4.
 - **Memory.** `batch_sim` holds every unit in memory (about 9 KB each, 20 GB for
   the full set). `screen_sim` reads the file in pieces and needs well under 1 GB.
 

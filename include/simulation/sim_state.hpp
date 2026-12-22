@@ -40,10 +40,12 @@ struct TableState {
     u8 crew = 0;                // models the attacking part started with (a joined Hero is its own part)
 
     // How many copies of a weapon attack. Models can carry several of the same one ("2x claws"
-    // on a single model); the duels count one per model.
-    u8 armed(u8 weapons, u8 alive) const {
-        if (!on || weapons <= crew) return std::min(weapons, alive);
-        return static_cast<u8>((int(weapons) * alive + crew - 1) / crew);
+    // on a single model); then every model still alive uses its share. `models` is how many
+    // the unit started with.
+    u8 armed(u8 weapons, u8 alive, u8 models) const {
+        if (on) models = crew;
+        if (weapons <= models || !models) return std::min(weapons, alive);
+        return static_cast<u8>((int(weapons) * alive + models - 1) / models);
     }
 };
 
@@ -253,6 +255,9 @@ struct UnitView {
 
     bool has_rule(RuleId id) const { return unit->has_rule(id); }
     u8 get_rule_value(RuleId id) const { return unit->get_rule_value(id); }
+
+    // How many copies of a weapon attack when `alive` models do.
+    u8 armed(const Weapon& w, u8 alive) const { return state->table.armed(w.count, alive, unit->model_count); }
 
     // Delegate mutable state to sim state
     u8 alive_count() const { return state->alive_count; }
