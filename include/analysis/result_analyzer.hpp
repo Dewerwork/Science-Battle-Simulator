@@ -137,8 +137,8 @@ struct MatchupStats {
     u32 a_wins = 0;
     u32 b_wins = 0;
     u32 draws = 0;
-    u8 games_a = 0;         // Total games won by A
-    u8 games_b = 0;         // Total games won by B
+    u32 games_a = 0;        // Total games won by A
+    u32 games_b = 0;        // Total games won by B
 
     u32 total() const { return a_wins + b_wins + draws; }
     f64 a_win_rate() const { return total() > 0 ? (100.0 * a_wins / total()) : 0.0; }
@@ -394,8 +394,8 @@ public:
                     if (r.winner == 0) stats.a_wins++;
                     else if (r.winner == 1) stats.b_wins++;
                     else stats.draws++;
-                    stats.games_a = static_cast<u8>(stats.games_a + r.games_a);
-                    stats.games_b = static_cast<u8>(stats.games_b + r.games_b);
+                    stats.games_a += r.games_a;
+                    stats.games_b += r.games_b;
                 }
             }
         }
@@ -448,12 +448,26 @@ public:
     // Statistics
     // ===========================================================================
 
-    // Calculate statistics for all units (works with all formats)
+    // Calculate statistics for all units (works with all formats). A unit's matches
+    // against itself are left out: they are one win and one loss whatever it can do.
     std::unordered_map<u32, UnitStats> calculate_unit_stats() const {
         std::unordered_map<u32, UnitStats> stats;
 
+        for (const auto& r : aggregated_results_) {
+            if (!r.total_matchups) continue;
+            auto& s = stats[r.unit_id];
+            s.unit_id = r.unit_id;
+            s.matches_played = r.total_matchups;
+            s.wins = r.wins;
+            s.losses = r.losses;
+            s.draws = r.draws;
+            s.games_won = r.games_won;
+            s.games_lost = r.games_lost;
+        }
+
         if (header_.is_extended()) {
             for (const auto& r : extended_results_) {
+                if (r.unit_a_id == r.unit_b_id) continue;   // mirror match
                 // Unit A stats
                 auto& sa = stats[r.unit_a_id];
                 sa.unit_id = r.unit_a_id;
@@ -476,6 +490,7 @@ public:
             }
         } else if (header_.is_compact_extended()) {
             for (const auto& r : compact_extended_results_) {
+                if (r.unit_a_id == r.unit_b_id) continue;   // mirror match
                 // Unit A stats
                 auto& sa = stats[r.unit_a_id];
                 sa.unit_id = r.unit_a_id;
@@ -498,6 +513,7 @@ public:
             }
         } else {
             for (const auto& r : results_) {
+                if (r.unit_a_id == r.unit_b_id) continue;   // mirror match
                 // Unit A stats
                 auto& sa = stats[r.unit_a_id];
                 sa.unit_id = r.unit_a_id;
@@ -531,6 +547,7 @@ public:
 
         if (header_.is_extended()) {
             for (const auto& r : extended_results_) {
+                if (r.unit_a_id == r.unit_b_id) continue;   // mirror match
                 // Unit A stats
                 auto& sa = stats[r.unit_a_id];
                 sa.unit_id = r.unit_a_id;
@@ -567,6 +584,7 @@ public:
             }
         } else if (header_.is_compact_extended()) {
             for (const auto& r : compact_extended_results_) {
+                if (r.unit_a_id == r.unit_b_id) continue;   // mirror match
                 // Unit A stats
                 auto& sa = stats[r.unit_a_id];
                 sa.unit_id = r.unit_a_id;
@@ -700,68 +718,80 @@ public:
         return elo;
     }
 
-    // Calculate Elo ratings by iterating through matchups in order (like a tournament)
-    // Works with extended and compact formats where we have individual matchup results
-    // K-factor determines how much each match affects ratings (default 32)
-    std::unordered_map<u32, f64> calculate_elo_ratings_iterative(f64 k_factor = 32.0) const {
-        std::unordered_map<u32, f64> elo;
+    // Elo ratings from every match at once (Bradley-Terry): the ratings that fit all
+    // results best, so the order of the file doesn't matter. Same model as
+    // scripts/analysis_suite.py: each unit also gets one virtual win and one virtual loss
+    // against an average unit, so a unit that won or lost everything has a finite rating.
+    std::unordered_map<u32, f64> calculate_elo_ratings_fitted() const {
+        if (header_.is_aggregated()) return calculate_elo_ratings();
 
-        // Only works with non-aggregated formats
-        if (header_.is_aggregated()) {
-            return calculate_elo_ratings(); // Fall back to direct calculation
-        }
-
-        // Process each matchup and update Elo
-        auto process_match = [&](u32 unit_a, u32 unit_b, int winner) {
-            // Initialize if not seen before
-            if (elo.find(unit_a) == elo.end()) elo[unit_a] = 1500.0;
-            if (elo.find(unit_b) == elo.end()) elo[unit_b] = 1500.0;
-
-            f64 ra = elo[unit_a];
-            f64 rb = elo[unit_b];
-
-            // Expected scores (probability of winning)
-            f64 ea = 1.0 / (1.0 + std::pow(10.0, (rb - ra) / 400.0));
-            f64 eb = 1.0 / (1.0 + std::pow(10.0, (ra - rb) / 400.0));
-
-            // Actual scores (1 = win, 0 = loss, 0.5 = draw)
-            f64 sa, sb;
-            if (winner == 0) {
-                sa = 1.0; sb = 0.0;  // Unit A won
-            } else if (winner == 1) {
-                sa = 0.0; sb = 1.0;  // Unit B won
-            } else {
-                sa = 0.5; sb = 0.5;  // Draw
-            }
-
-            // Update ratings
-            elo[unit_a] = ra + k_factor * (sa - ea);
-            elo[unit_b] = rb + k_factor * (sb - eb);
+        std::unordered_map<u32, u32> index;
+        std::vector<u32> ids;
+        std::vector<f64> score, played;
+        std::unordered_map<u64, u32> met;    // pair of units -> matches between them
+        auto slot = [&](u32 id) {
+            auto [it, added] = index.try_emplace(id, static_cast<u32>(ids.size()));
+            if (added) { ids.push_back(id); score.push_back(0); played.push_back(0); }
+            return it->second;
         };
+        auto add = [&](u32 a_id, u32 b_id, u32 winner) {
+            if (a_id == b_id) return;
+            const u32 a = slot(a_id), b = slot(b_id);
+            const f64 won = winner == 0 ? 1.0 : winner == 1 ? 0.0 : 0.5;
+            score[a] += won;
+            score[b] += 1.0 - won;
+            ++played[a];
+            ++played[b];
+            ++met[static_cast<u64>(std::min(a, b)) << 32 | std::max(a, b)];
+        };
+        for (const auto& r : extended_results_) add(r.unit_a_id, r.unit_b_id, r.winner);
+        for (const auto& r : compact_extended_results_) add(r.unit_a_id, r.unit_b_id, r.winner());
+        for (const auto& r : results_) add(r.unit_a_id, r.unit_b_id, r.winner);
 
-        // Iterate through all matchups
-        if (header_.is_extended()) {
-            for (const auto& r : extended_results_) {
-                process_match(r.unit_a_id, r.unit_b_id, r.winner);
+        struct Pair { u32 a, b; f64 n; };
+        std::vector<Pair> pairs;
+        pairs.reserve(met.size());
+        for (const auto& [key, n] : met)
+            pairs.push_back({static_cast<u32>(key >> 32), static_cast<u32>(key), static_cast<f64>(n)});
+        met.clear();
+
+        // Newton's method with the diagonal of the curvature, doubled: a step in all
+        // ratings together can't overshoot. Strengths are natural logs.
+        const size_t n = ids.size();
+        std::vector<f64> t(n), gradient(n), curve(n);
+        for (size_t i = 0; i < n; ++i) t[i] = std::log((score[i] + 1) / (played[i] - score[i] + 1));
+        for (int round = 0; round < 2000; ++round) {
+            for (size_t i = 0; i < n; ++i) {
+                const f64 q = 1 / (1 + std::exp(-t[i]));
+                gradient[i] = score[i] + 1 - 2 * q;
+                curve[i] = 2 * q * (1 - q);
             }
-        } else if (header_.is_compact_extended()) {
-            for (const auto& r : compact_extended_results_) {
-                process_match(r.unit_a_id, r.unit_b_id, r.winner());
+            for (const auto& p : pairs) {
+                const f64 q = 1 / (1 + std::exp(t[p.b] - t[p.a]));
+                gradient[p.a] -= p.n * q;
+                gradient[p.b] -= p.n * (1 - q);
+                curve[p.a] += p.n * q * (1 - q);
+                curve[p.b] += p.n * q * (1 - q);
             }
-        } else {
-            // Compact format
-            for (const auto& r : results_) {
-                process_match(r.unit_a_id, r.unit_b_id, r.winner);
+            f64 largest = 0;
+            for (size_t i = 0; i < n; ++i) {
+                const f64 step = std::clamp(gradient[i] / (2 * curve[i]), -1.0, 1.0);
+                t[i] += step;
+                largest = std::max(largest, std::abs(step));
             }
+            if (largest < 1e-6) break;
         }
-
+        f64 mean = 0;
+        for (f64 v : t) mean += v / static_cast<f64>(n);
+        std::unordered_map<u32, f64> elo;
+        for (size_t i = 0; i < n; ++i) elo[ids[i]] = 1500.0 + 400.0 / std::log(10.0) * (t[i] - mean);
         return elo;
     }
 
     // Get top units by Elo rating
-    // If iterative=true, uses match-by-match calculation (for non-aggregated formats)
-    std::vector<std::pair<u32, f64>> get_top_units_by_elo(size_t n = 20, bool iterative = false) const {
-        auto elo = iterative ? calculate_elo_ratings_iterative() : calculate_elo_ratings();
+    // fitted: from the single matches (needs a format that has them), not the win rate
+    std::vector<std::pair<u32, f64>> get_top_units_by_elo(size_t n = 20, bool fitted = false) const {
+        auto elo = fitted ? calculate_elo_ratings_fitted() : calculate_elo_ratings();
 
         std::vector<std::pair<u32, f64>> ranked(elo.begin(), elo.end());
         std::sort(ranked.begin(), ranked.end(),
@@ -794,8 +824,10 @@ public:
         if (header_.is_aggregated()) {
             ss << "Total Units: " << result_count() << "\n";
             ss << "Opponents per Unit: " << header_.units_b_count << "\n";
-            u64 total_matchups = static_cast<u64>(header_.units_a_count) * header_.units_b_count;
-            ss << "Total Matchups: " << total_matchups;
+            u64 total_matchups = 0;   // every match is in the rows of both units that played it
+            for (const auto& r : aggregated_results_) total_matchups += r.total_matchups;
+            if (!aggregated_results_.empty() && aggregated_results_[0].seats == 2) total_matchups /= 2;
+            ss << "Total Matches: " << total_matchups;
             if (total_matchups >= 1e9) ss << " (" << (total_matchups / 1e9) << " billion)";
             else if (total_matchups >= 1e6) ss << " (" << (total_matchups / 1e6) << " million)";
             ss << "\n\n";
@@ -820,7 +852,7 @@ public:
             }
 
             ss << "Aggregated Outcomes (across all units):\n";
-            ss << "  Total matchups recorded: " << total_matchups_counted << "\n";
+            ss << "  Matches, counted once for each unit: " << total_matchups_counted << "\n";
             ss << "  Wins: " << total_wins << " ("
                << std::fixed << std::setprecision(1)
                << (total_matchups_counted > 0 ? 100.0 * total_wins / total_matchups_counted : 0.0) << "%)\n";
@@ -835,9 +867,9 @@ public:
             ss << "  Total wounds received: " << total_wounds_received << "\n";
             ss << "  Total models killed: " << total_models_killed << "\n";
             ss << "  Total models lost: " << total_models_lost << "\n";
-            ss << "  Avg wounds dealt per matchup: "
+            ss << "  Avg wounds dealt per match: "
                << (total_matchups_counted > 0 ? static_cast<f64>(total_wounds_dealt) / total_matchups_counted : 0.0) << "\n";
-            ss << "  Avg models killed per matchup: "
+            ss << "  Avg models killed per match: "
                << (total_matchups_counted > 0 ? static_cast<f64>(total_models_killed) / total_matchups_counted : 0.0) << "\n";
             ss << "  Total objective rounds: " << total_obj_rounds << "\n";
         } else {

@@ -29,8 +29,8 @@ struct MatchupSample {
     u8 game_outcomes;
 
     // Combat stats (5 bytes)
-    u8 wounds_a_scaled;         // Total wounds by A, scaled /4 (max 1020)
-    u8 wounds_b_scaled;         // Total wounds by B, scaled /4
+    u8 wounds_a_scaled;         // Total wounds by A, to the nearest 4 (max 1020)
+    u8 wounds_b_scaled;         // Total wounds by B, to the nearest 4
     u8 kills_a;                 // Models killed by A
     u8 kills_b;                 // Models killed by B
 
@@ -172,8 +172,8 @@ struct MatchupSample {
         sample.set_variance_flag(variance);
 
         // Combat stats (scaled)
-        sample.wounds_a_scaled = static_cast<u8>(std::min(result.total_wounds_dealt_a / 4, 255u));
-        sample.wounds_b_scaled = static_cast<u8>(std::min(result.total_wounds_dealt_b / 4, 255u));
+        sample.wounds_a_scaled = static_cast<u8>(std::min((result.total_wounds_dealt_a + 2) / 4, 255u));
+        sample.wounds_b_scaled = static_cast<u8>(std::min((result.total_wounds_dealt_b + 2) / 4, 255u));
         sample.kills_a = static_cast<u8>(std::min(static_cast<u16>(result.total_models_killed_a), u16(255)));
         sample.kills_b = static_cast<u8>(std::min(static_cast<u16>(result.total_models_killed_b), u16(255)));
 

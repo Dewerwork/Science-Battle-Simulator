@@ -403,6 +403,16 @@ struct GameResult {
     bool a_routed = false;
     bool b_routed = false;
 
+    // How the game ended: 0 = played out, 1/2 = unit A/B destroyed, 3/4 = unit A/B routed,
+    // 5 = draw. With both units gone, the loser's end is the one that counts.
+    u8 ending() const {
+        const bool a_out = a_destroyed || a_routed, b_out = b_destroyed || b_routed;
+        if (winner == GameWinner::Draw) return 5;
+        if (winner == GameWinner::UnitB && a_out) return a_routed ? 3 : 1;
+        if (winner == GameWinner::UnitA && b_out) return b_routed ? 4 : 2;
+        return 0;
+    }
+
     static GameResult determine(const GameState& state) {
         GameResult result;
         result.stats = state.stats;
@@ -458,8 +468,14 @@ struct MatchResult {
     u8 rounds_played = 0;
     u8 objective_wins = 0;
     u8 elimination_wins = 0;
+    u8 game_rounds[3] = {};      // rounds played in each game
+    u8 game_endings[3] = {};     // GameResult::ending() of each game
 
     void add_game(const GameResult& game) {
+        if (games_played < 3) {
+            game_rounds[games_played] = game.rounds_played;
+            game_endings[games_played] = game.ending();
+        }
         ++games_played;
         rounds_played += game.rounds_played;
         if (game.winner != GameWinner::Draw) {
@@ -501,6 +517,20 @@ struct MatchResult {
                 overall_winner = GameWinner::Draw;
             }
         }
+    }
+
+    // The same match told from unit B's side
+    MatchResult flipped() const {
+        MatchResult r = *this;
+        std::swap(r.unit_a_id, r.unit_b_id);
+        std::swap(r.games_won_a, r.games_won_b);
+        std::swap(r.total_wounds_dealt_a, r.total_wounds_dealt_b);
+        std::swap(r.total_models_killed_a, r.total_models_killed_b);
+        std::swap(r.total_rounds_holding_a, r.total_rounds_holding_b);
+        if (overall_winner == GameWinner::UnitA) r.overall_winner = GameWinner::UnitB;
+        else if (overall_winner == GameWinner::UnitB) r.overall_winner = GameWinner::UnitA;
+        for (u8& e : r.game_endings) if (e >= 1 && e <= 4) e = static_cast<u8>(((e - 1) ^ 1) + 1);
+        return r;
     }
 };
 

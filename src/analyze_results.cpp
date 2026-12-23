@@ -23,7 +23,7 @@ void print_usage(const char* prog) {
     std::cout << "  ext-matchup <results.bin> <units.txt> <id_a> <id_b> - Extended matchup report\n";
     std::cout << "\nElo Rating Commands:\n";
     std::cout << "  elo <results.bin> <units.txt> [output.csv] [N|all] - Elo ratings (N=20, or 'all')\n";
-    std::cout << "  elo-iter <results.bin> <units.txt> [output.csv] [N|all] - Iterative Elo (match-by-match)\n";
+    std::cout << "  elo-iter <results.bin> <units.txt> [output.csv] [N|all] - Elo fitted to every single match\n";
     std::cout << "\nNote: Extended format results are generated using 'batch_sim -e' or 'batch_sim -E'\n";
     std::cout << "  -e: Extended format (24 bytes/result, full precision)\n";
     std::cout << "  -E: Compact extended (16 bytes/result, recommended for large simulations)\n";
@@ -219,7 +219,7 @@ int main(int argc, char* argv[]) {
             std::cout << "  Unit A wins: " << stats.a_wins << " (" << std::fixed << std::setprecision(1) << stats.a_win_rate() << "%)\n";
             std::cout << "  Unit B wins: " << stats.b_wins << " (" << stats.b_win_rate() << "%)\n";
             std::cout << "  Draws: " << stats.draws << "\n";
-            std::cout << "  Games won - A: " << (int)stats.games_a << ", B: " << (int)stats.games_b << "\n";
+            std::cout << "  Games won - A: " << stats.games_a << ", B: " << stats.games_b << "\n";
 
             std::cout << "\nCombat Statistics:\n";
             std::cout << "  Unit A avg wounds dealt: " << std::setprecision(2) << stats.avg_wounds_a() << "\n";
@@ -238,7 +238,7 @@ int main(int argc, char* argv[]) {
             std::cout << "Unit A wins: " << stats.a_wins << " (" << stats.a_win_rate() << "%)\n";
             std::cout << "Unit B wins: " << stats.b_wins << " (" << stats.b_win_rate() << "%)\n";
             std::cout << "Draws: " << stats.draws << "\n";
-            std::cout << "Games won - A: " << (int)stats.games_a << ", B: " << (int)stats.games_b << "\n";
+            std::cout << "Games won - A: " << stats.games_a << ", B: " << stats.games_b << "\n";
         }
         return 0;
     }
@@ -382,8 +382,8 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    // Elo ratings command (both direct and iterative modes)
-    bool iterative_elo = (command == "elo-iter");
+    // Elo ratings command (from the win rate, or fitted to every match)
+    bool fitted_elo = (command == "elo-iter");
     if ((command == "elo" || command == "elo-iter") && argc >= 4) {
         ResultAnalyzer analyzer;
         if (!analyzer.load_results(argv[2])) {
@@ -392,12 +392,12 @@ int main(int argc, char* argv[]) {
         }
 
         // Check format compatibility
-        if (!iterative_elo && !analyzer.is_aggregated()) {
+        if (!fitted_elo && !analyzer.is_aggregated()) {
             std::cerr << "Error: 'elo' command requires aggregated format results.\n";
-            std::cerr << "Use 'elo-iter' for extended/compact formats, or 'batch_sim -a' for aggregated.\n";
+            std::cerr << "Use 'elo-iter' for extended/compact formats, or 'batch_sim -A' for aggregated.\n";
             return 1;
         }
-        if (iterative_elo && analyzer.is_aggregated()) {
+        if (fitted_elo && analyzer.is_aggregated()) {
             std::cerr << "Note: Aggregated format detected, using direct Elo calculation.\n";
         }
 
@@ -442,8 +442,8 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        auto top_elo = analyzer.get_top_units_by_elo(show_all ? SIZE_MAX : n, iterative_elo);
-        auto elo_map = iterative_elo ? analyzer.calculate_elo_ratings_iterative()
+        auto top_elo = analyzer.get_top_units_by_elo(show_all ? SIZE_MAX : n, fitted_elo);
+        auto elo_map = fitted_elo ? analyzer.calculate_elo_ratings_fitted()
                                      : analyzer.calculate_elo_ratings();
 
         // Use file output if specified, otherwise stdout
@@ -466,7 +466,7 @@ int main(int argc, char* argv[]) {
         if (csv_output) {
             // Pre-calculate unit stats for non-aggregated formats
             std::unordered_map<u32, UnitStats> unit_stats_map;
-            if (iterative_elo && !analyzer.is_aggregated()) {
+            if (fitted_elo && !analyzer.is_aggregated()) {
                 unit_stats_map = analyzer.calculate_unit_stats();
             }
 
@@ -496,7 +496,7 @@ int main(int argc, char* argv[]) {
                          << std::fixed << std::setprecision(1) << elo << ","
                          << win_rate << ","
                          << matchups << ","
-                         << (iterative_elo ? "iterative" : "direct") << "\n";
+                         << (fitted_elo ? "fitted" : "direct") << "\n";
                 }
             }
             std::cout << "Done. Wrote " << top_elo.size() << " entries.\n";

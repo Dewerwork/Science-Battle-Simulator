@@ -65,17 +65,10 @@ public:
         // =====================================================================
         // TIER 1: Initialize aggregated results (per-unit, not per-matchup!)
         // =====================================================================
-        std::vector<AggregatedUnitResult> aggregated_results;
-        aggregated_results.resize(num_units_a);
+        AggregatedTable table(units_a, units_b);
 
         // Use sharded mutexes for thread-safe updates
         std::vector<std::mutex> unit_mutexes(AGGREGATED_MUTEX_SHARDS);
-
-        // Initialize each result with unit info
-        for (size_t i = 0; i < num_units_a; ++i) {
-            aggregated_results[i].unit_id = units_a[i].unit_id;
-            aggregated_results[i].points_cost = units_a[i].points_cost;
-        }
 
         // =====================================================================
         // TIER 2: Open sample output file if sampling enabled
@@ -136,7 +129,7 @@ public:
                     if (matchups.size() >= batch_config_.batch_size) {
                         process_batch_all_tiers(
                             units_a, units_b, matchups,
-                            aggregated_results, unit_mutexes,
+                            table, unit_mutexes,
                             sample_buffer, sample_mutex, sample_out
                         );
 
@@ -160,7 +153,7 @@ public:
             if (!matchups.empty()) {
                 process_batch_all_tiers(
                     units_a, units_b, matchups,
-                    aggregated_results, unit_mutexes,
+                    table, unit_mutexes,
                     sample_buffer, sample_mutex, sample_out
                 );
                 completed += matchups.size();
@@ -171,28 +164,7 @@ public:
         // =====================================================================
         // Write Tier 1: Aggregated results
         // =====================================================================
-        {
-            std::ofstream out(batch_config_.output_file, std::ios::binary | std::ios::trunc);
-            if (!out) {
-                throw std::runtime_error("Cannot open results output file: " + batch_config_.output_file);
-            }
-
-            // Write header (version 5 = aggregated 128-byte format)
-            u32 magic = 0x42415453;  // "SABS"
-            u32 version = 5;         // Aggregated format
-            u32 unit_count = static_cast<u32>(num_units_a);
-            u32 opponent_count = static_cast<u32>(num_units_b);
-
-            out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
-            out.write(reinterpret_cast<const char*>(&version), sizeof(version));
-            out.write(reinterpret_cast<const char*>(&unit_count), sizeof(unit_count));
-            out.write(reinterpret_cast<const char*>(&opponent_count), sizeof(opponent_count));
-
-            // Write all aggregated results
-            out.write(reinterpret_cast<const char*>(aggregated_results.data()),
-                      aggregated_results.size() * sizeof(AggregatedUnitResult));
-            out.flush();
-        }
+        AggregatedTable::write(batch_config_.output_file, table.rows, static_cast<u32>(num_units_b));
 
         // =====================================================================
         // Finalize Tier 2: Samples
@@ -277,7 +249,7 @@ private:
         const std::vector<Unit>& units_a,
         const std::vector<Unit>& units_b,
         const std::vector<std::pair<u32, u32>>& matchups,
-        std::vector<AggregatedUnitResult>& aggregated,
+        AggregatedTable& table,
         std::vector<std::mutex>& unit_mutexes,
         std::vector<MatchupSample>& sample_buffer,
         std::mutex& sample_mutex,
@@ -324,6 +296,7 @@ private:
 
                     // Thread-local accumulator for aggregated results
                     LocalAggregatedAccumulator current_accum;
+                    u16 first_faction = 0;   // hash of the current first side's faction
                     u32 current_unit_idx = UINT32_MAX;
 
                     // Use pre-allocated per-thread cache (avoids thread_local issues)
@@ -336,7 +309,7 @@ private:
                     auto flush_accumulator = [&]() {
                         if (current_unit_idx != UINT32_MAX && current_accum.total_matchups > 0) {
                             std::lock_guard<std::mutex> lock(unit_mutexes[current_unit_idx % AGGREGATED_MUTEX_SHARDS]);
-                            current_accum.merge_into(aggregated[current_unit_idx]);
+                            current_accum.merge_into(table.rows[current_unit_idx]);
                         }
                     };
 
@@ -350,6 +323,7 @@ private:
                             flush_accumulator();
                             current_accum = LocalAggregatedAccumulator{};
                             current_unit_idx = a_idx;
+                            first_faction = crc16_hash(units_a[a_idx].faction.view());
                         }
 
                         // Track per-game winners for samples
@@ -372,7 +346,10 @@ private:
                             faction_hash = crc16_hash(unit_b.faction.view());
                             faction_hash_cache[b_idx] = faction_hash;
                         }
-                        current_accum.add_matchup(result, unit_a, unit_b, faction_hash);
+                        if (unit_a.unit_id != unit_b.unit_id) {
+                            current_accum.add_matchup(result, unit_a, unit_b, faction_hash);
+                            table.credit_second(result, unit_a, unit_b, b_idx, first_faction, unit_mutexes);
+                        }
 
                         // TIER 2: Check if should sample
                         if (sampling_config_.enable_sampling && sampler_.should_sample(a_idx, b_idx)) {
@@ -475,8 +452,8 @@ private:
 
         for (u8 g = 0; g < games_played && g < 3; ++g) {
             replay.games[g].winner = game_winners[g];
-            replay.games[g].rounds_played = 4;
-            replay.games[g].ending_type = 0;
+            replay.games[g].rounds_played = result.game_rounds[g];
+            replay.games[g].ending_type = result.game_endings[g];
         }
 
         i32 new_score = replay.score(sampling_config_.showcase_strategy);

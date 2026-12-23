@@ -82,7 +82,7 @@ struct GameReplay {
     // Game outcome (4 bytes)
     u8 winner;                  // 0=A, 1=B, 2=Draw
     u8 rounds_played;           // 1-4
-    u8 ending_type;             // 0=objective, 1=tabled_a, 2=tabled_b, 3=rout_a, 4=rout_b
+    u8 ending_type;             // 0=objective, 1=tabled_a, 2=tabled_b, 3=rout_a, 4=rout_b, 5=draw
     u8 reserved;
 
     // Per-round snapshots (80 bytes)

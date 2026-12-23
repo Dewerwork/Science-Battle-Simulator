@@ -182,7 +182,7 @@ int main(int argc, char* argv[]) {
     std::cout << "Units: " << parse_result.units.size() << "\n";
     std::cout << "Matches per matchup: " << config.repeats() << " (best of 3 each)\n";
     if (config.format == ResultFormat::Aggregated &&
-        parse_result.units.size() * config.repeats() > 65535) {
+        2 * parse_result.units.size() * config.repeats() > 65535) {
         std::cout << "Note: aggregated cost-bracket, underdog and objective counters hold at most\n"
                   << "      65535 matchups per unit and will wrap. Wins, losses, wounds and kills are exact.\n";
     }
@@ -213,8 +213,7 @@ int main(int argc, char* argv[]) {
 
     // Check for checkpoint to resume
     if (try_resume) {
-        CheckpointData checkpoint = sim.check_checkpoint(
-            parse_result.units.size(), parse_result.units.size());
+        CheckpointData checkpoint = sim.check_checkpoint(parse_result.units, parse_result.units);
         if (checkpoint.valid) {
             f64 percent = 100.0 * checkpoint.completed / checkpoint.total;
             std::cout << "\n*** RESUMING from checkpoint ***\n";
@@ -323,7 +322,7 @@ int main(int argc, char* argv[]) {
 
         // Top 10 units
         std::cout << "\nTop 10 Units by Win Rate:\n";
-        auto top = analyzer.get_top_units(10, 3);
+        auto top = analyzer.get_top_units(10, 1);
         for (size_t i = 0; i < top.size(); ++i) {
             const auto& [id, stats] = top[i];
             // Excluded loadouts leave gaps in the source IDs.

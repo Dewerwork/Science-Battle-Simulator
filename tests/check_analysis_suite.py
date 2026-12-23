@@ -32,7 +32,7 @@ def main():
     units = REPO / "docs" / "Example_units.txt"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        for name, flags, h2h in [("default", [], True), ("E", ["-E"], True), ("A", ["-A"], False)]:
+        for name, flags, h2h in [("default", [], True), ("E", ["-E"], True), ("e", ["-e"], True), ("A", ["-A"], False)]:
             res = tmp / f"{name}.bin"
             subprocess.run([batch_sim, str(units), *flags, "-q", "-t", "2", "-o", str(res)],
                            check=True, cwd=tmp, stdout=subprocess.DEVNULL)
@@ -51,6 +51,8 @@ def main():
                 n = len(table)
                 for u in table:
                     assert float(u["matchups"]) == 2 * (n - 1), (name, u["name"], u["matchups"])
+            summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+            assert summary["matchups"] == len(table) * (len(table) - 1), (name, summary["matchups"])
             print(f"{name}: {len(table)} units OK")
         check_members(tmp, batch_sim, analyzer, units)
 

@@ -313,6 +313,9 @@ if(BUILD_TESTING)
         add_test(NAME screen_sim COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_screen_sim.py
             $<TARGET_FILE:screen_sim> $<TARGET_FILE:batch_sim>)
+        add_test(NAME result_files COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_result_files.py
+            $<TARGET_FILE:batch_sim> $<TARGET_FILE:chunk_sim> $<TARGET_FILE:analyze_results>)
         add_test(NAME analysis_suite COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_analysis_suite.py
             $<TARGET_FILE:batch_sim> $<TARGET_FILE:analyze_results>)
