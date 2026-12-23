@@ -344,7 +344,7 @@ class PlayWizard(tk.Toplevel):
         self.stop_btn.pack(side="left", padx=6)
         self.folder_btn = ttk.Button(row, text="Open the game's folder", command=self.open_folder, state="disabled")
         self.folder_btn.pack(side="left")
-        self.lamp = tk.Label(page, text="Not started", anchor="w", padx=10, pady=6, background="#dddddd")
+        self.lamp = tk.Label(page, text="Not started", anchor="w", justify="left", padx=10, pady=6, background="#dddddd")
         self.lamp.pack(fill="x")
         ttk.Label(page, text=PLAY_HELP, justify="left").pack(anchor="w", pady=8)
         self.game_out = Console(page)
@@ -418,7 +418,9 @@ class PlayWizard(tk.Toplevel):
             self.lamp.configure(text="✔  Connected to Tabletop Simulator. Play on the table.", background="#c8e6c9")
         else:
             self.lamp.configure(background="#ffe9a8", text=(
-                "Waiting for Tabletop Simulator… Load the table with the script (step 3). It connects by itself."))
+                "Waiting for Tabletop Simulator… Load the table with the script (step 3). It connects by itself.\n"
+                "If it stays like this: Tabletop Simulator has to allow the table's script to reach this computer "
+                "(its Network Access setting). The first line of the panel on the table says why it cannot connect."))
 
     # ------------------------------------------------------------------ housekeeping
     def _tick(self) -> None:
