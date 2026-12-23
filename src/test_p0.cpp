@@ -98,8 +98,10 @@ void rounds() {
     s.update_objective_control();
     CHECK(s.unit_a_controls_objective());
     s.state_a.become_shaken();
+    s.owner = GameState::Owner::B;
     s.update_objective_control();
-    CHECK(s.owner == GameState::Owner::None);
+    CHECK(s.owner == GameState::Owner::B);   // Shaken units neither seize nor contest
+    s.state_a.rally();
     s.unit_b_in_reserve = true;
     s.update_objective_control();
     CHECK(s.unit_a_controls_objective());
@@ -118,9 +120,11 @@ void rounds() {
     s.move_toward(true,-8,12);
     CHECK(s.pos_a == -8);          // units may move past each other...
     s.move_toward(true,-5,12);
-    CHECK(s.pos_a == -6);          // ...but never end on the same spot
+    CHECK(s.pos_a == -7);          // ...but never end within 1"
     s.move_toward(true,3,2);
-    CHECK(s.pos_a == -4);          // walks past the enemy at -5
+    CHECK(s.pos_a == -7);
+    s.move_toward(true,3,4);
+    CHECK(s.pos_a == -3);          // walks past the enemy at -5
     auto reinforcement = fixture("Reinforcement, Tough(9)");
     s.init(reinforcement,mobile);
     s.state_a.alive_count = s.state_b.alive_count = 0;
@@ -157,6 +161,11 @@ void rounds() {
                 auto expected = captured ? (reverse ? GameWinner::UnitA : GameWinner::UnitB)
                     : dead ? (reverse ? GameWinner::UnitB : GameWinner::UnitA) : GameWinner::Draw;
                 CHECK(GameResult::determine(s).winner == expected);
+                if (!captured) {              // whoever holds the marker wins, Immobile or not
+                    s.owner = reverse ? GameState::Owner::B : GameState::Owner::A;
+                    CHECK(GameResult::determine(s).winner == (reverse ? GameWinner::UnitB : GameWinner::UnitA));
+                    s.owner = GameState::Owner::None;
+                }
                 if (dead && !captured) {
                     (reverse ? s.state_b : s.state_a).alive_count = 0;
                     CHECK(GameResult::determine(s).winner == GameWinner::Draw);
@@ -270,17 +279,18 @@ void combat_checks() {
     // v3.6.1 Indirect has no penalty for moving: a 3 misses, a 4 would hit.
     roll("Indirect, Unstoppable",{3},0,"Tough(9), Stealth",13,true);
     roll("Indirect, Unstoppable",{5,1},1,"Tough(9), Stealth, Regeneration",13,true);
-    roll("Deadly(3)",{4,1,1,4,6},0,"Tough(9), Protected, Regeneration, Resistance");
-    roll("Deadly(3)",{4,1,6},0,"Tough(9), Protected, Regeneration, Resistance");
-    roll("Deadly(3)",{4,1,1,5},0,"Tough(9), Protected, Regeneration, Resistance");
+    // Deadly multiplies the wound first; each of the three then gets its own rolls to ignore it.
+    roll("Deadly(3)",{4,1,1,4,6,6,1,5},0,"Tough(9), Protected, Regeneration, Resistance");
+    roll("Deadly(3)",{4,1,6,6,1,1,1},1,"Tough(9), Protected, Regeneration, Resistance");
+    roll("Deadly(3)",{4,1,1,1,1,1,1,1,1,1,1},3,"Tough(9), Protected, Regeneration, Resistance");
     auto attacker = armed("Furious","Blade (A1, Reliable, Surge)");
     s.init(attacker,target);
     s.state_a.is_fatigued = true;
     dice.prescribe({5});
     CHECK(!resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt);
     s.state_a.modifiers.add_modifier(ActiveModifier(RuleId::Furious,1));
-    dice.prescribe({6,1,1,1});
-    CHECK(resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt == 3);
+    dice.prescribe({6,1});   // a Fatigued 6 hits, but triggers neither Furious nor Surge
+    CHECK(resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt == 1);
     s.next_round();
     CHECK(!s.state_a.is_fatigued);
     for (auto name : {"Lance","Thrust"}) {
@@ -342,7 +352,7 @@ void morale_checks() {
     GameState s;
     auto u = UnitParser::parse_unit("Guard [3] Q4+ D4+ | 20pts | Tough(3)","Blade (A1)").value();
     s.init(u,u);
-    resolver.apply_wounds(s.view(true),4);
+    resolver.apply_wounds(s.view(true),5);     // over half the wounds, but two of three models left
     CHECK(!s.view(true).is_at_half_strength());
     resolver.apply_wounds(s.view(true),1);
     CHECK(s.view(true).is_at_half_strength());
@@ -384,9 +394,9 @@ void morale_checks() {
     auto squad = UnitParser::parse_unit("Guard [3] Q4+ D4+ | 100pts | Fearless","6x Claw (A1)").value();
     s.init(squad,target);
     s.state_a.alive_count = 2;
-    CHECK(s.view(true).armed(squad.weapons[0],2) == 4 && s.view(true).armed(squad.weapons[0],3) == 6);
+    CHECK(s.view(true).armed(0,2) == 4 && s.view(true).armed(0,3) == 6);
     squad.weapons[0].count = 1;
-    CHECK(s.view(true).armed(squad.weapons[0],2) == 1);
+    CHECK(s.view(true).armed(0,2) == 1);
 }
 namespace battle {
 struct BattleScenarios {
@@ -397,23 +407,30 @@ struct BattleScenarios {
         auto swords = armed("Tough(3)", "Sword (A1)");
         auto counter = armed("Tough(3)", "Spear (A1, Counter, Reliable)");
         auto charger = armed("Impact(1)", "Knife (A1)");
-        // Counter still precedes attacks while shaken. A five misses, the
-        // Impact die misses (Counter no longer cancels Impact in v3.6.1),
-        // then the attacker's only weapon misses.
+        // Impact comes before either unit attacks (the die misses here). A Shaken unit fights
+        // as if Fatigued: no Counter, so the charger misses first and a five misses back.
         s.init(charger,counter);
         s.state_b.become_shaken();
-        dice.prescribe({5,1,1});
+        dice.prescribe({1,1,5});
         g.execute_melee_round(true,true,6);
         CHECK(dice.peek_recorded_rolls().size()==3 && s.present(true));
         s.init(charger,counter);
         s.state_b.become_shaken();
-        dice.prescribe({6,1});
+        dice.prescribe({1,1,6,1});
         g.execute_melee_round(true,true,6);
         CHECK(!s.present(true) && s.stats.models_killed_b==1);
+        s.init(charger,counter);
+        dice.prescribe({1,4,1});               // not Shaken: Counter goes first
+        g.execute_melee_round(true,true,6);
+        CHECK(!s.present(true) && s.present(false));
+        s.init(charger,counter);
+        dice.prescribe({2,1,1,4,1,6});       // one Impact hit wounds,
+        g.execute_melee_round(true,true,6);    // Counter misses, the charger hits, morale holds
+        CHECK(s.present(true) && s.stats.wounds_dealt_a==2);
         // Counter Attack with a non-Counter weapon has the same priority.
         auto first = armed("Counter-Attack", "Knife (A1)");
         s.init(charger,first);
-        dice.prescribe({4,1});
+        dice.prescribe({1,4,1});
         g.execute_melee_round(true,true,6);
         CHECK(!s.present(true) && s.present(false));
         auto ordinary = armed("Fearless","Blade (A1)");
@@ -515,8 +532,8 @@ void scope_checks() {
     ActiveModifier save(RuleId::Regeneration,1);
     save.duration = ModifierDuration::ONE_USE;
     defender.modifiers().add_modifier(save);
-    dice.prescribe({6});
-    CHECK(resolver.apply_wounds(defender,2).wounds_dealt == 1);
+    dice.prescribe({6,5});                  // one use covers every wound of the attack
+    CHECK(resolver.apply_wounds(defender,2).wounds_dealt == 0);
     CHECK(!defender.modifiers().has_rule(RuleId::Regeneration));
 
     ActiveModifier penalty(RuleId::BadShot,1);
@@ -528,7 +545,7 @@ void scope_checks() {
     CHECK(!resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt);
     CHECK(resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt == 1);
     auto high = fixture("Fear(1), Fear(3), Fear(2)");
-    CHECK(high.get_rule_value(RuleId::Fear) == 3);
+    CHECK(high.get_rule_value(RuleId::Fear) == 6);   // ratings from several sources add up
 
     // Same-faction opponents never receive the other's friendly aura.
     AuraProcessor processor;

@@ -109,12 +109,18 @@ def read_aggregated(path: Path) -> pd.DataFrame:
         sys.exit(f"{path}: format version {version}; this suite needs the aggregated "
                  "format (batch_sim -A)")
     assert struct.calcsize(AGG_FORMAT) == 128
-    rows = []
+    rows, both_seats, overflow = [], True, False
     for i in range(count):
         t = struct.unpack_from(AGG_FORMAT, data, 16 + 128 * i)
-        (uid, pts, _pad, n, wins, losses, draws, gwon, glost,
+        (uid, pts, seats, n, wins, losses, draws, gwon, glost,
          wd, wr, mk, ml, obj, _mwo, _mwbo) = t[:16]
+        if n == 0:
+            continue
+        both_seats = both_seats and seats == 2
         br, dog = t[16:28], t[28:32]
+        if n > 65535:             # these 16-bit counters have started over
+            br, dog = (0,) * 12, (0,) * 4
+            overflow = True
         row = dict(unit_id=uid, points_bin=pts, matchups=n, wins=wins, losses=losses,
                    draws=draws, games_won=gwon, games_lost=glost,
                    wounds_dealt=wd / n, wounds_received=wr / n,
@@ -126,7 +132,15 @@ def read_aggregated(path: Path) -> pd.DataFrame:
             row[f"vs_{name}_wins"] = br[2 * k + 1]
         rows.append(row)
     print(f"Results: {count} units, {opponents} opponents each")
-    return pd.DataFrame(rows)
+    table = pd.DataFrame(rows)
+    if overflow:
+        print("Note: some units have over 65,535 matches, more than the file's cost-bracket and underdog "
+              "counters can hold, so those figures are left blank for them.")
+    if not both_seats:
+        print("Note: this file counts every unit in the first seat only, which moves win rates "
+              "by up to 4 points. Run batch_sim -A again to count both seats.")
+        table.attrs["matches"] = int(table.matchups.sum())
+    return table
 
 
 def find_analyzer(explicit: str | None) -> Path:
@@ -244,12 +258,19 @@ def pair_dtype(version: int):
         return np.dtype([("a", "<u4"), ("b", "<u4"), ("winner", "u1"), ("ga", "u1"),
                          ("gb", "u1"), ("rounds", "u1"), ("wa", "<u2"), ("wb", "<u2"),
                          ("ka", "u1"), ("kb", "u1"), ("ha", "u1"), ("hb", "u1"),
-                         ("end", "u1"), ("endh", "u1")]), True
-    if version == 3:      # CompactExtendedMatchResult, 16 bytes, wounds stored /4
+                         ("end", "u1"), ("endh", "u1"), ("pad", "<u2")]), True
+    if version == 3:      # CompactExtendedMatchResult, 16 bytes, see wounds_exact
         return np.dtype([("a", "<u4"), ("b", "<u4"), ("outcome", "u1"), ("rounds", "u1"),
                          ("wa", "u1"), ("wb", "u1"), ("ka", "u1"), ("kb", "u1"),
-                         ("holding", "u1"), ("res", "u1")]), True
+                         ("holding", "u1"), ("extra", "u1")]), True
     sys.exit(f"Unknown results format version {version}")
+
+
+def wounds_exact(scaled: np.ndarray, extra: np.ndarray) -> np.ndarray:
+    """Wounds in a 16-byte record: wounds / 4, with the remainder in bits 0-1 of extra
+    and the part above 1023 in bits 2-3 (both 0 in files from before Dec 2026)."""
+    extra = extra.astype(np.int64)
+    return ((extra >> 2) & 3) * 1024 + scaled.astype(np.int64) * 4 + (extra & 3)
 
 
 PAIR_FIELDS = ["n", "win_a", "win_b", "draw", "games_a", "games_b",
@@ -298,9 +319,12 @@ def read_pairs(path: Path, version: int, unit_ids: np.ndarray, chunk: int = 4_00
             add("games_a", ga)
             add("games_b", gb)
             if has_stats:
-                scale = 4.0 if version == 3 else 1.0
-                add("wounds_a", rec["wa"] * scale)
-                add("wounds_b", rec["wb"] * scale)
+                if version == 3:
+                    add("wounds_a", wounds_exact(rec["wa"], rec["extra"]))
+                    add("wounds_b", wounds_exact(rec["wb"], rec["extra"] >> 4))
+                else:
+                    add("wounds_a", rec["wa"])
+                    add("wounds_b", rec["wb"])
                 add("kills_a", rec["ka"])
                 add("kills_b", rec["kb"])
                 if version == 3:
@@ -408,7 +432,10 @@ def load(results: Path, units_file: Path, traits: str | None, analyzer: str | No
     df["draw_rate"] = 100 * df.draws / df.matchups
     df["tough"] = (df.wounds / df.models).round(1)
     df["has_weapons"] = (df.shooting_damage + df.melee_damage) > 0
-    return df.drop(columns=["points_bin"]), pairs
+    df = df.drop(columns=["points_bin"])
+    # Every match is in the rows of both units, unless an old -A file counted one seat.
+    df.attrs["matches"] = res.attrs.get("matches", int(df.matchups.sum() // 2))
+    return df, pairs
 
 
 def faction_label(name: str) -> str:
@@ -543,7 +570,7 @@ def assign_tiers(value: pd.Series) -> pd.Series:
 
 # ----------------------------------------------------------------------------- analysis
 
-def analyse(df: pd.DataFrame, out: Path) -> dict:
+def analyse(df: pd.DataFrame, out: Path, matches: int) -> dict:
     expected, beta = fit_cost_curve(df)
     df["expected_win_rate"] = expected(df.points)
     df["value_pp"] = df.win_rate - df.expected_win_rate
@@ -666,7 +693,7 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     counts = all_rules.value_counts()
     common = [k for k, n in counts.items() if MIN_GROUP <= n <= len(df) - MIN_GROUP]
     dummies = pd.DataFrame({f"{kind}:{r}": (df.unit_rules if kind == "unit" else df.weapon_rules)
-                            .map(lambda rs, r=r: r in rs).astype(float) for kind, r in common})
+                            .map(lambda rs, r=r: r in rs).astype(float) for kind, r in common}, index=df.index)
     controls = pd.get_dummies(df.sim_class, drop_first=True, dtype=float)
     controls["quality"] = df.quality
     controls["defense"] = df.defense
@@ -691,7 +718,9 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
                           adjusted_effect_pp=coef[j], adjusted_se=se[j],
                           mean_points_with=df.points[mask].mean(),
                           win_rate_with=df.win_rate[mask].mean()))
-    rules_df = pd.DataFrame(rules).sort_values("adjusted_effect_pp", ascending=False)
+    rules_df = pd.DataFrame(rules, columns=[      # none on a small roster
+        "rule", "applies_to", "units", "value_with_pp", "value_without_pp", "raw_difference_pp", "ci_low", "ci_high",
+        "adjusted_effect_pp", "adjusted_se", "mean_points_with", "win_rate_with"]).sort_values("adjusted_effect_pp", ascending=False)
     rules_df["significant"] = (rules_df.adjusted_effect_pp.abs() > 1.96 * rules_df.adjusted_se)
     rules_df.round(2).to_csv(out / "rule_effects.csv", index=False)
 
@@ -744,11 +773,11 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
 
     # ---- metric_correlations.csv
     metrics = {
-        "Wounds dealt per game, vs cost": df.wounds_dealt_vs_cost,
-        "Wounds taken per game, vs cost": df.wounds_received_vs_cost,
+        "Wounds dealt per match, vs cost": df.wounds_dealt_vs_cost,
+        "Wounds taken per match, vs cost": df.wounds_received_vs_cost,
         "Kill ratio (dealt / taken)": np.log(df.kill_ratio.clip(lower=0.01)),
-        "Objective rounds per matchup": df.objective_rounds,
-        "Models killed per matchup": df.models_killed,
+        "Objective rounds per match": df.objective_rounds,
+        "Models killed per match": df.models_killed,
         "Wounds per 100 pts": 100 * df.wounds / df.points,
         "Shooting damage per 100 pts": 100 * df.shooting_damage / df.points,
         "Melee damage per 100 pts": 100 * df.melee_damage / df.points,
@@ -778,7 +807,7 @@ def analyse(df: pd.DataFrame, out: Path) -> dict:
     giant = df[df.underdog_matchups >= 50].nlargest(10, "underdog_win_rate")
     summary = dict(
         units=int(len(df)), factions=int(df.faction.nunique()),
-        matchups=int(df.matchups.sum() // 2), points_min=lo, points_max=hi,
+        matchups=matches, points_min=lo, points_max=hi,
         draw_rate=float(df.draws.sum() / df.matchups.sum() * 100),
         cost_curve_beta=[float(b) for b in beta],
         points_r2=float(var_rows[0]["r2"]),
@@ -1051,7 +1080,7 @@ def analyse_h2h(df: pd.DataFrame, pairs: dict, out: Path, pairs_csv: bool) -> di
 def write_markdown(out: Path, s: dict, factions, variance, rules, traits, corr) -> None:
     lines = ["# Default-loadout analysis", "",
              f"{s['units']} units from {s['factions']} factions, every unit against every "
-             f"unit ({s['matchups']:,} matchups, best of 3). Draw rate {s['draw_rate']:.2f}%.", "",
+             f"unit ({s['matchups']:,} matches, best of 3). Draw rate {s['draw_rate']:.2f}%.", "",
              f"Points alone explain {100*s['points_r2']:.0f}% of the spread in win rate. "
              f"'Value' is a unit's win rate minus what the cost curve expects for its points "
              f"(SD {s['value_sd_pp']:.1f} pp).", "", "## Best value", ""]
@@ -1100,7 +1129,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     df, pairs = load(Path(args.results), Path(args.units), args.traits, args.analyzer, out)
     per_unit = expand_members(df, Path(args.members), out) if args.members else df
-    s = analyse(per_unit, out)
+    s = analyse(per_unit, out, df.attrs["matches"])
     if pairs is not None:
         s["head_to_head"] = analyse_h2h(df, pairs, out, args.pairs_csv)
         (out / "summary.json").write_text(json.dumps(s, indent=2, default=float))

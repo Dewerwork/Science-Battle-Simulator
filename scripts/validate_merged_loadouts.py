@@ -9,6 +9,7 @@ When reading JSON, properly extracts unit lines from the factions structure.
 
 import json
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from datetime import datetime
@@ -22,6 +23,9 @@ try:
 except ImportError:
     print("ERROR: openpyxl is required. Install with: pip install openpyxl")
     exit(1)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "docs"))
+import reduce_loadouts_by_bucket as reducer  # noqa: E402
 
 # =============================================================================
 # CONFIGURATION - Hardcoded file paths
@@ -334,8 +338,16 @@ def _legacy_parse_merged_file(filepath: str) -> List[UnitEntry]:
 # Validation Functions
 # =============================================================================
 
+def play_key(entry: UnitEntry) -> str:
+    """Equal for loadouts of one unit that play the same (the reducer's own key)."""
+    weapons = [w for line in entry.weapon_lines for w in reducer.parse_weapons_line(line)]
+    loadout = reducer.UnitLoadout(entry.base_name, entry.size, entry.quality, entry.defense, entry.points,
+                                  tuple(entry.rules), weapons, "", "", faction=entry.faction_id)
+    return loadout.effective_key("unit")
+
+
 def validate_completeness(source: List[UnitEntry], reduced: List[UnitEntry]) -> ValidationResult:
-    """Check that all units in source appear in reduced."""
+    """Check that all units and loadouts in source appear in reduced."""
     source_names = defaultdict(int)
     for entry in source:
         source_names[entry.base_name] += 1
@@ -354,6 +366,22 @@ def validate_completeness(source: List[UnitEntry], reduced: List[UnitEntry]) -> 
                 'Issue': 'Missing from reduced file'
             })
 
+    # Every loadout must be there, as itself or as one that plays the same. A file reduced
+    # across units may show it under another unit's name.
+    if not missing:
+        kept = {play_key(e) for e in reduced}
+        gone: Dict[str, int] = defaultdict(int)
+        for entry in source:
+            if play_key(entry) not in kept:
+                gone[entry.base_name] += 1
+        for name, count in gone.items():
+            missing.append({
+                'Unit Name': name,
+                'Source Count': source_names[name],
+                'Reduced Count': reduced_names[name],
+                'Issue': f'{count} loadouts have no equal in the reduced file'
+            })
+
     return ValidationResult(
         test_name='Completeness Check',
         passed=len(missing) == 0,
@@ -365,7 +393,7 @@ def validate_completeness(source: List[UnitEntry], reduced: List[UnitEntry]) -> 
 
 
 def validate_orphans(source: List[UnitEntry], reduced: List[UnitEntry]) -> ValidationResult:
-    """Check for units in reduced that don't exist in source."""
+    """Check for units and loadouts in reduced that don't exist in source, or not at that price."""
     source_names = set(entry.base_name for entry in source)
 
     reduced_counts = defaultdict(int)
@@ -381,10 +409,30 @@ def validate_orphans(source: List[UnitEntry], reduced: List[UnitEntry]) -> Valid
                 'Issue': 'Not found in source file (orphaned)'
             })
 
+    # Every kept loadout must play like one of the source, and cost as much as the cheapest of those.
+    if not orphans:
+        cheapest: Dict[str, int] = {}
+        for entry in source:
+            key = play_key(entry)
+            cheapest[key] = min(entry.points, cheapest.get(key, entry.points))
+        wrong: Dict[Tuple[str, str], int] = defaultdict(int)
+        for entry in reduced:
+            price = cheapest.get(play_key(entry))
+            if price is None:
+                wrong[entry.base_name, 'have no equal in the source file'] += 1
+            elif price != entry.points:
+                wrong[entry.base_name, 'have another price than the cheapest one that plays the same'] += 1
+        for (name, issue), count in wrong.items():
+            orphans.append({
+                'Unit Name': name,
+                'Reduced Count': reduced_counts[name],
+                'Issue': f'{count} loadouts {issue}'
+            })
+
     return ValidationResult(
         test_name='Orphan Detection',
         passed=len(orphans) == 0,
-        pass_count=len(reduced_counts) - len(orphans),
+        pass_count=len(reduced_counts) - len({o['Unit Name'] for o in orphans}),
         fail_count=len(orphans),
         severity='Critical',
         failures=orphans

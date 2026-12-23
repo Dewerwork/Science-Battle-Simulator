@@ -2,6 +2,7 @@
 
 #include "core/spell.hpp"
 #include "core/types.hpp"
+#include "core/unit.hpp"
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -28,6 +29,9 @@ public:
 
     // Check if a faction has spells
     bool faction_has_spells(std::string_view faction) const;
+
+    // Prints a warning if some casters belong to no known faction and so have no spells.
+    void warn_about(const std::vector<Unit>& units);
 
     // Get all registered factions with spells
     const std::vector<std::string>& get_factions_with_spells() const { return factions_with_spells_; }

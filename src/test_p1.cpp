@@ -26,9 +26,9 @@ struct P1Scenarios {
         state.pos_b = 0;
         CHECK(!state.cross(true,3));
         a.add_rule(RuleId::Flying);
-        CHECK(!state.cross(true,2));
-        CHECK(state.cross(true,3));
-        CHECK(state.pos_a == 1 && state.distance_between() == 1);
+        CHECK(!state.cross(true,3));
+        CHECK(state.cross(true,4));
+        CHECK(state.pos_a == 2 && state.distance_between() == 2);   // over 1" away
         dice.prescribe({6});
         game.execute_charge(true);
         // A charged unit that has not activated still strikes back, then holds the
@@ -46,7 +46,7 @@ struct P1Scenarios {
         CHECK(state.pos_a == 1);
         game.escape(true,true);
         game.escape(true,true);
-        CHECK(state.pos_a == 4);
+        CHECK(state.pos_a == 3);   // away from the enemy, but not off the objective
         a = make_unit("Infiltrate");
         state.init(a,b);
         DeploymentProcessor::apply_deployment(state,a,b);
@@ -55,6 +55,7 @@ struct P1Scenarios {
         game.deploy_ambush_units();
         CHECK(state.distance_between() == 4 && !state.eligible(true));
         a = make_unit("Rapid Ambush");
+        a.ai_type = AIType::Melee;          // shooters stay on the table
         b = make_unit("Repel Ambushers");
         state.init(a,b);
         DeploymentProcessor::apply_deployment(state,a,b);
@@ -103,7 +104,8 @@ struct P1Scenarios {
         b.models[1].tough = 5;
         b.models[1].is_hero = true;
         state.init(a,b);
-        CHECK(game.combat_.select_model(state.view(false),false) == 0);
+        CHECK(game.combat_.select_model(state.view(false),false,10) == 0);   // the most wounds
+        CHECK(game.combat_.select_model(state.view(false),false) == 1);      // the same wounds: closest to dying
         CHECK(game.combat_.select_model(state.view(false),true) == 1);
         dice.prescribe({2,1});
         for(int i=0;i<2;i++) CHECK(game.combat_.resolve_melee_phased(state.view(true),state.view(false),true).wounds_dealt == (i?0:3));
@@ -112,7 +114,7 @@ struct P1Scenarios {
         a.weapons[0].add_rule(RuleId::Blast,3);
         dice.prescribe({4,1});
         CHECK(game.combat_.resolve_shooting_phased(state.view(true),state.view(false),12,false).wounds_dealt == 1);
-        CHECK(state.view(false).model_wounds_taken(0) == 1);
+        CHECK(state.view(false).model_wounds_taken(1) == 4);
         a = make_unit("Flying, Crossing Attack(1)");
         a.weapons[0].add_rule(RuleId::CrossingStrike);
         state.init(a,b);
@@ -120,8 +122,8 @@ struct P1Scenarios {
         state.pos_b = 0;
         dice.prescribe({6,4,1});
         CHECK(!state.can_shoot(true));
-        game.travel(true,2);
-        CHECK(state.pos_a == 1 && state.view(false).total_wounds_remaining() == 12);
+        game.travel(true,3);
+        CHECK(state.pos_a == 2 && state.view(false).total_wounds_remaining() == 12);
         CHECK(!game.combat_.resolve_shooting_phased(state.view(true),state.view(false),1,true).wounds_dealt);
     }
 
@@ -267,8 +269,10 @@ struct P1Scenarios {
         b = make_unit("Immobile");
         a.max_range = b.max_range = a.weapon_count = b.weapon_count = 0;
         state.init(a,b);
+        state.current_round = 4;             // off the objective in the last round: worth a second go
         state.state_a.is_fatigued = true;
         game.run_round();
+        state.current_round = 1;
         CHECK(state.state_a.extra_used && !state.state_a.is_fatigued && state.state_a.growth == 1);
         for(int i=0;i<4;i++) {
             state.next_round();
@@ -277,6 +281,8 @@ struct P1Scenarios {
         CHECK(state.state_a.growth == 4 && state.state_a.accumulator == 6);
         a = make_unit("Immobile, Mind Control, Spell Drain");
         a.max_range = a.weapon_count = 0;
+        const Unit fixed = b;
+        b = make_unit();
         state.init(a,b);
         state.pos_a = -8;
         state.pos_b = 3;
@@ -285,6 +291,13 @@ struct P1Scenarios {
         dice.prescribe({1,1});
         game.activate_unit(true);
         CHECK(state.pos_b == 9 && state.owner == GameState::Owner::B && state.state_b.spell_tokens == 1);
+        b = fixed;
+        state.init(a,b);
+        state.pos_a = -8;
+        state.pos_b = 3;
+        dice.prescribe({});
+        game.activate_unit(true);
+        CHECK(state.pos_b == 3);             // Immobile units can't be moved
         a = make_unit("Immobile, Ambush Re-Deployment");
         a.max_range = a.weapon_count = 0;
         state.init(a,b);
@@ -301,11 +314,12 @@ struct P1Scenarios {
         b = make_unit("Scout");
         state.init(a,b);
         DeploymentProcessor::apply_deployment(state,a,b);
-        CHECK(state.pos_a == -4 && state.pos_b == 6);
+        CHECK(state.pos_a == -12 && state.pos_b == 12);  // both can shoot from where they are
         for (bool shot : {false,true}) {
             a = make_unit(shot ? "Ambushing Piercing Shot" : "Infiltrating Precision Strike");
             b = make_unit();
             if (!shot) a.weapons[0] = Weapon("Knife",1,0,0);
+            a.ai_type = AIType::Melee;
             state.init(a,b);
             DeploymentProcessor::apply_deployment(state,a,b);
             CHECK(!state.present(true));
@@ -335,18 +349,21 @@ struct P1Scenarios {
         a = make_unit("Guerrilla");
         state.init(a,b);
         game.escape(true,false);
+        CHECK(state.pos_a == -12);     // already as far away as its gun reaches
+        state.pos_a = -8;
+        game.escape(true,false);
         game.escape(true,true);
-        CHECK(state.pos_a == -15);
+        CHECK(state.pos_a == -11);
     }
 
     void limited() {
         a = make_unit("Takedown Shot(1)");
         b = make_unit();
         state.init(a,b);
-        dice.prescribe({1,2,1,1});
+        dice.prescribe({2,1,1,1});
         auto fire = [&] { return game.combat_.resolve_shooting_phased(
             state.view(true),state.view(false),8,false).wounds_dealt; };
-        CHECK(fire() == 3);
+        CHECK(fire() == 3);   // the Takedown Shot goes before the gun
         state.next_round();
         CHECK(fire() == 0);
         a = make_unit("Ravage(1)");

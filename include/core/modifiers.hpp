@@ -81,6 +81,7 @@ struct ActiveModifier {
     // Tracking
     u8 rounds_remaining = 0;    // For timed durations
     bool used = false;          // For one-use modifiers
+    bool spent = false;         // One-use, applied in the attack being resolved: used once it ends
 
     constexpr ActiveModifier() = default;
 
@@ -312,10 +313,25 @@ public:
         for_active([&](ActiveModifier& m) {
             if (m.rule_id != id || m.condition != ModifierCondition::ALWAYS) return;
             active = true;
-            if (m.duration == ModifierDuration::ONE_USE) m.used = true;
+            if (m.duration == ModifierDuration::ONE_USE) spend(m);
         });
         return active;
     }
+
+    // An attack with all its weapons is one use ("once, next time the effect would apply").
+    // Between hold() and the matching release(), one-use effects keep working after their
+    // first use; release() returns true when the outermost attack is over.
+    void hold() { ++holds_; }
+    bool release() {
+        if (!holds_ || --holds_) return false;
+        for (size_t i = 0; i < modifier_count_; ++i) {
+            modifiers_[i].used |= modifiers_[i].spent;
+            modifiers_[i].spent = false;
+        }
+        return true;
+    }
+    bool held() const { return holds_ > 0; }
+    void spend(ActiveModifier& m) { (holds_ ? m.spent : m.used) = true; }
 
     // Mark a one-use modifier as used
     void mark_used(RuleId id) {
@@ -336,6 +352,7 @@ public:
 private:
     std::array<ActiveModifier, MAX_ACTIVE_MODIFIERS> modifiers_{};
     u8 modifier_count_ = 0;
+    u8 holds_ = 0;  // attacks being resolved right now
 
     // Cache invalidation (for future optimization)
     mutable bool cache_valid_ = false;

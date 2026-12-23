@@ -75,7 +75,7 @@ public:
             for (const auto& o : group.options) {
                 Option option;
                 option.points = o.pts;
-                for (const auto& g : o.gear) option.gains.push_back({column(g), std::max(1, g.count)});
+                for (const auto& g : scanner_on_guns(o.gear)) option.gains.push_back({column(g), std::max(1, g.count)});
                 s.options.push_back(std::move(option));
             }
             sections_.push_back(std::move(s));
@@ -138,6 +138,25 @@ private:
     static void set(State& s, size_t i, int n) {
         if (n < 0 || n > 255) throw std::runtime_error("equipment count out of range");
         s[i] = static_cast<char>(n);
+    }
+
+    // "Gun, Ore-Scanner (Ignores Cover when Shooting)" for one model helps that model's gun
+    // only, so the rule is written on the gun.
+    static std::vector<GearData> scanner_on_guns(std::vector<GearData> gear) {
+        static const std::string rule = "Ignores Cover when Shooting";
+        const auto is_gun = [](const GearData& g) {
+            return g.kind == "weapon" && !g.weapons.empty() && g.weapons[0].range.find_first_of("123456789") != std::string::npos;
+        };
+        if (std::none_of(gear.begin(), gear.end(), is_gun)) return gear;
+        bool found = false;
+        for (auto& g : gear) if (g.kind != "weapon") found |= std::erase(g.rules, rule) > 0;
+        if (found)
+            for (auto& g : gear) {
+                if (!is_gun(g)) continue;
+                auto& rules = g.weapons[0].special_rules;
+                if (std::find(rules.begin(), rules.end(), "Ignores Cover") == rules.end()) rules.push_back("Ignores Cover");
+            }
+        return gear;
     }
 
     size_t column(const GearData& g) {
@@ -294,26 +313,43 @@ private:
         std::string id = std::to_string(l.points) + '|' + state.substr(0, picks_at_);
         if (!written.insert(std::move(id)).second) return;
 
-        int tough = 0;
-        bool has_tough = false;
-        auto add_rule = [&](const std::string& rule, bool whole_unit) {
-            if (!rule.starts_with("Tough(")) { l.rules.push_back(rule); return; }
-            if (!whole_unit) return;             // one tougher model doesn't toughen the unit
-            size_t digit = 6;
-            while (digit < rule.size() && !std::isdigit(static_cast<unsigned char>(rule[digit]))) ++digit;
-            if (digit == rule.size()) return;
-            tough += std::stoi(rule.substr(digit));
-            has_tough = true;
+        // "The same rule from several sources doesn't add up unless it has (X)": ratings are summed.
+        std::map<std::string, int> ratings;      // "Caster" -> 3
+        // Rules that count model by model, from equipment that only some models have: written
+        // with the number of those models, "1x Tough(3)", and applied to them alone.
+        static const std::set<std::string> per_model{"Impact", "Heavy Impact", "Vengeance", "Melee Slayer", "Fortified",
+                                                     "Precision Spotter", "Piercing Spotter"};
+        std::map<int, int> tougher;              // extra Tough -> models
+        std::map<std::string, int> some;         // "Defense(3)" -> models
+        const int size = std::max(1, unit_.size);
+        auto add_rule = [&](const std::string& rule, int holders) {
+            const bool whole_unit = holders >= size;
+            const size_t open = rule.find('(');
+            const std::string name = rule.substr(0, open);
+            if (!whole_unit && (name == "Defense" || per_model.count(name))) { some[rule] += holders; return; }
+            const size_t digit = open == std::string::npos ? open : rule.find_first_not_of("(+ ", open);
+            // Not a rating: "Defense(3)", "Spawn(Spores [5])".
+            if (digit >= rule.size() || !std::isdigit(static_cast<unsigned char>(rule[digit])) || name == "Defense") {
+                if (name != "Tough") l.rules.push_back(rule);
+                return;
+            }
+            const int value = std::stoi(rule.substr(digit));
+            if (!whole_unit && name == "Tough") { tougher[value] += holders; return; }
+            ratings[name] += value * (size == 1 ? holders : 1);   // one model may carry it twice
         };
-        for (const auto& r : unit_.own_rules) add_rule(r, true);
+        for (const auto& r : unit_.own_rules) add_rule(r, size);
         for (size_t c = 0; c < columns_.size(); ++c) {
             const int n = at(state, c);
             if (!n) continue;
             const auto& col = columns_[c];
             if (!col.weapon_key.empty()) l.weapons[col.weapon_key] += n;
-            for (const auto& r : col.rules) add_rule(r, n >= unit_.size);
+            for (const auto& r : col.rules) add_rule(r, n);
         }
-        if (has_tough) l.rules.push_back("Tough(" + std::to_string(tough) + ")");
+        for (const auto& [name, value] : ratings) l.rules.push_back(name + "(" + std::to_string(value) + ")");
+        const int tough = ratings.count("Tough") ? ratings.at("Tough") : 0;
+        for (const auto& [value, models] : tougher)
+            l.rules.push_back(std::to_string(models) + "x Tough(" + std::to_string(tough + value) + ")");
+        for (const auto& [rule, models] : some) l.rules.push_back(std::to_string(models) + "x " + rule);
         out.push_back(std::move(l));
     }
 };

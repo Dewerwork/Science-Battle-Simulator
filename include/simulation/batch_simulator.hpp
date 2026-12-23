@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <iostream>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <functional>
@@ -76,8 +77,51 @@ struct CheckpointData {
     u64 total = 0;
     u32 units_a_count = 0;
     u32 units_b_count = 0;
+    u64 fingerprint = 0;    // of the units and the result format, see run_fingerprint
     bool valid = false;
+    bool finished = false;  // this very run is already complete
 };
+
+// A resumed run must continue with the same units in the same order and the same
+// record format; the number of units alone doesn't show that.
+inline u64 run_fingerprint(const std::vector<Unit>& units_a, const std::vector<Unit>& units_b,
+                           ResultFormat format) {
+    u64 h = 0xcbf29ce484222325ULL;
+    auto add = [&](u64 v) { for (int i = 0; i < 8; ++i) { h ^= (v >> (8 * i)) & 0xFF; h *= 0x100000001b3ULL; } };
+    auto text = [&](std::string_view s) {
+        add(s.size());
+        for (char c : s) { h ^= static_cast<unsigned char>(c); h *= 0x100000001b3ULL; }
+    };
+    auto rules = [&](const auto& owner) {
+        add(owner.rule_count);
+        for (size_t i = 0; i < owner.rule_count; ++i) {
+            add(static_cast<u64>(owner.rules[i].id));
+            add(owner.rules[i].value);
+        }
+    };
+    add(static_cast<u64>(format));
+    for (auto list : {&units_a, &units_b}) {
+        add(list->size());
+        for (const Unit& u : *list) {
+            add(u.unit_id);
+            text(u.name.view());
+            text(u.faction.view());
+            add(u.points_cost); add(u.quality); add(u.defense); add(u.model_count); add(u.total_wounds());
+            add(u.shield_count); add(u.shield_defense);
+            for (size_t i = 0; i < u.model_count; ++i) { add(u.models[i].tough); add(u.models[i].is_hero); }
+            for (const auto& c : u.carried) { add(static_cast<u64>(c.rule)); add(c.models); }
+            for (size_t i = 0; i < u.single_use_count; ++i) add(u.single_use[i]);
+            rules(u);
+            add(u.weapon_count);
+            for (size_t i = 0; i < u.weapon_count; ++i) {
+                const auto& w = u.weapons[i];
+                add(w.count); add(w.range); add(w.attacks); add(w.ap);
+                rules(w);
+            }
+        }
+    }
+    return h;
+}
 
 // ==============================================================================
 // Compact Result for Storage (8 bytes)
@@ -155,6 +199,9 @@ struct ExtendedMatchResult {
         e.models_killed_b = static_cast<u8>(std::min(static_cast<u16>(r.total_models_killed_b), static_cast<u16>(255)));
         e.rounds_holding_a = r.total_rounds_holding_a;
         e.rounds_holding_b = r.total_rounds_holding_b;
+        e.total_rounds = r.rounds_played;
+        for (u8 g = 0; g < 3 && g < r.games_played; ++g)
+            e.set_game_ending(g, static_cast<GameEnding>(r.game_endings[g]));
         return e;
     }
 
@@ -208,7 +255,7 @@ static_assert(sizeof(ExtendedMatchResult) == 24, "ExtendedMatchResult must be 24
 
 // ==============================================================================
 // Compact Extended Result (16 bytes) - 33% smaller than ExtendedMatchResult
-// Trades some precision for significant space savings on large datasets
+// Same figures, without how each game ended
 // ==============================================================================
 
 #pragma pack(push, 1)
@@ -225,7 +272,7 @@ struct CompactExtendedMatchResult {
 
     u8 total_rounds;         // Total rounds played (0-12 for best-of-3)
 
-    // Wounds scaled by /4 (max representable: 1020, typical max ~500)
+    // Wounds / 4. The remainder, and anything above 255 * 4, is in wounds_extra.
     u8 wounds_a_scaled;
     u8 wounds_b_scaled;
 
@@ -237,11 +284,14 @@ struct CompactExtendedMatchResult {
     // bits 4-7: rounds_holding_b (0-15)
     u8 holding;
 
-    u8 reserved;             // Padding for alignment
+    // Completes the wounds to 12 bits a side, so they are exact up to 4095.
+    // bits 0-1: A modulo 4, bits 2-3: A / 1024, bits 4-7: the same for B.
+    // Files written before this existed have 0 here: wounds rounded down to multiples of 4.
+    u8 wounds_extra;
 
     CompactExtendedMatchResult() : unit_a_id(0), unit_b_id(0), outcome(2),
                                    total_rounds(0), wounds_a_scaled(0), wounds_b_scaled(0),
-                                   models_killed_a(0), models_killed_b(0), holding(0), reserved(0) {}
+                                   models_killed_a(0), models_killed_b(0), holding(0), wounds_extra(0) {}
 
     // Create from full MatchResult
     static CompactExtendedMatchResult from_match(const MatchResult& r) {
@@ -254,11 +304,8 @@ struct CompactExtendedMatchResult {
                     ((r.games_won_a & 0x03) << 2) |
                     ((r.games_won_b & 0x03) << 4);
 
-        c.total_rounds = 0;  // Will be set by caller if available
-
-        // Scale wounds by /4, saturate at 255
-        c.wounds_a_scaled = static_cast<u8>(std::min(r.total_wounds_dealt_a / 4, 255u));
-        c.wounds_b_scaled = static_cast<u8>(std::min(r.total_wounds_dealt_b / 4, 255u));
+        c.total_rounds = r.rounds_played;
+        c.set_wounds(r.total_wounds_dealt_a, r.total_wounds_dealt_b);
 
         c.models_killed_a = static_cast<u8>(std::min(static_cast<u16>(r.total_models_killed_a), static_cast<u16>(255)));
         c.models_killed_b = static_cast<u8>(std::min(static_cast<u16>(r.total_models_killed_b), static_cast<u16>(255)));
@@ -279,8 +326,7 @@ struct CompactExtendedMatchResult {
                     ((e.games_a & 0x03) << 2) |
                     ((e.games_b & 0x03) << 4);
         c.total_rounds = e.total_rounds;
-        c.wounds_a_scaled = static_cast<u8>(std::min(static_cast<u32>(e.wounds_dealt_a) / 4, 255u));
-        c.wounds_b_scaled = static_cast<u8>(std::min(static_cast<u32>(e.wounds_dealt_b) / 4, 255u));
+        c.set_wounds(e.wounds_dealt_a, e.wounds_dealt_b);
         c.models_killed_a = e.models_killed_a;
         c.models_killed_b = e.models_killed_b;
         c.holding = (e.rounds_holding_a & 0x0F) | ((e.rounds_holding_b & 0x0F) << 4);
@@ -294,9 +340,18 @@ struct CompactExtendedMatchResult {
     u8 rounds_holding_a() const { return holding & 0x0F; }
     u8 rounds_holding_b() const { return (holding >> 4) & 0x0F; }
 
-    // Get approximate wounds (multiply by 4)
-    u16 wounds_dealt_a() const { return static_cast<u16>(wounds_a_scaled) * 4; }
-    u16 wounds_dealt_b() const { return static_cast<u16>(wounds_b_scaled) * 4; }
+    void set_wounds(u32 a, u32 b) {
+        a = std::min(a, 4095u);
+        b = std::min(b, 4095u);
+        wounds_a_scaled = static_cast<u8>(a / 4);
+        wounds_b_scaled = static_cast<u8>(b / 4);
+        wounds_extra = static_cast<u8>((a & 3) | (a >> 10) << 2 | (b & 3) << 4 | (b >> 10) << 6);
+    }
+    u16 wounds_dealt_a() const { return wounds(wounds_a_scaled, wounds_extra); }
+    u16 wounds_dealt_b() const { return wounds(wounds_b_scaled, wounds_extra >> 4); }
+    static u16 wounds(u32 scaled, u32 extra) {
+        return static_cast<u16>(((extra >> 2) & 3) * 1024 + scaled * 4 + (extra & 3));
+    }
 
     // Convert to compact format for backwards compatibility
     CompactMatchResult to_compact() const {
@@ -309,7 +364,7 @@ struct CompactExtendedMatchResult {
         return c;
     }
 
-    // Convert to full extended format (with some precision loss)
+    // Convert to full extended format (how each game ended is not stored)
     ExtendedMatchResult to_extended() const {
         ExtendedMatchResult e;
         e.unit_a_id = unit_a_id;
@@ -344,7 +399,8 @@ struct AggregatedUnitResult {
     // === Unit Identification (8 bytes) ===
     u32 unit_id;                    // Unit index in the units array
     u16 points_cost;                // Unit's point cost (for reference)
-    u16 padding_id;                 // Padding for alignment
+    u16 seats;                      // 2 = matches of both seats are counted; 0 in files
+                                    // written when only the first seat was
 
     // === Overall Win/Loss Statistics (24 bytes) ===
     u32 total_matchups;             // Total matchups this unit participated in
@@ -413,6 +469,9 @@ struct AggregatedUnitResult {
     f64 avg_models_lost() const {
         return total_matchups > 0 ? static_cast<f64>(total_models_lost) / total_matchups : 0.0;
     }
+
+    // The 16-bit counters (objectives, brackets, underdog, factions) start over at 65,536.
+    bool small_counts_fit() const { return total_matchups <= 65535; }
 
     f64 underdog_win_rate() const {
         return underdog_matchups > 0 ? 100.0 * underdog_wins / underdog_matchups : 0.0;
@@ -616,6 +675,67 @@ struct LocalAggregatedAccumulator {
 };
 
 // ==============================================================================
+// Aggregated Table - one row for every unit that plays, on either side
+// ==============================================================================
+
+struct AggregatedTable {
+    std::vector<AggregatedUnitResult> rows;   // units_a in order, then the units only in units_b
+    std::vector<u32> second_row;              // row of each unit of units_b
+
+    AggregatedTable(const std::vector<Unit>& units_a, const std::vector<Unit>& units_b) {
+        std::unordered_map<u32, u32> row_of;
+        auto add = [&](const Unit& u) {
+            auto [it, added] = row_of.try_emplace(u.unit_id, static_cast<u32>(rows.size()));
+            if (added) new_row(u);
+            return it->second;
+        };
+        rows.reserve(units_a.size());
+        for (const Unit& u : units_a) {
+            row_of.try_emplace(u.unit_id, static_cast<u32>(rows.size()));
+            new_row(u);
+        }
+        second_row.reserve(units_b.size());
+        for (const Unit& u : units_b) second_row.push_back(add(u));
+    }
+
+    // The first side's matches are collected per thread; this adds one match for the second side.
+    void credit_second(const MatchResult& mr, const Unit& first, const Unit& second, u32 b_idx,
+                       u16 first_faction, std::vector<std::mutex>& mutexes) {
+        LocalAggregatedAccumulator one;
+        one.add_matchup(mr.flipped(), second, first, first_faction);
+        const u32 row = second_row[b_idx];
+        std::lock_guard<std::mutex> lock(mutexes[row % mutexes.size()]);
+        one.merge_into(rows[row]);
+    }
+
+    // Written next to the file and renamed, so a failed write leaves the previous file alone.
+    static void write(const std::string& file, const std::vector<AggregatedUnitResult>& rows,
+                      u32 opponents) {
+        const std::string part = file + ".part";
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("Cannot open output file: " + file);
+        // Version 5 = aggregated 128-byte format
+        const u32 header[4] = {0x42415453, 5, static_cast<u32>(rows.size()), opponents};
+        out.write(reinterpret_cast<const char*>(header), sizeof(header));
+        out.write(reinterpret_cast<const char*>(rows.data()), rows.size() * sizeof(rows[0]));
+        out.close();
+        if (!out) {
+            std::filesystem::remove(part);
+            throw std::runtime_error("Cannot write output file: " + file);
+        }
+        std::filesystem::rename(part, file);
+    }
+
+private:
+    void new_row(const Unit& u) {
+        rows.emplace_back();
+        rows.back().unit_id = u.unit_id;
+        rows.back().points_cost = u.points_cost;
+        rows.back().seats = 2;
+    }
+};
+
+// ==============================================================================
 // Progress Callback
 // ==============================================================================
 
@@ -690,7 +810,8 @@ public:
     const AggregateGameStats& game_stats() const { return game_stats_; }
 
     // Check if we can resume from checkpoint
-    CheckpointData check_checkpoint(size_t units_a_count, size_t units_b_count) {
+    CheckpointData check_checkpoint(const std::vector<Unit>& units_a, const std::vector<Unit>& units_b) {
+        const size_t units_a_count = units_a.size(), units_b_count = units_b.size();
         CheckpointData data;
 
         std::ifstream in(config_.checkpoint_file, std::ios::binary);
@@ -701,6 +822,8 @@ public:
         in.read(reinterpret_cast<char*>(&data.units_a_count), sizeof(data.units_a_count));
         in.read(reinterpret_cast<char*>(&data.units_b_count), sizeof(data.units_b_count));
 
+        in.read(reinterpret_cast<char*>(&data.fingerprint), sizeof(data.fingerprint));
+
         if (!in) return CheckpointData{};
 
         // Verify checkpoint matches current configuration
@@ -709,8 +832,12 @@ public:
         if (data.total == expected_total &&
             data.units_a_count == units_a_count &&
             data.units_b_count == units_b_count &&
-            data.completed < data.total) {
-            data.valid = true;
+            data.fingerprint == run_fingerprint(units_a, units_b, config_.format)) {
+            data.valid = data.completed < data.total;
+            if (data.completed == data.total) {
+                std::ifstream results(config_.output_file, std::ios::binary | std::ios::ate);
+                data.finished = results && static_cast<u64>(results.tellg()) == 16 + data.total * config_.result_size();
+            }
         }
 
         return data;
@@ -729,7 +856,15 @@ public:
             return;
         }
 
+        if (config_.format == ResultFormat::Compact) {
+            for (const Unit& u : units_b) {
+                if (u.unit_id > 0xFFFFF)
+                    throw std::invalid_argument("The compact format holds unit numbers up to 1,048,575 and "
+                        "this file goes past that. Use -E, -e or -A.");
+            }
+        }
         validate_batch(units_a, units_b, config_.output_file, try_resume);
+        fingerprint_ = run_fingerprint(units_a, units_b, config_.format);
         const u64 repeats = config_.repeats();
         u64 total_matchups = static_cast<u64>(units_a.size()) * units_b.size() * repeats;
         u64 resume_from = 0;
@@ -743,7 +878,8 @@ public:
 
         // Check for resume
         if (try_resume) {
-            CheckpointData checkpoint = check_checkpoint(units_a.size(), units_b.size());
+            CheckpointData checkpoint = check_checkpoint(units_a, units_b);
+            if (checkpoint.finished) return;      // don't replay over a good file
             if (checkpoint.valid) {
                 // Verify output file exists and has correct size
                 std::ifstream check_out(config_.output_file, std::ios::binary | std::ios::ate);
@@ -786,6 +922,7 @@ public:
 
         // Track progress
         std::atomic<u64> completed{resume_from};
+        u64 last_checkpoint = resume_from;
         auto start_time = std::chrono::high_resolution_clock::now();
 
         // Create batches
@@ -879,8 +1016,10 @@ public:
 
                     // Checkpoint - also flush here to ensure data safety
                     u64 current_completed = completed.load();
-                    if (current_completed % config_.checkpoint_interval == 0) {
+                    if (current_completed - last_checkpoint >= config_.checkpoint_interval) {
+                        last_checkpoint = current_completed;
                         out.flush();  // Only flush at checkpoints
+                        check_written(out);
                         write_checkpoint(current_completed, total_matchups,
                                         units_a.size(), units_b.size());
                     }
@@ -913,8 +1052,9 @@ public:
                 default:
                     break;
             }
-            out.flush();
         }
+        out.flush();
+        check_written(out);
 
         // Final checkpoint (mark as complete)
         write_checkpoint(completed.load(), total_matchups, units_a.size(), units_b.size());
@@ -964,17 +1104,10 @@ public:
         game_stats_.reset();
 
         // Initialize aggregated results for all units
-        std::vector<AggregatedUnitResult> aggregated_results;
-        aggregated_results.resize(num_units);
+        AggregatedTable table(units_a, units_b);
 
         // Use sharded mutexes instead of per-unit mutexes to avoid O(n) memory overhead
         std::vector<std::mutex> unit_mutexes(AGGREGATED_MUTEX_SHARDS);
-
-        // Initialize each result with unit info
-        for (size_t i = 0; i < num_units; ++i) {
-            aggregated_results[i].unit_id = units_a[i].unit_id;
-            aggregated_results[i].points_cost = units_a[i].points_cost;
-        }
 
         // Track progress
         std::atomic<u64> completed{0};
@@ -1001,7 +1134,7 @@ public:
                     // Process batch when full
                     if (matchups.size() >= config_.batch_size) {
                         process_batch_aggregated(units_a, units_b, matchups,
-                                                aggregated_results, unit_mutexes);
+                                                table, unit_mutexes);
                         completed += matchups.size();
                         matchups.clear();
 
@@ -1023,34 +1156,14 @@ public:
             // Process remaining matchups for this chunk
             if (!matchups.empty()) {
                 process_batch_aggregated(units_a, units_b, matchups,
-                                        aggregated_results, unit_mutexes);
+                                        table, unit_mutexes);
                 completed += matchups.size();
                 matchups.clear();
             }
         }
 
         // Write output file
-        std::ofstream out(config_.output_file, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            throw std::runtime_error("Cannot open output file: " + config_.output_file);
-        }
-
-        // Write header (version 5 = aggregated 128-byte format)
-        u32 magic = 0x42415453;  // "SABS"
-        u32 version = 5;         // Aggregated 128-byte format
-        u32 unit_count = static_cast<u32>(num_units);
-        u32 opponent_count = static_cast<u32>(units_b.size());
-
-        out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
-        out.write(reinterpret_cast<const char*>(&version), sizeof(version));
-        out.write(reinterpret_cast<const char*>(&unit_count), sizeof(unit_count));
-        out.write(reinterpret_cast<const char*>(&opponent_count), sizeof(opponent_count));
-
-        // Write all aggregated results
-        out.write(reinterpret_cast<const char*>(aggregated_results.data()),
-                  aggregated_results.size() * sizeof(AggregatedUnitResult));
-
-        out.flush();
+        AggregatedTable::write(config_.output_file, table.rows, static_cast<u32>(units_b.size()));
 
         // Final progress report
         if (progress) {
@@ -1066,6 +1179,7 @@ private:
     BatchConfig config_;
     ThreadPool pool_;
     AggregateGameStats game_stats_;
+    u64 fingerprint_ = 0;
 
     void write_header(std::ofstream& out, size_t units_a_count, size_t units_b_count) {
         u32 magic = 0x42415453;  // "SABS" = Science Battle Sim
@@ -1079,6 +1193,10 @@ private:
         out.write(reinterpret_cast<const char*>(&b_count), sizeof(b_count));
     }
 
+    void check_written(const std::ofstream& out) const {
+        if (!out) throw std::runtime_error("Cannot write output file: " + config_.output_file + " (disk full?)");
+    }
+
     void write_checkpoint(u64 completed, u64 total, size_t units_a, size_t units_b) {
         std::ofstream out(config_.checkpoint_file, std::ios::binary);
         if (out) {
@@ -1088,6 +1206,7 @@ private:
             out.write(reinterpret_cast<const char*>(&total), sizeof(total));
             out.write(reinterpret_cast<const char*>(&a_count), sizeof(a_count));
             out.write(reinterpret_cast<const char*>(&b_count), sizeof(b_count));
+            out.write(reinterpret_cast<const char*>(&fingerprint_), sizeof(fingerprint_));
         }
     }
 
@@ -1363,7 +1482,7 @@ private:
         const std::vector<Unit>& units_a,
         const std::vector<Unit>& units_b,
         const std::vector<std::pair<u32, u32>>& matchups,
-        std::vector<AggregatedUnitResult>& aggregated,
+        AggregatedTable& table,
         std::vector<std::mutex>& unit_mutexes
     ) {
         const size_t batch_size = matchups.size();
@@ -1408,6 +1527,7 @@ private:
                     // then unit 1's, etc.), we track the current unit and flush when it changes.
                     // Faction hashes are cached in a vector indexed by b_idx for O(1) lookup.
                     LocalAggregatedAccumulator current_accum;
+                    u16 first_faction = 0;   // hash of the current first side's faction
                     u32 current_unit_idx = UINT32_MAX;  // Invalid initial value
 
                     // Use pre-allocated per-thread cache (avoids thread_local issues)
@@ -1417,7 +1537,7 @@ private:
                     auto flush_accumulator = [&]() {
                         if (current_unit_idx != UINT32_MAX && current_accum.total_matchups > 0) {
                             std::lock_guard<std::mutex> lock(unit_mutexes[current_unit_idx % AGGREGATED_MUTEX_SHARDS]);
-                            current_accum.merge_into(aggregated[current_unit_idx]);
+                            current_accum.merge_into(table.rows[current_unit_idx]);
                         }
                     };
 
@@ -1431,6 +1551,7 @@ private:
                             // Reset for new unit
                             current_accum = LocalAggregatedAccumulator{};
                             current_unit_idx = a_idx;
+                            first_faction = crc16_hash(units_a[a_idx].faction.view());
                         }
 
                         MatchResult mr = runner.run_match(units_a[a_idx], units_b[b_idx]);
@@ -1454,8 +1575,11 @@ private:
                             faction_hash_cache[b_idx] = faction_hash;
                         }
 
-                        // Direct accumulation - no hash lookup!
-                        current_accum.add_matchup(mr, unit_a, unit_b, faction_hash);
+                        // A unit's match against itself says nothing about it
+                        if (unit_a.unit_id != unit_b.unit_id) {
+                            current_accum.add_matchup(mr, unit_a, unit_b, faction_hash);
+                            table.credit_second(mr, unit_a, unit_b, b_idx, first_faction, unit_mutexes);
+                        }
                     }
 
                     // Flush final accumulator

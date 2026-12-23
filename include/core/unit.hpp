@@ -53,6 +53,8 @@ struct Unit {
     std::array<u8, 8> single_use{};  // Single-use Buffs and Marks: indexes into single_use_rules
     u8  quality      = 4;    // Base quality (Q value)
     u8  defense      = 4;    // Base defense (D value)
+    u8  shield_count = 0;    // Models with a better Defense from their own equipment,
+    u8  shield_defense = 0;  // and what it is. Used while most models have it (defense_of)
 
     // Computed fields
     AIType ai_type     = AIType::Hybrid;
@@ -62,6 +64,26 @@ struct Unit {
     UnitStatus status    = UnitStatus::Normal;
     bool is_fatigued     = false;
     u8   alive_count     = 0;  // Cached count of alive models
+
+    // Rules that work model by model and that only some of the models have, from their own
+    // equipment ("1x Impact(3)"). Like other special equipment, those models are removed last.
+    struct Carried { RuleId rule = RuleId::None; u8 models = 0; };
+    std::array<Carried, 3> carried{};
+
+    // How many of `alive` models have this rule, if the unit has it.
+    u8 bearers(RuleId id, u8 alive) const {
+        for (const auto& c : carried) if (c.rule == id) return std::min(c.models, alive);
+        return alive;
+    }
+    bool some_models_only(RuleId id) const {
+        for (const auto& c : carried) if (c.rule == id) return true;
+        return false;
+    }
+
+    // Defense while `alive` models are left. The models with shields are removed last.
+    u8 defense_of(u8 alive) const {
+        return 2 * std::min(shield_count, alive) > alive ? std::min(shield_defense, defense) : defense;
+    }
 
     // Constructors
     Unit() = default;
@@ -324,6 +346,60 @@ struct Unit {
         return 0;
     }
 
+    // The melee profile the parser adds right after an Assault weapon leads back to that weapon.
+    u8 main_profile(u8 index) const {
+        const Weapon& w = weapons[index];
+        return index && w.is_melee() && w.has_rule(RuleId::Assault) && weapons[index - 1].is_ranged() &&
+            weapons[index - 1].name.view() == w.name.view() ? static_cast<u8>(index - 1) : index;
+    }
+
+    // Decides which models hold which weapons. The rarest go first, to the models that are
+    // removed last. What isn't known exactly (a loadout only lists how many of each there are)
+    // follows what Army Forge can build:
+    // - The melee profile of an Assault weapon is on the same model as its ranged one.
+    // - A model that swapped its shield for a gun has no shield, so guns start after the shields.
+    // - The tougher model of a Weapon Team holds the gun with the longest range.
+    // - Weapons that only differ in name count as one.
+    void hand_out_weapons() {
+        struct Lot { u8 index; int copies; double damage; std::array<u32, MAX_RULES_PER_ENTITY + 1> profile; };
+        const auto profile = [&](const Weapon& w) {
+            std::array<u32, MAX_RULES_PER_ENTITY + 1> key{};
+            key[0] = u32(w.range) << 16 | u32(w.attacks) << 8 | w.ap;
+            for (u8 r = 0; r < w.rule_count; ++r) key[r + 1u] = u32(w.rules[r].id) << 8 | w.rules[r].value;
+            std::sort(key.begin() + 1, key.begin() + 1 + w.rule_count);
+            return key;
+        };
+        const bool shields = shield_count && shield_count < model_count;
+        int teams = 0;
+        for (u8 m = 0; m < model_count; ++m) teams += models[m].tougher;
+        for (const bool melee : {false, true}) {
+            std::array<Lot, MAX_WEAPONS_PER_MODEL * 2> lots{};
+            u8 n = 0;
+            for (u8 i = 0; i < weapon_count; ++i)
+                if (weapons[i].is_melee() == melee && main_profile(i) == i)
+                    lots[n++] = {i, 0, mean_damage(weapons[i]), profile(weapons[i])};
+            for (u8 i = 0; i < n; ++i)
+                for (u8 k = 0; k < n; ++k)
+                    if (lots[i].profile == lots[k].profile) lots[i].copies += weapons[lots[k].index].count;
+            std::sort(lots.begin(), lots.begin() + n, [&](const Lot& a, const Lot& b) {
+                const Weapon &x = weapons[a.index], &y = weapons[b.index];
+                if (!melee && x.range != y.range && a.copies <= teams && b.copies <= teams) return x.range > y.range;
+                if (shields && !melee && x.has_rule(RuleId::Assault) != y.has_rule(RuleId::Assault)) return y.has_rule(RuleId::Assault);
+                if (shields && melee && a.damage != b.damage) return a.damage < b.damage;   // the spare weapon goes with the gun
+                if (a.copies != b.copies) return a.copies < b.copies;
+                if (a.damage != b.damage) return a.damage > b.damage;
+                if (a.profile != b.profile) return a.profile < b.profile;
+                return a.index < b.index;
+            });
+            int next = shields ? shield_count : 0;
+            for (u8 i = 0; i < n; ++i) {
+                weapons[lots[i].index].first = static_cast<u8>(model_count ? next % model_count : 0);
+                next += weapons[lots[i].index].count;
+            }
+        }
+        for (u8 i = 0; i < weapon_count; ++i) weapons[i].first = weapons[main_profile(i)].first;
+    }
+
     const Weapon& get_weapon(u8 index) const {
         return weapons[index];
     }
@@ -351,20 +427,36 @@ struct Unit {
 
     // Immutable loadout benchmark, shared by every game in a match.
     double shooting_damage = 0, charging_damage = 0;
+    // Average damage of one copy against Defense 3+ to 5+, Tough 1 or 3, and for Blast
+    // units of 1, 3, 5 or 10 models.
+    double mean_damage(const Weapon& w) const {
+        const double hit = w.has_rule(RuleId::Reliable) ? 5./6 :
+            std::clamp(7 - int(quality), 1, 5) / 6.;
+        double mean = 0;
+        for (int defense : {5,4,3}) for (int tough : {1,3}) {
+            const double failed = std::clamp(defense + int(w.ap) - 1, 1, 5) / 6.;
+            const int damage = std::clamp(int(w.get_rule_value(RuleId::Deadly)), 1, tough);
+            mean += hit * failed * damage / 6.;
+        }
+        if (const int blast = w.get_rule_value(RuleId::Blast); blast > 1) {
+            double hits = 0;
+            for (int size : {1,3,5,10}) hits += std::min(blast, size) / 4.;
+            mean *= hits;
+        }
+        return mean * w.attacks;
+    }
     void compute_ai_type() {
         shooting_damage = charging_damage = 0;
         for (int i = 0; i < weapon_count; ++i) {
             const auto& w = weapons[i];
             if (w.has_rule(RuleId::CrossingStrike)) continue;
-            const double hit = w.has_rule(RuleId::Reliable) ? 5./6 :
-                std::clamp(7 - int(quality), 1, 5) / 6.;
-            double mean = 0;
-            for (int defense : {5,4,3}) for (int tough : {1,3}) {
-                const double failed = std::clamp(defense + int(w.ap) - 1, 1, 5) / 6.;
-                const int damage = std::clamp(int(w.get_rule_value(RuleId::Deadly)), 1, tough);
-                mean += hit * failed * damage / 6.;
-            }
-            (w.is_ranged() ? shooting_damage : charging_damage) += mean * w.count * w.attacks;
+            (w.is_ranged() ? shooting_damage : charging_damage) += mean_damage(w) * w.count;
+        }
+        for (const bool heavy : {false, true}) {     // Impact(X): X dice per model, hits on 2+
+            const RuleId id = heavy ? RuleId::HeavyImpact : RuleId::Impact;
+            const int dice = bearers(id, model_count) * get_rule_value(id);
+            for (int defense : {5,4,3})
+                charging_damage += dice * 5./6 * std::clamp(defense + heavy - 1, 1, 5) / 6. / 3;
         }
         double best = std::max(shooting_damage,charging_damage);
         ai_type = best > 0 && std::min(shooting_damage,charging_damage) + 1e-10 >= .8 * best

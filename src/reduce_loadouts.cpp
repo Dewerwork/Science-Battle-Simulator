@@ -178,23 +178,12 @@ std::string rule_token(std::string_view rule) {
     return out;
 }
 
-// Rules the unit parser drops as no-ops (UnitParser excluded_noop_rule).
-bool is_noop_rule(const std::string& token) {
-    static const char* kNoop[] = {"ignorescover", "ignorescoverwhenshooting", "transport",
-                                  "groundeddefense", "groundeddefenseaura", "groundedevasion"};
-    for (auto* n : kNoop)
-        if (token == n) return true;
-    return false;
-}
-
 // Sorted, de-duplicated canonical rules joined by sep.
 std::string normalize_rules(const std::vector<std::string_view>& rules, char sep) {
     std::vector<std::string> norm;
     norm.reserve(rules.size());
-    for (auto r : rules) {
-        if (is_noop_rule(rule_token(r))) continue;
-        norm.push_back(collapse_lower(r));
-    }
+    // Rules that do nothing in a duel (Transport, Ignores Cover) stay in: army games use them.
+    for (auto r : rules) norm.push_back(collapse_lower(r));
     std::sort(norm.begin(), norm.end());
     norm.erase(std::unique(norm.begin(), norm.end()), norm.end());
     std::string out;
@@ -207,7 +196,7 @@ std::string normalize_rules(const std::vector<std::string_view>& rules, char sep
 
 bool has_caster_rule(const std::vector<std::string_view>& rules) {
     for (auto r : rules)
-        if (rule_token(r) == "caster") return true;
+        if (const auto token = rule_token(r); token == "caster" || token == "castergroup") return true;
     return false;
 }
 

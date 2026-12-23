@@ -1,0 +1,61 @@
+#pragma once
+
+#include "engine/dice.hpp"
+#include "engine/game_state.hpp"
+#include "engine/match_logger.hpp"
+#include "core/single_use.hpp"
+#include "simulation/sim_state.hpp"
+#include <algorithm>
+
+namespace battle {
+
+// Rolls one Morale Test with every bonus the unit has and says whether it passed.
+// `forced`: made because of a special rule or spell, not because of shooting or melee.
+inline bool roll_morale_test(UnitView unit, DiceRoller& dice, MatchLogger* logger, bool forced = false) {
+    UnitSimState& state = *unit.state;
+    state.single_use_events |= USE_MORALE;
+    int roll = dice.roll_d6();
+    const int natural = roll;
+    u8 target = unit.quality();
+    if (state.table.morale_quality) target = std::min(target, state.table.morale_quality);
+    auto note = [&](const char* rule, const char* effect, u32 value) {
+        if (logger) logger->on_rule_triggered(rule, effect, value);
+    };
+
+    if (state.morale_penalty) {
+        note("Spell", "morale_penalty", 1);
+        state.morale_penalty = false;
+        --roll;
+    }
+    if (unit.modifiers().use(RuleId::MoraleBoost) || unit.has_rule(RuleId::MoraleBoost)) {
+        ++roll;
+        note("MoraleBoost", "morale_bonus", 1);
+    }
+    if (!forced && unit.has_rule(RuleId::Banner)) {   // "tests triggered by shooting/melee"
+        ++roll;
+        note("Banner", "morale_bonus", 1);
+    }
+    const bool stationary = !state.activated || !state.moved;
+    auto steady = [&](RuleId rule, RuleId enhanced, const char* name) {
+        if (!unit.has_rule_with_modifiers(rule)) return;
+        const bool active = stationary || unit.has_rule(enhanced) || unit.modifiers().use(enhanced);
+        roll += active;
+        note(name, active ? "morale_bonus" : "moved", active);
+    };
+    steady(RuleId::HoldTheLine, RuleId::EnhancedHoldTheLine, "Hold the Line");
+    steady(RuleId::HiveBond, RuleId::EnhancedHiveBond, "Hive Bond");
+
+    // Shaken units always fail, a natural 6 always succeeds and a natural 1 always fails.
+    const bool shaken = unit.is_shaken();
+    bool passed = !shaken && natural != 1 && (natural == 6 || roll >= target);
+    if (logger) logger->on_morale_roll(static_cast<u8>(std::max(0, roll)), target, passed);
+
+    if (!passed && !shaken && (unit.modifiers().use(RuleId::Fearless) || unit.has_rule(RuleId::Fearless))) {
+        const u8 again = dice.roll_d6();
+        passed = again >= 4;
+        if (logger) logger->on_fearless_roll(again, 4, passed);
+    }
+    return passed;
+}
+
+} // namespace battle

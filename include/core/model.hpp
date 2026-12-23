@@ -25,6 +25,7 @@ struct alignas(64) Model {
 
     ModelState state = ModelState::Healthy;
     bool is_hero     = false;
+    bool tougher     = false;  // has its own Tough, from equipment the rest of the unit lacks
 
     // Constructors
     Model() = default;

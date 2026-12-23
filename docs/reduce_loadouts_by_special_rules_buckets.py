@@ -49,7 +49,7 @@ RANGE_BUCKETS = [0, 6, 12, 18, 24, 30, 36]
 # Pattern to detect weapon strings that got incorrectly parsed as rules
 # These typically have range like 12" or attack stats like (A3)
 WEAPON_PATTERN = re.compile(
-    r'^\d+x\s+|'  # Starts with count like "3x "
+    r'^\d+x\s+(?!(?:Tough|Defense)\()|'  # Starts with count like "3x ", but not "1x Tough(3)"
     r'^\d+"\s+|'  # Starts with range like '12" '
     r'\(A\d+|'     # Contains (A# attack stats
     r'\s+\(A\d+|'  # Contains (A# attack stats

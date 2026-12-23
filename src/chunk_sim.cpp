@@ -181,6 +181,7 @@ int cmd_plan(int argc, char* argv[]) {
         for (const auto& e : parse_result.errors) std::cerr << e << '\n';
         return 1;
     }
+    SpellRegistry::instance().warn_about(parse_result.units);
     filter_ranked(parse_result.units, exclusions);
     if (!(std::ofstream(manifest_file + ".ruleset") << ruleset_revision << std::endl)) return 1;
     if (parse_result.units.empty()) {
@@ -256,6 +257,8 @@ void print_run_usage(const char* prog) {
     std::cout << "  --auto         Automatically claim and process next available chunk\n";
     std::cout << "  -b <size>      Internal batch size (default: 10000)\n";
     std::cout << "  -r             Resume chunk if partially completed\n";
+    std::cout << "  --retry-running  With --all or --auto: also take chunks marked in progress, left by\n";
+    std::cout << "                 a run that was cut off. Not while another worker is on them.\n";
     std::cout << "  -q             Quiet mode\n";
     std::cout << "  -h             Show this help\n\n";
     std::cout << "Sampling Options (Tier 2/3 data):\n";
@@ -281,6 +284,7 @@ int cmd_run(int argc, char* argv[]) {
     int chunks_to_process = 1;
     bool process_all = false;
     bool auto_claim = false;
+    bool retry_running = false;
     u32 batch_size = 10000;
     u32 num_threads = 0;  // 0 = auto-detect
     bool try_resume = false;
@@ -305,6 +309,8 @@ int cmd_run(int argc, char* argv[]) {
             process_all = true;
         } else if (arg == "--auto") {
             auto_claim = true;
+        } else if (arg == "--retry-running") {
+            retry_running = true;
         } else if (arg == "-b" && i + 1 < argc) {
             batch_size = std::stoul(argv[++i]);
         } else if (arg == "-t" && i + 1 < argc) {
@@ -413,7 +419,8 @@ int cmd_run(int argc, char* argv[]) {
                 case ChunkStatus::Failed: ++failed_count; break;
             }
 
-            if (prog.status == ChunkStatus::Pending || prog.status == ChunkStatus::Failed) {
+            if (prog.status == ChunkStatus::Pending || prog.status == ChunkStatus::Failed ||
+                (retry_running && prog.status == ChunkStatus::InProgress)) {
                 chunks_to_run.push_back(static_cast<int>(prog.chunk_id));
                 if (!process_all && static_cast<int>(chunks_to_run.size()) >= chunks_to_process) {
                     break;
@@ -433,6 +440,7 @@ int cmd_run(int argc, char* argv[]) {
         std::cout << "No chunks to process." << std::endl;
         if (auto_claim || process_all) {
             std::cout << "All chunks are either completed or currently in-progress." << std::endl;
+            std::cout << "If a run was cut off, add --retry-running to take its chunks again." << std::endl;
             std::cout << "Use '" << argv[0] << " status " << manifest_file << "' to check progress." << std::endl;
         }
         return 0;
@@ -739,7 +747,7 @@ void print_merge_usage(const char* prog) {
     std::cout << "Options:\n";
     std::cout << "  -o <file>      Output file for main results (required)\n";
     std::cout << "  --force        Merge even if some chunks incomplete\n";
-    std::cout << "  --delete       Delete chunk files after successful merge\n";
+    std::cout << "  --delete       Delete the merged chunk files afterwards\n";
     std::cout << "  -h             Show this help\n\n";
     std::cout << "Sampling Merge Options:\n";
     std::cout << "  --merge-samples <file>     Merge sample files into <file>\n";
@@ -747,20 +755,32 @@ void print_merge_usage(const char* prog) {
     std::cout << "  --showcase-strategy <s>    Strategy for selecting best showcases\n";
 }
 
-// Helper function to merge sample files
-void merge_sample_files(
+// A merged file is written under this name first and renamed when it is complete, so a
+// failed merge neither passes for a good one nor destroys the file of an earlier merge.
+std::string part_name(const std::string& file) { return file + ".part"; }
+bool finish_file(std::ofstream& out, const std::string& file) {
+    out.close();
+    std::error_code problem;
+    if (out) fs::rename(part_name(file), file, problem);
+    if (out && !problem) return true;
+    fs::remove(part_name(file), problem);
+    std::cerr << "Error: Cannot write " << file << " (disk full?)\n";
+    return false;
+}
+
+// Helper function to merge sample files. False if a file is damaged or can't be written.
+bool merge_sample_files(
     const ChunkManifest& manifest,
-    const std::vector<ChunkProgress>& /*all_status*/,
+    const std::vector<u32>& ready,
     const std::string& output_file,
     bool force
 ) {
-    (void)force;
     std::cout << "\n=== Merging Sample Files ===\n";
 
-    std::ofstream out(output_file, std::ios::binary | std::ios::trunc);
+    std::ofstream out(part_name(output_file), std::ios::binary | std::ios::trunc);
     if (!out) {
         std::cerr << "Error: Cannot open sample output file: " << output_file << "\n";
-        return;
+        return false;
     }
 
     // Write header (will update counts at end)
@@ -774,7 +794,9 @@ void merge_sample_files(
     u64 total_samples = 0;
     bool first_chunk = true;
 
-    for (const auto& chunk : manifest.chunks) {
+    bool whole = true;
+    for (u32 id : ready) {
+        const auto& chunk = manifest.chunks[id];
         std::string sample_file = manifest.output_dir + "/chunk_" +
             std::to_string(chunk.chunk_id) + "_samples.bin";
 
@@ -790,6 +812,14 @@ void merge_sample_files(
         // Read chunk header
         SampleFileHeader chunk_header;
         in.read(reinterpret_cast<char*>(&chunk_header), sizeof(chunk_header));
+        const u64 size = fs::file_size(sample_file);
+        if (!in || chunk_header.magic != SampleFileHeader::MAGIC || chunk_header.version != SampleFileHeader::VERSION ||
+            (size - sizeof(chunk_header)) % sizeof(MatchupSample) ||
+            (size - sizeof(chunk_header)) / sizeof(MatchupSample) != chunk_header.sampled_count) {
+            std::cerr << "Error: Sample file " << sample_file << " is damaged\n";
+            whole = false;
+            continue;
+        }
 
         if (first_chunk) {
             header.sample_rate = chunk_header.sample_rate;
@@ -817,27 +847,34 @@ void merge_sample_files(
     header.sampled_count = total_samples;
     out.seekp(0);
     out.write(reinterpret_cast<const char*>(&header), sizeof(header));
-    out.close();
+    if (!whole && !force) {
+        out.close();
+        fs::remove(part_name(output_file));
+        return false;
+    }
+    if (!finish_file(out, output_file)) return false;
 
     std::cout << "Total samples merged: " << total_samples << "\n";
     std::cout << "Sample file: " << output_file << "\n";
+    return whole;
 }
 
 // Helper function to merge showcase files (selecting best per unit)
-void merge_showcase_files(
+bool merge_showcase_files(
     const ChunkManifest& manifest,
-    const std::vector<ChunkProgress>& /*all_status*/,
+    const std::vector<u32>& ready,
     const std::string& output_file,
     ShowcaseStrategy strategy,
     bool force
 ) {
-    (void)force;
     std::cout << "\n=== Merging Showcase Files ===\n";
 
     // Map to store best showcase per unit
     std::unordered_map<u32, ShowcaseReplay> best_showcases;
 
-    for (const auto& chunk : manifest.chunks) {
+    bool whole = true;
+    for (u32 id : ready) {
+        const auto& chunk = manifest.chunks[id];
         std::string showcase_file = manifest.output_dir + "/chunk_" +
             std::to_string(chunk.chunk_id) + "_showcases.bin";
 
@@ -853,8 +890,10 @@ void merge_showcase_files(
         ShowcaseFileHeader chunk_header;
         in.read(reinterpret_cast<char*>(&chunk_header), sizeof(chunk_header));
 
-        if (chunk_header.magic != ShowcaseFileHeader::MAGIC) {
-            std::cerr << "  Chunk " << chunk.chunk_id << ": Invalid showcase file\n";
+        if (!in || chunk_header.magic != ShowcaseFileHeader::MAGIC ||
+            fs::file_size(showcase_file) != sizeof(chunk_header) + u64(chunk_header.unit_count) * (sizeof(ShowcaseIndexEntry) + sizeof(ShowcaseReplay))) {
+            std::cerr << "Error: Showcase file " << showcase_file << " is damaged\n";
+            whole = false;
             continue;
         }
 
@@ -880,11 +919,13 @@ void merge_showcase_files(
                   << " showcases, " << merged_count << " new best\n";
     }
 
+    if (!whole && !force) return false;
+
     // Write merged output
-    std::ofstream out(output_file, std::ios::binary | std::ios::trunc);
+    std::ofstream out(part_name(output_file), std::ios::binary | std::ios::trunc);
     if (!out) {
         std::cerr << "Error: Cannot open showcase output file: " << output_file << "\n";
-        return;
+        return false;
     }
 
     // Write header
@@ -910,10 +951,41 @@ void merge_showcase_files(
         out.write(reinterpret_cast<const char*>(&replay), sizeof(ShowcaseReplay));
     }
 
-    out.close();
+    if (!finish_file(out, output_file)) return false;
 
     std::cout << "Total showcases: " << best_showcases.size() << "\n";
     std::cout << "Showcase file: " << output_file << "\n";
+    return whole;
+}
+
+// Totals of the same unit from several chunks
+void add_rows(AggregatedUnitResult& sum, const AggregatedUnitResult& r) {
+    sum.total_matchups += r.total_matchups;
+    sum.wins += r.wins;
+    sum.losses += r.losses;
+    sum.draws += r.draws;
+    sum.games_won += r.games_won;
+    sum.games_lost += r.games_lost;
+    sum.total_wounds_dealt += r.total_wounds_dealt;
+    sum.total_wounds_received += r.total_wounds_received;
+    sum.total_models_killed += r.total_models_killed;
+    sum.total_models_lost += r.total_models_lost;
+    sum.total_objective_rounds += r.total_objective_rounds;
+    sum.matchups_with_objective += r.matchups_with_objective;
+    sum.matchups_won_by_objective += r.matchups_won_by_objective;
+    for (size_t i = 0; i < 6; ++i) {
+        sum.cost_brackets[i].matchups += r.cost_brackets[i].matchups;
+        sum.cost_brackets[i].wins += r.cost_brackets[i].wins;
+    }
+    sum.underdog_wins += r.underdog_wins;
+    sum.underdog_matchups += r.underdog_matchups;
+    sum.overdog_wins += r.overdog_wins;
+    sum.overdog_matchups += r.overdog_matchups;
+    LocalAggregatedAccumulator factions;
+    for (size_t i = 0; i < 2; ++i)
+        factions.faction_stats[i] = {r.faction_stats[i].faction_hash, r.faction_stats[i].matchups,
+                                     r.faction_stats[i].wins};
+    factions.merge_into(sum);
 }
 
 int cmd_merge(int argc, char* argv[]) {
@@ -985,18 +1057,85 @@ int cmd_merge(int argc, char* argv[]) {
             return 1;
         }
     }
-    if (!(std::ofstream(output_file + ".ruleset") << ruleset_revision << std::endl)) return 1;
 
+    // A chunk file says itself which format it holds: a run with sampling always writes
+    // aggregated rows, whatever the plan asked for. Check every file before writing.
+    const size_t bytes_per_result[] = {0, 8, 24, 16, 0, 128};
+    std::vector<u32> ready;
+    u32 version = 0;
+    for (const auto& chunk : manifest.chunks) {
+        const bool complete = std::any_of(all_status.begin(), all_status.end(), [&](const auto& p) {
+            return p.chunk_id == chunk.chunk_id && p.status == ChunkStatus::Completed;
+        });
+        if (!complete) {
+            std::cout << "  Chunk " << chunk.chunk_id << ": SKIPPED (incomplete)\n";
+            continue;
+        }
+        const std::string chunk_file = ChunkManager::chunk_output_filename(manifest, chunk.chunk_id);
+        std::ifstream in(chunk_file, std::ios::binary);
+        u32 head[4] = {};
+        in.read(reinterpret_cast<char*>(head), sizeof(head));
+        std::string problem;
+        if (!in) problem = "cannot be read";
+        else if (head[0] != 0x42415453 || head[1] < 1 || head[1] > 5 || !bytes_per_result[head[1]])
+            problem = "is not a results file of this version";
+        else if (version && head[1] != version)
+            problem = "has another result format than the chunks before it";
+        else {
+            const u64 records = head[1] == 5 ? head[2] : chunk.matchup_count();
+            if (fs::file_size(chunk_file) != 16 + records * bytes_per_result[head[1]])
+                problem = "does not have the expected size";
+        }
+        if (!problem.empty()) {
+            std::cerr << "Error: Chunk file " << chunk_file << " " << problem << "\n";
+            if (!force) return 1;
+            continue;
+        }
+        version = head[1];
+        ready.push_back(chunk.chunk_id);
+    }
+    if (ready.empty()) {
+        std::cerr << "Error: No chunk can be merged\n";
+        return 1;
+    }
     std::cout << "=== Merging Chunk Results ===\n\n";
-    std::cout << "Chunks to merge: " << summary.completed << "\n";
+    std::cout << "Chunks to merge: " << ready.size() << "\n";
     std::cout << "Output: " << output_file << "\n\n";
 
-    // Get result size for format
-    size_t bytes_per_result[] = {0, 8, 24, 16, 128};
-    size_t result_size = bytes_per_result[std::min(manifest.result_format, u8(4))];
+    const size_t result_size = bytes_per_result[version];
+
+    if (version == 5) {
+        // A unit has a row in every chunk it plays in, as first or as second side
+        std::vector<AggregatedUnitResult> rows;
+        std::unordered_map<u32, size_t> row_of;
+        for (u32 id : ready) {
+            std::ifstream in(ChunkManager::chunk_output_filename(manifest, id), std::ios::binary);
+            in.seekg(16);
+            AggregatedUnitResult r;
+            size_t count = 0;
+            while (in.read(reinterpret_cast<char*>(&r), sizeof(r))) {
+                ++count;
+                auto [it, added] = row_of.try_emplace(r.unit_id, rows.size());
+                if (added) rows.push_back(r);
+                else add_rows(rows[it->second], r);
+            }
+            std::cout << "  Chunk " << id << ": " << count << " units\n";
+        }
+        std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.unit_id < b.unit_id; });
+        try {
+            AggregatedTable::write(output_file, rows, manifest.units_b_count);
+        } catch (const std::exception& e) {
+            std::cerr << "Error: " << e.what() << "\n";
+            return 1;
+        }
+        std::cout << "\n=== Merge Complete ===\nTotal units: " << rows.size() << "\n";
+        if (std::any_of(rows.begin(), rows.end(), [](const auto& r) { return !r.small_counts_fit(); }))
+            std::cout << "Note: the cost-bracket, underdog and objective counters hold at most 65535 matchups\n"
+                      << "      per unit and have wrapped. Wins, losses, wounds and kills are exact.\n";
+    } else {
 
     // Open output file
-    std::ofstream out(output_file, std::ios::binary);
+    std::ofstream out(part_name(output_file), std::ios::binary);
     if (!out) {
         std::cerr << "Error: Cannot open output file: " << output_file << "\n";
         return 1;
@@ -1004,7 +1143,6 @@ int cmd_merge(int argc, char* argv[]) {
 
     // Write header
     u32 magic = 0x42415453;  // "SABS"
-    u32 version = manifest.result_format;
     out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
     out.write(reinterpret_cast<const char*>(&version), sizeof(version));
     out.write(reinterpret_cast<const char*>(&manifest.units_a_count), sizeof(manifest.units_a_count));
@@ -1014,45 +1152,12 @@ int cmd_merge(int argc, char* argv[]) {
     u64 total_results = 0;
     std::vector<char> buffer(4 * 1024 * 1024);  // 4MB buffer
 
+    for (u32 id : ready) {
+        std::ifstream in(ChunkManager::chunk_output_filename(manifest, id), std::ios::binary);
+        in.seekg(16);   // skip the chunk's own header
 
-    for (const auto& chunk : manifest.chunks) {
-        std::string chunk_file = ChunkManager::chunk_output_filename(manifest, chunk.chunk_id);
-
-        // Check if completed
-        bool chunk_complete = false;
-        for (const auto& prog : all_status) {
-            if (prog.chunk_id == chunk.chunk_id && prog.status == ChunkStatus::Completed) {
-                chunk_complete = true;
-                break;
-            }
-        }
-
-        if (!chunk_complete) {
-            if (force) {
-                std::cout << "  Chunk " << chunk.chunk_id << ": SKIPPED (incomplete)\n";
-                continue;
-            } else {
-                std::cerr << "Error: Chunk " << chunk.chunk_id << " not completed\n";
-                return 1;
-            }
-        }
-
-        // Open and read chunk file
-        std::ifstream in(chunk_file, std::ios::binary);
-        if (!in) {
-            std::cerr << "Error: Cannot open chunk file: " << chunk_file << "\n";
-            if (!force) return 1;
-            continue;
-        }
-
-        // Skip chunk header (16 bytes)
-        in.seekg(16);
-
-        // Copy data
-        u64 chunk_results = chunk.matchup_count();
-        u64 bytes_to_copy = chunk_results * result_size;
+        const u64 bytes_to_copy = manifest.chunks[id].matchup_count() * result_size;
         u64 bytes_copied = 0;
-
         while (bytes_copied < bytes_to_copy) {
             size_t to_read = std::min(static_cast<size_t>(bytes_to_copy - bytes_copied), buffer.size());
             in.read(buffer.data(), to_read);
@@ -1062,29 +1167,43 @@ int cmd_merge(int argc, char* argv[]) {
             bytes_copied += actually_read;
         }
 
+        if (bytes_copied != bytes_to_copy) out.setstate(std::ios::failbit);
+
         total_results += bytes_copied / result_size;
-        std::cout << "  Chunk " << chunk.chunk_id << ": " << (bytes_copied / result_size) << " results\n";
+        std::cout << "  Chunk " << id << ": " << (bytes_copied / result_size) << " results\n";
     }
 
-    out.close();
+    if (!finish_file(out, output_file)) return 1;
 
     std::cout << "\n=== Merge Complete ===\n";
     std::cout << "Total results: " << total_results << "\n";
+    }
+
+    if (!(std::ofstream(output_file + ".ruleset") << ruleset_revision << std::endl)) {
+        std::cerr << "Error: Cannot write " << output_file << ".ruleset\n";
+        return 1;
+    }
 
     // Merge sample files if requested
+    bool extras = true;
     if (!sample_output_file.empty()) {
-        merge_sample_files(manifest, all_status, sample_output_file, force);
+        extras &= merge_sample_files(manifest, ready, sample_output_file, force);
     }
 
     // Merge showcase files if requested
     if (!showcase_output_file.empty()) {
-        merge_showcase_files(manifest, all_status, showcase_output_file, showcase_strategy, force);
+        extras &= merge_showcase_files(manifest, ready, showcase_output_file, showcase_strategy, force);
+    }
+    if (!extras) {
+        std::cerr << "Not every sample or showcase file could be merged; no chunk files were deleted\n";
+        return 1;
     }
 
     // Delete chunk files if requested
     if (delete_chunks) {
         std::cout << "\nDeleting chunk files...\n";
-        for (const auto& chunk : manifest.chunks) {
+        for (u32 id : ready) {          // only what is in the merged file
+            const auto& chunk = manifest.chunks[id];
             std::string chunk_file = ChunkManager::chunk_output_filename(manifest, chunk.chunk_id);
             std::string ckpt_file = ChunkManager::chunk_checkpoint_filename(manifest, chunk.chunk_id);
             fs::remove(chunk_file);
@@ -1098,7 +1217,7 @@ int cmd_merge(int argc, char* argv[]) {
             fs::remove(sample_file);
             fs::remove(showcase_file);
         }
-        std::cout << "Deleted " << manifest.total_chunks << " chunk files\n";
+        std::cout << "Deleted " << ready.size() << " chunk files\n";
     }
 
     std::cout << "\nOutput saved to: " << output_file << "\n";

@@ -19,7 +19,10 @@ factions = {"factions": [
         # Same play, different names, order and points: one bucket, cheapest kept.
         f"Squad [UID:00000001] {A} [5] Q4+ D4+ | 110pts | Fearless, Tough(1)",
         '5x 24" Rifle (A1, AP(1)), 5x Hand Weapon (A1)', "",
-        f"Squad [UID:00000002] {A} [5] Q4+ D4+ | 100pts | Tough(1), Fearless, Transport(6)",
+        f"Squad [UID:00000002] {A} [5] Q4+ D4+ | 100pts | Tough(1), Fearless",
+        '5x Hand Weapon (A1), 5x 24" Gun (AP(1), A1)', "",
+        # Nothing in a duel, but army games use Transport.
+        f"Squad [UID:0000000A] {A} [5] Q4+ D4+ | 100pts | Tough(1), Fearless, Transport(6)",
         '5x Hand Weapon (A1), 5x 24" Gun (AP(1), A1)', "",
         # 9" vs 12": the old range buckets merged these.
         f"Squad [UID:00000003] {A} [5] Q4+ D4+ | 100pts | Fearless, Tough(1)",
@@ -51,8 +54,8 @@ with tempfile.TemporaryDirectory() as tmp:
     alpha = [l for l in data["factions"][0]["units"] if "pts |" in l]
     beta = [l for l in data["factions"][1]["units"] if "pts |" in l]
     squads = [l for l in alpha if l.startswith("Squad ")]
-    assert len(squads) == 3, squads          # identical pair merged, 9" and 12" apart
-    assert any("| 100pts | Tough(1), Fearless, Transport(6)" in l for l in squads), squads
+    assert len(squads) == 4, squads          # identical pair merged; 9", 12" and Transport apart
+    assert sum("| 100pts | Tough(1), Fearless" in l for l in squads) == 2, squads
     riders = [l for l in alpha if l.startswith("Rider ")]
     assert len(riders) == 3, riders          # Flying, Strider, Strider + Hero
     assert any(l.startswith("Other Rider ") for l in alpha), alpha
@@ -64,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
     members = (Path(tmp) / "all_factions_merged.reduced.json.members.tsv").read_text(encoding="utf-8").splitlines()
     assert members[0].split("\t") == ["bkt", "rep", "faction", "faction_id", "unit", "uid", "points"], members[0]
     rows = [m.split("\t") for m in members[1:]]
-    assert len(rows) == 9, len(rows)
+    assert len(rows) == 10, len(rows)
     squad_rows = [r for r in rows if r[4] == "Squad" and r[5] in ("00000001", "00000002")]
     assert squad_rows[0][0] == squad_rows[1][0] and {r[1] for r in squad_rows} == {"0", "1"}, squad_rows
 
@@ -112,6 +115,21 @@ else:
         assert any("| 50pts | Bloodborn, Tough(3)" in l for l in heads), heads
         weapons = [l for l in out["factions"][0]["units"] if l.startswith("Claws")]
         assert "Claws (A2, Blast(3))" in weapons and "Claws (A2, Blast(6))" in weapons, weapons
+
+        # The validator accepts the reducer's file, and sees a loadout or a price that isn't in the source.
+        subprocess.run([sys.executable, str(script), str(src)], check=True, stdout=subprocess.DEVNULL)
+        sys.path.insert(0, str(root / "scripts"))
+        import validate_merged_loadouts as validator
+        source = validator.parse_lines_to_entries(lines)
+        kept = json.loads((Path(tmp) / "all_factions_merged.reduced.json").read_text(encoding="utf-8"))["factions"][0]["units"]
+
+        def accepted(units):
+            entries = validator.parse_lines_to_entries(units)
+            return validator.validate_completeness(source, entries).passed, validator.validate_orphans(source, entries).passed
+        assert accepted(kept) == (True, True)
+        assert accepted(kept + L(9, 50, "Tough(3)", "Claws (A99)")) == (True, False)
+        assert accepted(kept + L(1, 5, "Bloodborn, Tough(3)")) == (True, False)
+        assert accepted([l.replace("| 50pts |", "| 5pts |") for l in kept]) == (True, False)
 
         # Bucket tags stay unique when the 8-hex hash collides (millions of buckets).
         import importlib.util

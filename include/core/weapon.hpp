@@ -19,6 +19,7 @@ struct alignas(32) Weapon {
     u8 ap      = 0;     // Armor Piercing value
     u8 rule_count = 0;  // Number of active rules
     u8 count   = 1;     // Number of models with this weapon (e.g., "2x weapon" = 2)
+    u8 first   = 0;     // Which model holds the first copy, see Unit::hand_out_weapons
 
     // Constructors
     Weapon() = default;
@@ -29,6 +30,14 @@ struct alignas(32) Weapon {
     // Properties
     bool is_melee() const { return range == 0; }
     bool is_ranged() const { return range > 0; }
+
+    // How many copies the last `alive` of `models` still hold. The copies are dealt out one
+    // per model from model `first` on, going around again after the last model.
+    u8 held(u8 alive, u8 models) const {
+        if (!models) return std::min(count, alive);
+        auto up_to = [&](int n) { return n / models * alive + std::min<int>(n % models, alive); };
+        return static_cast<u8>(up_to(first + count) - up_to(first));
+    }
 
     // Rule management
     void add_rule(RuleId id, u8 value = 0) {

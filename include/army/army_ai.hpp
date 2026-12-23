@@ -8,6 +8,7 @@
 // the end of the game, and the points it expects to lose there. The best one is played.
 
 #include "army/army_state.hpp"
+#include "core/single_use.hpp"
 #include "engine/registry_combat_resolver.hpp"
 
 #include <algorithm>
@@ -102,7 +103,7 @@ public:
         for (int p = 0; p < attacker.part_count; ++p) {
             const auto& part = attacker.parts[size_t(p)];
             const Unit& u = *part.unit;
-            auto trial = [&](auto attack) {
+            auto trial = [&](bool in_melee, auto attack) {
                 u32 wounds = 0;
                 for (int t = 0; t < TRIALS; ++t) {
                     UnitSimState a, d;
@@ -110,8 +111,9 @@ public:
                     d.init_from(target.body);
                     a.table.on = d.table.on = true;
                     a.alive_count = a.table.crew = part.count;
-                    a.choose_ap = target.body.defense <= u.quality;
+                    a.table.first = part.first;
                     d.activated = d.moved = a.activated = a.moved = true;
+                    a.choose_ap = RegistryCombatResolver::prefers_ap(UnitView(&u, &a), UnitView(&target.body, &d), in_melee);
                     wounds += attack(UnitView(&u, &a), UnitView(&target.body, &d));
                 }
                 return float(wounds) / TRIALS;
@@ -122,13 +124,13 @@ public:
                 if (!weapon.count) continue;
                 if (weapon.is_melee()) { melee = true; continue; }
                 if (weapon.has_rule(RuleId::CrossingStrike)) continue;
-                o.shot[w] = trial([&](UnitView a, UnitView d) {
+                o.shot[w] = trial(false, [&](UnitView a, UnitView d) {
                     return combat.resolve_shooting_phased(a, d, i8(std::min<int>(weapon.range, 12)), true, false, 1u << w).wounds_dealt;
                 });
             }
             if (!melee) continue;
-            o.charge += trial([&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, true, 0, WeaponFilter::ALL, 8).wounds_dealt; });
-            o.strike += trial([&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, false).wounds_dealt; });
+            o.charge += trial(true, [&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, true, 0, WeaponFilter::ALL, 8).wounds_dealt; });
+            o.strike += trial(true, [&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, false).wounds_dealt; });
         }
         return o;
     }
@@ -138,18 +140,40 @@ public:
     const Odds& odds(size_t i, size_t j) const { return odds_[i * s_.units.size() + j]; }
 
     // ---- shooting --------------------------------------------------------------------
+    // The part whose weapon it is.
+    static int part_of(const Fighter& f, u8 w) { return f.kit->part_count > 1 && !f.part(0).unit->weapons[w].count ? 1 : 0; }
+    // Is one of these single-use rules (Fighter::buffs or marks) this one?
+    static bool granted(u64 bits, RuleId id) {
+        for (size_t k = 0; k < single_use_rules.size(); ++k) if ((bits >> k & 1) && single_use_rules[k].grants == id) return true;
+        return false;
+    }
+    // The weapons of models with Quick Shot, which may shoot after a Rush.
+    static u32 quick_weapons(const Fighter& f) {
+        if (f.state.modifiers.has_rule(RuleId::QuickShotMark)) return ~0u;
+        u32 mask = 0;
+        for (u8 w = 0; w < f.kit->body.weapon_count; ++w)
+            if (f.part(part_of(f, w)).unit->has_rule(RuleId::QuickShot)) mask |= 1u << w;
+        return mask;
+    }
+    static bool quick_target(const Fighter& g) { return granted(g.marks, RuleId::QuickShotMark) || g.spell_marks.has_rule(RuleId::QuickShotMark); }
+    bool can_shoot_after_rush(const Fighter& f) const {
+        return quick_weapons(f) || std::any_of(s_.units.begin(), s_.units.end(), [&](const Fighter& g) { return g.side != f.side && g.on_table() && quick_target(g); });
+    }
+
     // Weapon ranges against this target, by weapon index; 0 if it can't be used.
     static int weapon_range(const Fighter& f, u8 w, const Fighter& g) {
-        const int p = f.kit->part_count > 1 && !f.part(0).unit->weapons[w].count ? 1 : 0;
+        const int p = part_of(f, w);
         const Unit& u = *f.part(p).unit;
         const auto& weapon = u.weapons[w];
         if (!f.alive[size_t(p)] || !weapon.count || !weapon.is_ranged() || weapon.has_rule(RuleId::CrossingStrike)) return 0;
-        if (weapon.has_rule(RuleId::Limited) && f.state.is_limited_weapon_used(w)) return 0;
-        const int extra = std::max<int>(f.state.range_spell, u.has_rule(RuleId::VersatileReachAura) ? 4 : 0) + g.spell_range;
+        if (weapon.has_rule(RuleId::Limited) && f.state.is_limited_weapon_used(u.main_profile(w))) return 0;
+        const int extra = std::max<int>(f.state.range_spell, u.has_rule(RuleId::VersatileReachAura) ? 4 : 0) + g.spell_range +
+            6 * (!u.has_rule(RuleId::IncreasedShootingRange) && granted(f.buffs | g.marks, RuleId::IncreasedShootingRange));
         return GameState::adjusted_range(weapon.range + extra, false, u, g.target_unit(), g.state, &f.state);
     }
 
-    Volley best_volley(size_t i, Point from, bool held, f64 distance_limit = 1e9) const {
+    // rushed: it shoots after a Rush, with Quick Shot.
+    Volley best_volley(size_t i, Point from, bool held, bool rushed = false) const {
         const auto& f = s_.units[i];
         Volley best;
         if (!f.kit->body.max_range) return best;
@@ -158,21 +182,25 @@ public:
         std::array<Target, 40> targets;
         size_t n = 0;
         const bool instinct = f.has(RuleId::Instinctive);
-        const bool lob = held || f.has(RuleId::QuickThrow);
+        u32 lob = held ? ~0u : 0;                  // weapons that may shoot Indirect
+        if (!held && f.kit->indirect && f.has(RuleId::QuickThrow))
+            for (u8 w = 0; w < count; ++w) if (f.part(part_of(f, w)).unit->has_rule(RuleId::QuickThrow)) lob |= 1u << w;
+        const u32 quick = rushed ? quick_weapons(f) : ~0u;
         f64 nearest = 1e9;
         for (size_t j = 0; j < s_.units.size() && n < targets.size(); ++j) {
             const auto& g = s_.units[j];
             if (g.side == f.side || !g.on_table()) continue;
             const int d = ArmyState::range_to(f, from, g);
-            if (d > f.kit->body.max_range + 24 || d > distance_limit) continue;
+            if (d > f.kit->body.max_range + 24) continue;
+            const u32 usable = rushed && quick_target(g) ? ~0u : quick;
+            if (!usable) continue;
             Target t{int(j), 0, 0, {}};
             int seen = -1;
             const auto& o = odds(i, j);
             for (u8 w = 0; w < count; ++w) {
-                const bool has = weapon_range(f, w, g) >= d;
-                if (!has) continue;
+                if (!(usable >> w & 1) || weapon_range(f, w, g) < d) continue;
                 if (seen < 0) seen = s_.visible_spots(f, from, g, g.at);
-                const bool over = lob && (f.kit->indirect >> w & 1);
+                const bool over = lob & f.kit->indirect & 1u << w;
                 if (!seen && !over) continue;
                 t.weapons |= 1u << w;
                 f64 wounds = o.shot[w] * alive_share(f, w);
@@ -335,7 +363,11 @@ public:
         if (f.carrier >= 0) return leave_transport(i);
         if (simple) return simple_plan(i, extra);
         Plan best;
-        auto consider = [&](Plan p) { if (p.score > best.score) best = p; };
+        const f64 risk = f.left * f.per_wound() / 6;      // one die for each wound left
+        auto consider = [&](Plan p) {
+            if (p.score > best.score && s_.dangerous_way(f, p.to)) p.score -= risk;
+            if (p.score > best.score) best = p;
+        };
         const bool instinct = f.has(RuleId::Instinctive);
         consider({Plan::HOLD, f.at, -1, best_volley(i, f.at, true).value + position_value(i, f.at)});
         if (f.immobile) return best;
@@ -356,7 +388,7 @@ public:
                 consider({Plan::CHARGE, spot, closest, charge_value(i, size_t(closest)) + position_value(i, spot)});
             }
         }
-        const bool snap = f.has(RuleId::QuickShot);
+        const bool snap = f.kit->body.max_range && can_shoot_after_rush(f);
         for (const bool rush : {false, true}) {
             if (rush && f.cumbersome) break;
             const f64 amount = rush ? ArmyState::rush_of(f) : ArmyState::advance_of(f), more = extra[rush];
@@ -366,7 +398,7 @@ public:
                 if (!s_.can_move_to(f, p)) return;
                 f64 v = position_value(i, p);
                 if (!rush && !f.cumbersome) v += best_volley(i, p, false).value;
-                if (rush && snap) v += best_volley(i, p, false).value;
+                if (rush && snap) v += best_volley(i, p, false, true).value;
                 consider({rush ? Plan::RUSH : Plan::ADVANCE, p, -1, v});
             };
             for (const auto& o : s_.table.objectives) go(o, 99);
@@ -425,17 +457,15 @@ private:
     static f64 strength(const Fighter& f) { return f64(f.state.alive_count) / f.kit->body.model_count; }
     // Weapon carriers die last.
     static f64 alive_share(const Fighter& f, u8 w) {
-        const int p = f.kit->part_count > 1 && !f.part(0).unit->weapons[w].count ? 1 : 0;
-        TableState table;
-        table.on = true;
-        table.crew = f.part(p).count;
-        const u8 count = f.part(p).unit->weapons[w].count;
-        return count ? f64(table.armed(count, f.alive[size_t(p)], table.crew)) / table.armed(count, table.crew, table.crew) : 0;
+        const int p = part_of(f, w);
+        const Weapon& weapon = f.part(p).unit->weapons[w];
+        const u8 crew = f.part(p).count;
+        return weapon.count ? f64(weapon.held(f.alive[size_t(p)], crew)) / weapon.count : 0;
     }
     static f64 cover_factor(const Fighter& f, u8 w, const Fighter& g) {
         const auto& weapon = f.kit->body.weapons[w];
         if ((f.kit->ignores_cover >> w & 1) || weapon.has_rule(RuleId::Blast)) return 1;
-        const f64 save = g.target_unit().defense + weapon.ap;       // the roll it needs, 7 is never
+        const f64 save = g.defense() + weapon.ap;       // the roll it needs, 7 is never
         return std::clamp(save - 2, 1.0, 5.0) / std::clamp(save - 1, 1.0, 5.0);
     }
 
@@ -448,10 +478,15 @@ private:
         for (size_t j = 0; j < s_.units.size(); ++j) {
             const auto& g = s_.units[j];
             if (g.side == f.side || !g.on_table() || f.cumbersome) continue;
-            const Point spot = ArmyState::toward(g.at, t.at, g.radius + f.radius);
-            if (distance(spot, t.at) > reach || distance(spot, t.at) < t.radius) continue;
-            const f64 v = charge_value(i, j) + position_value(i, spot);
-            if (v > best.score) best = {Plan::CHARGE, spot, int(j), v};
+            const Point in = ArmyState::toward(g.at, t.at, g.radius + f.radius);
+            for (const f64 turn : {0.0, 0.35, -0.35, 0.7, -0.7}) {
+                const f64 x = in.x - g.at.x, y = in.y - g.at.y;
+                const Point spot{g.at.x + x * std::cos(turn) - y * std::sin(turn), g.at.y + x * std::sin(turn) + y * std::cos(turn)};
+                if (distance(spot, t.at) > reach || !s_.fits(f, spot, int(j))) continue;
+                const f64 v = charge_value(i, j) + position_value(i, spot);
+                if (v > best.score) best = {Plan::CHARGE, spot, int(j), v};
+                break;
+            }
         }
         for (int k = 0; k < 16; ++k) {
             const f64 angle = k * 3.14159265358979 / 8;

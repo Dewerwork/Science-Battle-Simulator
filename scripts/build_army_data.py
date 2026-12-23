@@ -164,6 +164,16 @@ def doubled(weapons):
                      for p in split_weapons(weapons))
 
 
+def doubled_rules(rules):
+    """Combining two squads doubles the equipment that only some models carry, such as "1x Tough(3)"."""
+    return re.sub(r"(^|, )(\d+)x ", lambda m: f"{m[1]}{2 * int(m[2])}x ", rules)
+
+
+def extra_wounds(rules, tough):
+    """What single tougher models add, such as a Weapon Team listed as "1x Tough(3)"."""
+    return sum(int(n) * (int(t) - tough) for n, t in re.findall(r"(?:^|, )(\d+)x Tough\((\d+)\)", rules))
+
+
 def attack_kind(weapons):
     dice = [0, 0]
     for part in split_weapons(weapons):
@@ -182,12 +192,12 @@ def army_units(builds, largest):
         if not weapons:
             continue
         n, points, rules = int(m[2]), int(m[5]), m[6]
-        u = dict(f=faction, u=m[1], p=points, n=n, t=tough(rules), w=n * tough(rules), hero=bool(re.search(r"\bHero\b", rules)),
+        u = dict(f=faction, u=m[1], p=points, n=n, t=tough(rules), w=n * tough(rules) + extra_wounds(rules, tough(rules)), hero=bool(re.search(r"\bHero\b", rules)),
                  uniq=bool(re.search(r"\bUnique\b", rules)), h=head, wp=weapons, c=0)
         units.append(u)
         if 1 < n <= 10 and 2 * points <= 0.35 * largest and not u["uniq"]:
             units.append(u | dict(p=2 * points, n=2 * n, w=2 * u["w"], c=1, wp=doubled(weapons),
-                                  h=f"{m[1]} [{2 * n}] {m[3]} | {2 * points}pts | {rules}"))
+                                  h=f"{m[1]} [{2 * n}] {m[3]} | {2 * points}pts | {doubled_rules(rules)}"))
     return units
 
 
