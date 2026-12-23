@@ -1420,6 +1420,8 @@ private:
         };
         if ((attacker.has_rule(RuleId::Imprecise) || weapon.has_rule(RuleId::Imprecise)) &&
             !weapon.has_rule(RuleId::Lock_On)) hit_delta("Imprecise",-1);
+        if (attacker.modifiers().use(RuleId::Imprecise) && !weapon.has_rule(RuleId::Lock_On) &&
+            !weapon.has_rule(RuleId::Unstoppable)) hit_delta("Brain Infestation",-1);
         if (is_charge && !shooting && weapon.has_rule(RuleId::Thrust)) hit_delta("Thrust",1);
         if (shooting && attacker.has_rule(RuleId::PrecisionShootingMark)) hit_delta("Precision Shooting Mark",1);
         if (shooting && distance > 12 && defender.has_rule(RuleId::EntrenchedBuff) && stationary_target(defender) &&
@@ -1665,7 +1667,8 @@ private:
         if (choice && attacker.state->choose_ap) ++ctx.effective_ap;
         if (shooting && attacker.state->ambushed && attacker.has_rule(RuleId::AmbushingPiercingShot))
             ++ctx.effective_ap;
-        if (shooting) ctx.effective_ap = std::max(0,ctx.effective_ap+attacker.state->shooting_ap);
+        if (shooting && (attacker.state->shooting_ap > 0 || !weapon.has_rule(RuleId::Unstoppable)))
+            ctx.effective_ap = std::max(0,ctx.effective_ap+attacker.state->shooting_ap);
         // Unstoppable ignores negative modifiers that are not from the attacker's own rules,
         // including the defender's AP reductions (Fortified, Guardian, Fortified Growth).
         // Piercing Debuff: in a 1v1 the debuffed enemy only ever attacks the bearer.

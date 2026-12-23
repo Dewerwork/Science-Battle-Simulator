@@ -224,6 +224,18 @@ def convert_section(section: Dict[str, Any], unit_id: str) -> Dict[str, Any]:
     return group
 
 
+def add_rule(rules: List[str], rule: str) -> None:
+    """A rule from another source: ratings add up, as Tough(3) twice is Tough(6). Defense(X) is no rating."""
+    m = re.fullmatch(r"(.+)\((\d+)\)", rule)
+    if m and m[1] != "Defense":
+        for i, old in enumerate(rules):
+            if n := re.fullmatch(re.escape(m[1]) + r"\((\d+)\)", old):
+                rules[i] = f"{m[1]}({int(n[1]) + int(m[2])})"
+                return
+    if rule not in rules:
+        rules.append(rule)
+
+
 def convert_unit(unit: Dict[str, Any], packages: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     special_rules: List[str] = []
     tough: Optional[int] = None
@@ -240,9 +252,10 @@ def convert_unit(unit: Dict[str, Any], packages: Dict[str, Dict[str, Any]]) -> D
         w, r = split_gain({**item, "type": "ArmyBookItem"})
         weapons.extend(w)
         for rl in r:
-            if rl not in special_rules:
-                special_rules.append(rl)
+            add_rule(special_rules, rl)
         items.append(item.get("name", ""))
+    if tough is not None:
+        tough = max([tough] + [int(m[1]) for r in special_rules if (m := re.fullmatch(r"Tough\((\d+)\)", r))])
 
     disabled = set(unit.get("disabledSections") or [])
     groups = []

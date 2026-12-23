@@ -124,6 +124,12 @@ class ConvertBookTest(unittest.TestCase):
         self.assertEqual(u["items"], ["Combat Shield"])
         self.assertIn("Defense(3)", u["special_rules"])
 
+    def test_ratings_from_base_items_add_up(self):
+        rules = ["Hero", "Tough(3)", "Defense(4)"]
+        for r in ("Tough(3)", "Hero", "Caster(1)", "Defense(3)"):
+            af.add_rule(rules, r)
+        self.assertEqual(rules, ["Hero", "Tough(6)", "Defense(4)", "Caster(1)", "Defense(3)"])
+
     def test_upgrade_all_models(self):
         g = group(unit(self.ah, "Hive Warriors"), "Upgrade all models with one")
         self.assertEqual(g["variant"], "upgrade")

@@ -441,6 +441,39 @@ struct P2Scenarios {
     }
     void check_quietly(bool ok) { if (!ok) check("No Retreat never routs", false); }
 
+    void small_spell_rules() {
+        Unit wizard = one("Tough(12), Caster(2)", "24\" Gun (A1), Blade (A1)"), foe = one("Tough(12), Caster(2)", "Blade (A6)");
+        SpellCaster& caster = game.spell_caster_;
+        const auto spell = [](const char* book, const char* name) {
+            const auto* all = SpellRegistry::instance().get_faction_spells(book);
+            for (u8 i = 0; i < all->spell_count; ++i) if (all->get_spell(i)->name.view() == name) return *all->get_spell(i);
+            throw std::runtime_error(name);
+        };
+        for (const int gap : {18, 19}) {
+            s.init(wizard, foe);
+            s.state_a.spell_tokens = s.state_b.spell_tokens = 2;
+            auto a = s.view(true), b = s.view(false);
+            caster.attempt_cast(a, b, spell("Infected Colonies", "Brain Infestation"), 0, static_cast<i8>(gap), true);
+            check("casters block within 18\"", s.state_b.spell_tokens == (gap == 18 ? 1 : 2));
+        }
+        const auto cast = [&](const SpellDef& what) {
+            s.init(wizard, foe);
+            auto a = s.view(true), b = s.view(false);
+            SpellCastResult r;
+            caster.apply_spell_effect(a, b, what, r, true, 6);
+        };
+        cast(spell("Infected Colonies", "Brain Infestation"));
+        dice.prescribe({4, 4, 4, 4, 4, 4});
+        const auto hit = game.combat_.resolve_melee_phased(s.view(false), s.view(true), true).wounds_dealt;
+        check("Brain Infestation counts in melee", hit == 0 && !s.view(false).modifiers().has_rule(RuleId::Imprecise));
+        cast(spell("Orc Marauders", "Head Bang"));
+        dice.prescribe(std::vector<u8>(20, 1));
+        game.combat_.resolve_shooting_phased(s.view(true), s.view(false), 6, false);
+        check("Head Bang waits for the melee", s.view(true).modifiers().has_rule(RuleId::Rending));
+        game.combat_.resolve_melee_phased(s.view(true), s.view(false), true);
+        check("and is used there", !s.view(true).modifiers().has_rule(RuleId::Rending));
+    }
+
     void order_of_play() {
         const Unit fighter = one("Tough(12)", "Blade (A4)"), post = one("Tough(12), Immobile", "Fist (A1)");
         s.init(post, fighter);
@@ -514,6 +547,7 @@ struct P2Scenarios {
         small_attack_rules();
         morale_rules();
         order_of_play();
+        small_spell_rules();
         std::cout << (failures ? "FAILED " : "All review fixes hold ") << failures << "\n";
         return failures ? 1 : 0;
     }

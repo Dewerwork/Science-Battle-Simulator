@@ -9,6 +9,7 @@ When reading JSON, properly extracts unit lines from the factions structure.
 
 import json
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from datetime import datetime
@@ -22,6 +23,9 @@ try:
 except ImportError:
     print("ERROR: openpyxl is required. Install with: pip install openpyxl")
     exit(1)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "docs"))
+import reduce_loadouts_by_bucket as reducer  # noqa: E402
 
 # =============================================================================
 # CONFIGURATION - Hardcoded file paths
@@ -334,8 +338,16 @@ def _legacy_parse_merged_file(filepath: str) -> List[UnitEntry]:
 # Validation Functions
 # =============================================================================
 
+def play_key(entry: UnitEntry) -> str:
+    """Equal for loadouts of one unit that play the same (the reducer's own key)."""
+    weapons = [w for line in entry.weapon_lines for w in reducer.parse_weapons_line(line)]
+    loadout = reducer.UnitLoadout(entry.base_name, entry.size, entry.quality, entry.defense, entry.points,
+                                  tuple(entry.rules), weapons, "", "", faction=entry.faction_id)
+    return loadout.effective_key("unit")
+
+
 def validate_completeness(source: List[UnitEntry], reduced: List[UnitEntry]) -> ValidationResult:
-    """Check that all units in source appear in reduced."""
+    """Check that all units and loadouts in source appear in reduced."""
     source_names = defaultdict(int)
     for entry in source:
         source_names[entry.base_name] += 1
@@ -352,6 +364,22 @@ def validate_completeness(source: List[UnitEntry], reduced: List[UnitEntry]) -> 
                 'Source Count': count,
                 'Reduced Count': 0,
                 'Issue': 'Missing from reduced file'
+            })
+
+    # Every loadout must be there, as itself or as one that plays the same. A file reduced
+    # across units may show it under another unit's name.
+    if not missing:
+        kept = {play_key(e) for e in reduced}
+        gone: Dict[str, int] = defaultdict(int)
+        for entry in source:
+            if play_key(entry) not in kept:
+                gone[entry.base_name] += 1
+        for name, count in gone.items():
+            missing.append({
+                'Unit Name': name,
+                'Source Count': source_names[name],
+                'Reduced Count': reduced_names[name],
+                'Issue': f'{count} loadouts have no equal in the reduced file'
             })
 
     return ValidationResult(

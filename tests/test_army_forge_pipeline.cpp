@@ -180,6 +180,15 @@ static void test_legal_expansion() {
     u.gear = {arm("claw", 3, 5), {"item", "Shield", 2, {"Defense(3)"}, {}}, {"item", "Weapon Team", 1, {"Tough(3)"}, {}}};
     check_exactly(u, {"claw 5, Fast, 1x Tough(3), 2x Defense(3) @ 100"}, "equipment on some models");
 
+    u.own_rules = {"Fast", "Vengeance"};
+    u.gear = {arm("claw", 3, 5), {"item", "Drone", 2, {"Precision Spotter"}, {}}, {"item", "Spikes", 1, {"Impact(3)"}, {}}};
+    check_exactly(u, {"claw 5, Fast, Vengeance, 1x Impact(3), 2x Precision Spotter @ 100"}, "rules on some models");
+
+    u = base;            // ratings add up, also from the same equipment twice
+    u.own_rules = {"Caster(1)", "Tough(12)", "Spawn(Spores [5])", "Defense(3)"};
+    u.gear = {arm("claw", 3), {"item", "Carriage", 2, {"Tough(6)"}, {}}, {"item", "Staff", 1, {"Caster(2)"}, {}}};
+    check_exactly(u, {"claw 1, Spawn(Spores [5]), Defense(3), Caster(3), Tough(24) @ 100"}, "ratings add up");
+
     u = base;            // an attachment needs its weapon
     u.gear = {arm("claw", 3)};
     u.options = {section("replace", {"Claw"}, "", 0, {{10, {arm("rifle", 1)}}}),

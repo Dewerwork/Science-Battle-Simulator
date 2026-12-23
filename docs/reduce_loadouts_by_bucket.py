@@ -33,12 +33,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-# Rules the unit parser drops as no-ops (UnitParser excluded_noop_rule).
-NOOP_RULES = {
-    "ignorescover", "ignorescoverwhenshooting", "transport",
-    "groundeddefense", "groundeddefenseaura", "groundedevasion",
-}
-
 TAG_RE = re.compile(r"\s*\[(?:UID|BKT|FID):[0-9A-Fa-f]+\]")
 FID_RE = re.compile(r"\[FID:([0-9A-Fa-f]+)\]")
 UID_RE = re.compile(r"\[UID:([0-9A-Fa-f]+)\]")
@@ -49,16 +43,15 @@ def rule_token(rule: str) -> str:
     return "".join(rule.split("(", 1)[0].lower().split())
 
 
-def normalize_rule(rule: str) -> Optional[str]:
-    """Canonical text of a rule for bucketing; None if the simulator ignores it."""
-    if rule_token(rule) in NOOP_RULES:
-        return None
+def normalize_rule(rule: str) -> str:
+    """Canonical text of a rule for bucketing. Rules that do nothing in a duel (Transport,
+    Ignores Cover) stay in: army games use them."""
     return " ".join(rule.lower().split())
 
 
 def normalize_rules_list(rules) -> Tuple[str, ...]:
     """Sorted, de-duplicated canonical rules."""
-    return tuple(sorted({n for n in (normalize_rule(r) for r in rules) if n is not None}))
+    return tuple(sorted({normalize_rule(r) for r in rules}))
 
 
 @dataclass
@@ -120,7 +113,7 @@ class UnitLoadout:
         return m.group(1).upper() if m else ""
 
     def is_caster(self) -> bool:
-        return any(rule_token(r) == "caster" for r in self.rules)
+        return any(rule_token(r) in ("caster", "castergroup") for r in self.rules)
 
     def effective_key(self, scope: str = "unit") -> str:
         """Key that is equal only for loadouts the simulator plays identically.

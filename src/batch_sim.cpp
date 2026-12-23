@@ -128,6 +128,7 @@ int main(int argc, char* argv[]) {
     }
     std::ofstream exclusions(config.output_file + ".excluded.tsv");
     if (!exclusions) return 1;
+    SpellRegistry::instance().warn_about(parse_result.units);
     const auto parsed_count = parse_result.units.size();
     filter_ranked(parse_result.units,exclusions);
     if (check_rules) {

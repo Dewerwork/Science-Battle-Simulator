@@ -366,6 +366,7 @@ int run(const Options& opt) {
                 fingerprint = fnv(p.loadout.weapons, fnv(p.loadout.header, fingerprint));
                 panel_lines.push_back(std::move(p.loadout));
             }
+    SpellRegistry::instance().warn_about(panel);
     picks.clear();
     write_factions(file(".panel.json"), panel_lines);
     const u64 per_loadout = static_cast<u64>(panel.size()) * opt.matches;

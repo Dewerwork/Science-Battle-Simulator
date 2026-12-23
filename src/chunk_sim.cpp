@@ -181,6 +181,7 @@ int cmd_plan(int argc, char* argv[]) {
         for (const auto& e : parse_result.errors) std::cerr << e << '\n';
         return 1;
     }
+    SpellRegistry::instance().warn_about(parse_result.units);
     filter_ranked(parse_result.units, exclusions);
     if (!(std::ofstream(manifest_file + ".ruleset") << ruleset_revision << std::endl)) return 1;
     if (parse_result.units.empty()) {

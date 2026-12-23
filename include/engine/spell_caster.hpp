@@ -103,6 +103,7 @@ public:
     }
 
 private:
+    static constexpr i8 INTERFERENCE_RANGE = 18;   // "Models within 18" of the Caster"
     friend class ArmyBattle;   // chooses its own targets and resolves the effects here
 #ifdef BATTLE_TEST_DICE
     friend struct P1Scenarios;
@@ -236,7 +237,7 @@ private:
         for (u8 i = 0; !amplifier && i < caster.weapon_count(); ++i)
             amplifier = caster.get_weapon(i).has_rule(RuleId::SpellAmplifier);
         modifier += amplifier;
-        if (!spell.drain && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
+        if (!spell.drain && distance <= INTERFERENCE_RANGE && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
             // Enemy spends 1 token for -1 to the roll
             enemy.spend_spell_tokens(1);
             modifier -= 1;
@@ -275,7 +276,8 @@ private:
         mod.source_unit_id = caster.unit->unit_id;
         std::string_view text(spell.wording);
         if (text.find("when shooting") != text.npos || text.find("when Shooting") != text.npos) mod.condition = ModifierCondition::SHOOTING_ONLY;
-        if (spell.grants_rule == RuleId::Shred && text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
+        const bool on_weapons = spell.grants_rule == RuleId::Shred || spell.grants_rule == RuleId::Rending;
+        if (on_weapons && text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
         return mod;
     }
 
