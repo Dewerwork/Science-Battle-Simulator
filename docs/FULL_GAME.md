@@ -45,6 +45,45 @@ settings (`--fresh` starts over); the final itself starts again from its beginni
 `scripts/army_games.py lists.txt -o games` plays lists you already have, for example from
 the army builder page (format: [ARMY_BUILDER.md](ARMY_BUILDER.md)).
 
+## Surveying lists instead of searching
+
+`build_armies.py` looks for strong lists: weak ones are dropped and copies of good ones are
+changed, so it says little about units and lists that lost early. `survey_armies.py` ("Survey
+army lists" in the app) drops nothing:
+
+```
+python scripts/survey_armies.py finalists.tsv panel.tsv -o survey -p 2000,4000
+```
+
+- Every loadout that fits gets `--lists` (default 9) legal lists that hold it. The rest of the
+  list is random, every unit of the faction equally likely whatever its duels say. That makes
+  about 55,500 lists at 2,000 points and 61,000 at 4,000.
+- Every list meets `--opponents` (default 30) random lists, every faction equally likely, and
+  plays each four times with the same dice: once per play style of the AI. The opponent always
+  plays to win. So the styles are compared on the same lists and the same opponents.
+- A stopped run goes on after the last opponent it finished. A finished run goes on with a
+  higher `--opponents`.
+
+| Play style | The AI |
+|---|---|
+| winning | the normal AI |
+| damaging | cares less about objectives and not about its own losses |
+| surviving | weighs its own losses as much as what it destroys |
+| balanced | between winning and surviving |
+
+| File | Contents |
+|---|---|
+| `survey_factions.csv` | per faction and style: average win rate, enemy destroyed, army left |
+| `survey_units.csv` | per unit and style: how much better lists with it do than the faction's average list |
+| `survey_loadouts.csv` | the same per loadout, and what it did itself |
+| `survey_lists.csv`, `survey_lists.txt` | every list in every style, and the lists themselves |
+
+"+-" is the 95% margin. A single list has only `--opponents` games per style, so its win rate
+is rough (about +-18 points at 30). Units and loadouts average over all lists that hold them.
+
+`-p 2000,4000` does both sizes in both scripts, each with its own files. At 2,000 points 51
+units are too big for a legal list and are left out; at 4,000 every unit fits.
+
 ## The game
 
 - **Table.** 72" x 48", 15 pieces of terrain that block sight, give Cover, are Difficult or
@@ -101,5 +140,5 @@ between the same random armies the real AI won 78% against it and lost 11%.
 ## army_battles
 
 `army_battles <units.txt> <armies.txt> <pairs.txt> <out.tsv> [seed]` with `--units <file>`
-(results per unit), `--trace <file>` (one game move by move), `--simple a|b` and `--no-terrain`.
+(results per unit), `--trace <file>` (one game move by move), `--simple a|b`, `--styles` (side a in every play style) and `--no-terrain`.
 `ctest -R army_battle_rules` checks the rules one by one, `ctest -R army_lists` the lists.

@@ -146,10 +146,10 @@ def write_tables(output, state):
             cells = [average([rate(i, s, w) for i in some]) for w in whats]
             rows.append([faction, style, len(some)] + [f"{x:.1f}" for c in cells for x in c])
     rows.sort(key=lambda r: (STYLES.index(r[1]), -float(r[3])))
-    ag.write_csv(f"{output}_factions.csv", ["faction", "play style", "lists"] + [x for n in shown for x in (n, "+-")], rows)
+    ag.write_csv(f"{output}_factions.csv", ["faction", "play style", "lists"] + [x for n in shown for x in (n, f"{n.split(':')[0]} +-")], rows)
 
     # A unit adds what lists with it do better than the average list of its faction.
-    adds = ["adds to win %", "+-", "adds to % destroyed", "+-", "adds to % left", "+-"]
+    adds = ["adds to win %", "win +-", "adds to % destroyed", "destroyed +-", "adds to % left", "left +-"]
 
     def added(faction, some, s):
         out = []
