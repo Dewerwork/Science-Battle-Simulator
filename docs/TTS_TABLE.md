@@ -8,20 +8,36 @@ Three parts run on the same computer:
 3. `tts/battle_sim_table.lua` is the table's Global script. It moves the models, rolls the
    dice, shows what is happening and sends back what the player chose.
 
-This is the first playable cut. The launcher window that starts parts 1 and 2 from the
-app, and reading armies from an Army Forge link, are still to come; until then the bridge
-is started by hand with the units and armies files `army_battles` takes.
-
 ## Setting up
 
-1. Start the bridge:
-   `python scripts/tts_bridge.py build/army_referee units.txt armies.txt --human a --dice outside --table table.txt`
-2. In Tabletop Simulator open the table, then Modding > Scripting > Global, paste
-   `tts/battle_sim_table.lua` over what is there and press Save & Play.
-3. Import both armies with Tombola's OPR AF to TTS importer. Put your army on your side of
-   the middle of the table (the low-z half) and the AI's on the other. The script matches
-   the importer's units to the referee's by side, name and number of models, and says in
-   chat which it could not find.
+Open the app (`run_gui.bat`), press **Play in Tabletop Simulator…** on the Home page and
+follow the window. It has four pages:
+
+1. **Simulator.** Says whether `army_referee` is built, and builds it at a button press.
+2. **Armies.** Two Army Forge share links ("Share as link" in Army Forge), yours and the
+   AI's, or a saved game to carry on. "Check lists" reads both lists
+   (`scripts/army_forge_list.py`) and loads them in the referee, so a unit the simulator
+   cannot play is named here and not in the middle of a game. Aircraft, Spawn and Split are
+   refused for now.
+3. **Table.** Copies `tts/battle_sim_table.lua` to the clipboard and says where to paste it
+   in Tabletop Simulator (Modding > Scripting > Global, Save & Play). Saved with the table,
+   the script is there for every later game.
+4. **Play.** Starts the game and shows whether the table is connected and what happens.
+
+In Tabletop Simulator both armies are imported with Tombola's OPR AF to TTS importer, yours
+on your side of the middle of the table (the low-z half) and the AI's on the other. The
+script matches the importer's units to the referee's by side, name and number of models,
+and says in chat which it could not find.
+
+Each game gets a folder of its own in `Documents/Battle Sim games`: the army files, the
+table, and the save the table's Save button makes. The folder is outside the program's, so
+a new download of the program keeps the games. The table itself is `tts/table.txt`.
+
+Without the window the same is done by hand:
+`python scripts/army_forge_list.py <link a> <link b> --game <folder>` writes the army
+files, and
+`python scripts/tts_bridge.py build/army_referee units.txt armies.txt --human a --dice outside --table tts/table.txt`
+runs the game.
 
 The numbers at the top of the script place the 72" x 48" play area on the table:
 `CENTER` (its middle), `SURFACE` (its height), `DICE_AT` (where dice land) and `GRAVEYARD`
@@ -47,7 +63,8 @@ lines block sight), objectives as circles in the colour of who holds them.
 
 ## Testing without the game
 
-`ctest -R tts_bridge` plays a game through the bridge by web requests. `ctest -R tts_table`
+`ctest -R play_tts` reads a list in Army Forge's format, sets a game up and walks the
+window through its pages. `ctest -R tts_bridge` plays a game through the bridge by web requests. `ctest -R tts_table`
 runs the table script itself under `tests/tts_mock.lua`, which stands in for the game's
-scripting API and for a player, against the real referee (needs `lua` and `curl`). Neither
+scripting API and for a player, against the real referee (needs `lua` and `curl`). None of them
 proves how it looks or feels in the game: that takes a run in Tabletop Simulator.

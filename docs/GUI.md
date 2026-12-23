@@ -40,6 +40,11 @@ found in the build folder, including Visual Studio's `build\Release`.
 interpreter. Settings and the last values of every form are saved in
 `~/.battle_sim_gui.json`.
 
+## Playing in Tabletop Simulator
+
+**Play in Tabletop Simulator…** on the Home page (also in the File menu) opens a window of
+its own that sets up a game against the AI step by step: [TTS_TABLE.md](TTS_TABLE.md).
+
 ## For developers
 
 Forms are declared in `gui/tools.py`; adding a tool means adding a `Tool` entry

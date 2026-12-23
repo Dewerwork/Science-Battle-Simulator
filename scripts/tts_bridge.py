@@ -4,7 +4,8 @@ A table script can only make web requests, so this runs the referee and serves w
 says on this computer alone (127.0.0.1):
 
     GET /poll?after=<n>&wait=<seconds>   the referee's messages after number n, as
-                                         {"next": m, "messages": [...], "running": true}
+                                         {"game": id of this run, "next": m, "messages": [...],
+                                          "running": true}
     GET /answer?line=<text>              an answer to the last question, or undo / save <file>
     GET /status                          {"running": ..., "next": m}
 
@@ -17,6 +18,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -24,9 +26,11 @@ from urllib.parse import parse_qs, urlparse
 class Referee:
     """Runs army_referee and keeps everything it has said, numbered from 1."""
 
-    def __init__(self, command):
+    def __init__(self, command, cwd=None):
+        # No console window of its own on Windows, where the launcher has none either.
+        quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if hasattr(subprocess, "CREATE_NO_WINDOW") else {}
         self.proc = subprocess.Popen([str(c) for c in command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE, text=True, encoding="utf-8")
+                                     stderr=subprocess.PIPE, text=True, encoding="utf-8", cwd=cwd, **quiet)
         self.messages = []
         self.changed = threading.Condition()
         self.running = True
@@ -89,12 +93,13 @@ def serve(referee, port):
             query = parse_qs(url.query)
             try:
                 if url.path == "/poll":
+                    self.server.last_poll = time.monotonic()
                     number = max(0, int(query.get("after", ["0"])[0]))
                     wait = min(25.0, max(0.0, float(query.get("wait", ["0"])[0])))
                     messages, last, running, error = referee.after(number, wait)
                     # The messages are JSON already: put them in as they are.
-                    self.reply('{"next":%d,"running":%s,"error":%s,"messages":[%s]}'
-                               % (last, json.dumps(running), json.dumps(error), ",".join(messages)))
+                    self.reply('{"game":"%s","next":%d,"running":%s,"error":%s,"messages":[%s]}'
+                               % (self.server.game, last, json.dumps(running), json.dumps(error), ",".join(messages)))
                 elif url.path == "/answer":
                     line = query.get("line", [""])[0].strip()
                     self.reply(json.dumps({"ok": bool(line) and referee.answer(line)}))
@@ -108,6 +113,8 @@ def serve(referee, port):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
+    server.game = "%x" % time.time_ns()         # tells the table one run of the referee from the next
+    server.last_poll = None                     # when the table last asked: tells whether it is connected
     return server
 
 

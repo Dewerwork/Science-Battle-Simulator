@@ -1,0 +1,23 @@
+# The fixed table of a game in Tabletop Simulator: 72" x 48", measured from the corner on the
+# player's left. Each half is the other turned around the middle, so neither side is better off.
+# terrain <name> <effects> <x0> <y0> <x1> <y1>      objective <x> <y>
+terrain ruin sight,cover 4 3 11 12
+terrain forest sight,cover,difficult 18 4 25 12
+terrain barricades cover 32 4 40 11
+terrain ruin sight,cover 47 4 54 12
+terrain swamp difficult 61 4 68 12
+terrain forest sight,cover,difficult 4 20 11 28
+terrain minefield dangerous 18 20 25 28
+terrain ruin sight,cover 32 20 40 28
+terrain minefield dangerous 47 20 54 28
+terrain forest sight,cover,difficult 61 20 68 28
+terrain swamp difficult 4 36 11 44
+terrain ruin sight,cover 18 36 25 44
+terrain barricades cover 32 37 40 44
+terrain forest sight,cover,difficult 47 36 54 44
+terrain ruin sight,cover 61 36 68 45
+objective 36 24
+objective 14 16
+objective 58 32
+objective 58 16
+objective 14 32

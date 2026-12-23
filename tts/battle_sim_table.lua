@@ -19,6 +19,7 @@ local state = nil              -- its latest "state"
 local units = {}               -- referee unit id -> {models = {objects}, name, lost = {objects}}
 local of_object = {}           -- object guid -> referee unit id
 local queue, busy, next_message, polling, connected = {}, false, 0, false, false
+local game = nil                 -- which run of the program the messages belong to
 local question = nil           -- the "ask" being answered
 local choice = {}              -- what the player picked so far for it
 local log_lines = {}
@@ -66,8 +67,10 @@ local function poll()
             connected = true
             set_status(true)
         end
-        if reply.next < next_message then        -- the program was started again
+        if reply.game ~= game or reply.next < next_message then   -- another game: read it from its start
+            game, next_message = reply.game, 0
             queue, busy, question = {}, false, nil
+            return
         end
         next_message = reply.next
         for _, m in ipairs(reply.messages or {}) do table.insert(queue, m) end
