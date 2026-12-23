@@ -16,8 +16,11 @@ Reads every units format the simulator reads:
 Rules are split the way the simulator splits them (commas outside brackets), so
 "Hit & Run" and "Spawn(Shooter Grunts [5])" stay one rule.
 
+Files are streamed, so multi-gigabyte reduced files work: only the distinct
+rules are sent to batch_sim, never the whole file.
+
 The report has three parts:
-  1. units in the file the simulator excludes, grouped by reason
+  1. units in the file excluded because of a rule, grouped by reason
   2. rules the simulator does not recognise (with counts and sample units)
   3. rules it recognises but deliberately excludes (Aircraft, Spawn, Split)
 """
@@ -36,7 +39,7 @@ _DOCS = ROOT / 'docs'
 DEFAULT_UNITS = _DOCS / 'MERGED_ALL_TXT.txt'
 DEFAULT_OUTPUT = _DOCS / 'missing_rules_report.txt'
 
-SCRIPT_VERSION = "2.0"
+SCRIPT_VERSION = "2.1"
 
 HEADER_RE = re.compile(r'\bQ\d\+\s+D\d\+\s*\|')
 WEAPON_RE = re.compile(r'^\s*(?:\d+x\s+)?(?:(\d+)"\s+)?(.*?)\s*\((.*)\)\s*$', re.S)
@@ -62,51 +65,70 @@ def split_outside_brackets(text, delim=','):
     return [p.strip() for p in parts if p.strip()]
 
 
-def read_lines(path):
-    """Return (lines, book of each line) from a text or JSON units file."""
-    raw = Path(path).read_bytes().replace(b'\x00', b'').decode('utf-8', errors='replace')
-    if raw.lstrip().startswith(('[', '{')):
-        data = json.loads(raw)
-        lines, books = [], []
+NAME_LINE_RE = re.compile(r'^\s*"name"\s*:\s*("(?:[^"\\]|\\.)*")')
+STRING_LINE_RE = re.compile(r'^\s*("(?:[^"\\]|\\.)*")\s*,?\s*$')
+
+
+def iter_lines(path):
+    """Yield (line, book) from a text or JSON units file without loading it whole.
+
+    Indented JSON (as json.dump(indent=...) writes it, one array element per
+    line) is streamed line by line; compact JSON is loaded in one go.
+    """
+    with open(path, 'rb') as f:
+        head = f.read(4096).replace(b'\x00', b'').lstrip()
+    is_json = head.startswith((b'[', b'{'))
+    if is_json and b'\n' not in head.split(b'"', 1)[-1][:2048]:
+        data = json.loads(Path(path).read_bytes().replace(b'\x00', b'').decode('utf-8', 'replace'))
         if isinstance(data, dict):
-            groups = [(f.get('name', ''), f.get('units', [])) for f in data.get('factions', [])]
+            groups = [(g.get('name', ''), g.get('units', [])) for g in data.get('factions', [])]
         else:
             groups = [('', data)]
         for book, units in groups:
             for entry in units:
                 if isinstance(entry, str):
-                    lines.append(entry)
-                    books.append(book)
-        return lines, books
-    lines = raw.splitlines()
-    return lines, [''] * len(lines)
+                    yield entry, book
+        return
+    book = ''
+    with open(path, 'rb') as f:
+        for raw in f:
+            line = raw.replace(b'\x00', b'').decode('utf-8', errors='replace')
+            if not is_json:
+                yield line, ''
+                continue
+            m = NAME_LINE_RE.match(line)
+            if m:
+                book = json.loads(m.group(1))
+                continue
+            m = STRING_LINE_RE.match(line)
+            if m:
+                yield json.loads(m.group(1)), book
 
 
 def unit_name(header):
     return re.sub(r'\s*\[.*$', '', header.split('|')[0]).strip() or header[:40]
 
 
-def extract_rules(path):
-    """Map each (context, rule, weapon range) to the units that carry it.
+def iter_units(path):
+    """Yield (unit label, [(context, rule, weapon range), ...]) per unit.
 
     context is 'unit' for rules on the unit header and 'weapon' for weapon rules.
     """
-    lines, books = read_lines(path)
-    found = defaultdict(list)
-    current = None
-    for line, book in zip(lines, books):
+    current, keys = None, []
+    for line, book in iter_lines(path):
         line = line.strip()
         if not line:
             continue
         if HEADER_RE.search(line):
-            current = unit_name(line)
-            if book:
-                current = f"{current} ({book})"
+            if current is not None:
+                yield current, keys
+            current = unit_name(line) + (f" ({book})" if book else "")
+            keys = []
             parts = line.split('|')
             if len(parts) >= 3:
                 for rule in split_outside_brackets('|'.join(parts[2:])):
                     if rule != '-':
-                        found[('unit', rule, None)].append(current)
+                        keys.append(('unit', rule, None))
             continue
         if current is None:
             continue
@@ -117,10 +139,21 @@ def extract_rules(path):
             rng = m.group(1)
             for part in split_outside_brackets(m.group(3)):
                 part = part.strip()
-                if not part or STAT_RE.match(part):
-                    continue
-                found[('weapon', part, rng)].append(current)
-    return found
+                if part and not STAT_RE.match(part):
+                    keys.append(('weapon', part, rng))
+    if current is not None:
+        yield current, keys
+
+
+def extract_rules(path):
+    """Count units per (context, rule, range) and keep the first unit as a sample."""
+    counts, samples, units = Counter(), {}, 0
+    for name, keys in iter_units(path):
+        units += 1
+        for key in set(keys):
+            counts[key] += 1
+            samples.setdefault(key, name)
+    return counts, samples, units
 
 
 def find_batch_sim(explicit=None):
@@ -139,11 +172,12 @@ def find_batch_sim(explicit=None):
 
 
 def check(batch_sim, units_file, out_prefix):
-    """Run batch_sim --check-rules; return {unit name: reason} for excluded units."""
+    """Run batch_sim --check-rules on a probe file; return (book, unit, reason) rows."""
     r = subprocess.run([str(batch_sim), str(units_file), '--check-rules', '-o', str(out_prefix)],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        sys.exit(f"batch_sim --check-rules failed on {units_file}:\n{r.stdout}\n{r.stderr}")
+        sys.exit(f"batch_sim --check-rules failed on {units_file} (exit code {r.returncode}):\n"
+                 f"{r.stdout}\n{r.stderr}")
     excluded = []
     with open(f"{out_prefix}.excluded.tsv", encoding='utf-8', errors='replace') as f:
         for row in f:
@@ -183,13 +217,17 @@ def main(argv=None):
     units_file = Path(args.units)
     if not units_file.exists():
         sys.exit(f"ERROR: Units file not found: {units_file}")
+    out_path = Path(args.output)
+    if out_path.suffix.lower() not in ('.txt', '.md', '.log', ''):
+        sys.exit(f"ERROR: the report would overwrite {out_path}. Pick a .txt file for the report.")
     batch_sim = find_batch_sim(args.batch_sim)
 
-    found = extract_rules(units_file)
-    keys = sorted(found, key=lambda k: (k[0], k[1], k[2] or ""))
+    # Only the distinct rules go through batch_sim (one tiny probe unit each), so
+    # files with millions of loadouts need no more memory than a small one.
+    counts, samples, total_units = extract_rules(units_file)
+    keys = sorted(counts, key=lambda k: (k[0], k[1], k[2] or ""))
 
     with tempfile.TemporaryDirectory() as tmp:
-        file_excluded = check(batch_sim, units_file, Path(tmp) / 'file')
         probe = Path(tmp) / 'probe.txt'
         write_probe(probe, keys)
         probe_excluded = check(batch_sim, probe, Path(tmp) / 'probe')
@@ -199,12 +237,22 @@ def main(argv=None):
         if name.startswith('Probe') and name[5:].isdigit():
             rejected[keys[int(name[5:])]] = reason
 
-    unknown = defaultdict(list)    # rule -> [units]
-    by_design = defaultdict(list)
+    unknown, by_design = Counter(), Counter()   # label -> units
+    sample_of = {}
     for key, reason in rejected.items():
         ctx, rule, _ = key
         label = rule if ctx == 'unit' else f"{rule} (weapon)"
-        (by_design if is_by_design(reason) else unknown)[label].extend(found[key])
+        (by_design if is_by_design(reason) else unknown)[label] += counts[key]
+        sample_of.setdefault(label, samples[key])
+
+    # Second pass: which units of the file lose their ranking, and to which rule.
+    file_excluded = Counter()
+    if rejected:
+        for _name, ukeys in iter_units(units_file):
+            for key in ukeys:
+                if key in rejected:
+                    file_excluded[rejected[key]] += 1
+                    break
 
     distinct_rules = {rule for _, rule, _ in keys}
     out = []
@@ -215,17 +263,17 @@ def main(argv=None):
     p(f"Units file: {units_file}")
     p(f"Checked against: {batch_sim} --check-rules (the simulator's own parser)")
     p("")
+    p(f"Units in file: {total_units}")
     p(f"Distinct rules in file: {len(distinct_rules)}")
     p(f"Not recognised by the simulator: {len(unknown)}")
     p(f"Recognised but excluded by design: {len(by_design)}")
     p("")
     p("-" * 80)
-    p(f"UNITS THE SIMULATOR EXCLUDES FROM THIS FILE: {len(file_excluded)}")
+    p(f"UNITS EXCLUDED BECAUSE OF A RULE: {sum(file_excluded.values())}")
     p("-" * 80)
-    reasons = Counter(reason for _, _, reason in file_excluded)
-    for reason, n in reasons.most_common():
+    for reason, n in file_excluded.most_common():
         tag = "by design" if is_by_design(reason) else "NOT HANDLED"
-        p(f"  {n:5d}  {reason}  [{tag}]")
+        p(f"  {n:8d}  {reason}  [{tag}]")
     if not file_excluded:
         p("  none")
     p("")
@@ -233,9 +281,9 @@ def main(argv=None):
     p("RULES THE SIMULATOR DOES NOT RECOGNISE")
     p("-" * 80)
     if unknown:
-        p(f"{'Rule':<45} {'Units':>6}  Sample unit")
-        for rule, units in sorted(unknown.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-            p(f"{rule:<45} {len(units):>6}  {units[0]}")
+        p(f"{'Rule':<45} {'Units':>8}  Sample unit")
+        for rule, n in sorted(unknown.items(), key=lambda kv: (-kv[1], kv[0])):
+            p(f"{rule:<45} {n:>8}  {sample_of[rule]}")
     else:
         p("  none: every rule in this file is handled")
     p("")
@@ -243,15 +291,15 @@ def main(argv=None):
     p("RULES EXCLUDED BY DESIGN (unit is not ranked)")
     p("-" * 80)
     if by_design:
-        for rule, units in sorted(by_design.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-            p(f"{rule:<45} {len(units):>6}  {units[0]}")
+        for rule, n in sorted(by_design.items(), key=lambda kv: (-kv[1], kv[0])):
+            p(f"{rule:<45} {n:>8}  {sample_of[rule]}")
     else:
         p("  none")
 
     text = "\n".join(out) + "\n"
     print(text)
-    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.output).write_text(text, encoding='utf-8')
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(text, encoding='utf-8')
     print(f"Report written to: {args.output}")
     return 1 if unknown else 0
 
