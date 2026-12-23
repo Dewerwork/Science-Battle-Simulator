@@ -1,0 +1,21 @@
+== Goblin Reclaimers, referee test
+Death Walkers [3] Q5+ D3+ | 210pts | Good Shot, Mischievous, Tough(3)
+3x death claw (A1, AP(1), Surge), 3x 24" atom-fuser cannon (A1, AP(4), Deadly(3))
+Shooter Mob [20] Q5+ D6+ | 440pts | Good Shot, Instinctive, Mischievous, Regeneration Aura
+20x strike (A1), 4x 24" plas-blob rifle (A2, AP(2)), 16x 24" scrap gun (A1)
++ Champ [1] Q5+ D6+ | 35pts | Hero, Mischievous, Tough(3)
+hand weapon (A3), 12" pistol (A1, Assault)
+Boss Mob [5] Q4+ D5+ | 90pts | Mischievous
+5x strike (A1), 5x 18" boss carbine (A1, Ignores Cover, Surge)
+
+== Infected Colonies, referee test
+Infected Gunners [3] Q5+ D4+ | 165pts | Infected, Tough(3)
+3x strike (A1), 3x 36" autocannon (A3, AP(2))
+Hybrid Warriors [10] Q3+ D4+ | 260pts | Ambush, Infected, Strider
+8x infected claws (A1, Bane), 2x piercing claws (A1, AP(4), Deadly(3))
+Infected Gunners [6] Q5+ D4+ | 300pts | Infected, Tough(3)
+6x strike (A1), 6x 30" shredder cannon (A3, Rending)
++ Hybrid Elite Leader [1] Q3+ D4+ | 100pts | Fortified Aura, Hero, Infected, Strider, Tough(3)
+hand weapon (A1), 18" burst energy rifle (A3, AP(2))
+Combat Beast [1] Q3+ D3+ | 130pts | Fear(1), Infected, Tough(6)
+heavy claws (A6, AP(1))

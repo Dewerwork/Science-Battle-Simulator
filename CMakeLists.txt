@@ -241,6 +241,15 @@ target_include_directories(army_battles PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(army_battles PRIVATE battle_core Threads::Threads)
 target_compile_options(army_battles PRIVATE ${COMMON_FLAGS})
 
+# army_referee - one full game against a person, with dice rolled outside (Tabletop Simulator).
+# Built from the sources, not the library: BATTLE_OUTSIDE_DICE changes DiceRoller.
+get_target_property(referee_sources battle_core SOURCES)
+add_executable(army_referee src/army_referee.cpp ${referee_sources})
+target_include_directories(army_referee PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(army_referee PRIVATE BATTLE_OUTSIDE_DICE)
+target_link_libraries(army_referee PRIVATE Threads::Threads)
+target_compile_options(army_referee PRIVATE ${COMMON_FLAGS})
+
 # screen_sim - every loadout against a fixed panel, best per unit to a finals file
 add_executable(screen_sim src/screen_sim.cpp)
 target_include_directories(screen_sim PRIVATE ${CMAKE_SOURCE_DIR}/include)
@@ -337,6 +346,8 @@ if(BUILD_TESTING)
         add_test(NAME army_lists COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_build_armies.py $<TARGET_FILE:opr_pipeline>
             $<TARGET_FILE:army_battles>)
+        add_test(NAME army_referee COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_referee.py $<TARGET_FILE:army_referee>)
         set_tests_properties(army_builder PROPERTIES SKIP_RETURN_CODE 77)   # needs numpy and Node.js
     endif()
     add_test(NAME p0_paths COMMAND test_p0)
