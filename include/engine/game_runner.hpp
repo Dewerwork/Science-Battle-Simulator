@@ -1390,7 +1390,9 @@ private:
         if (!unit.is_shaken()) return;
         if (!unit.has_rule(RuleId::Battleborn) && !unit.has_rule(RuleId::Steadfast)) return;
 
-        u8 roll = dice_.roll_d6();
+        // A die for each of them.
+        u8 roll = 0;
+        for (int n = unit.has_rule(RuleId::Battleborn) + unit.unit->copies(RuleId::Steadfast); n > 0 && roll < 4; --n) roll = dice_.roll_d6();
         bool rallied = roll >= 4;
 
         if (logger_) {

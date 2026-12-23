@@ -70,6 +70,11 @@ struct Unit {
     struct Carried { RuleId rule = RuleId::None; u8 models = 0; };
     std::array<Carried, 3> carried{};
 
+    // Rules this unit has twice under different names that do the same (Good Shot and Precision
+    // Shooter Aura): those add up, unlike the same rule from two places.
+    std::array<RuleId, 2> twice{RuleId::None, RuleId::None};
+    int copies(RuleId id) const { return has_rule(id) ? 1 + (twice[0] == id) + (twice[1] == id) : 0; }
+
     // How many of `alive` models have this rule, if the unit has it.
     u8 bearers(RuleId id, u8 alive) const {
         for (const auto& c : carried) if (c.rule == id) return std::min(c.models, alive);

@@ -129,6 +129,10 @@ public:
                     a.init_from(u);
                     d.init_from(target.body);
                     a.table.on = d.table.on = true;
+                    if (target.part_count > 1) {
+                        d.table.heroes = target.parts[1].count;
+                        d.table.picked = {target.parts[0].unit, target.parts[1].unit};
+                    }
                     a.alive_count = a.table.crew = part.count;
                     a.table.first = part.first;
                     d.activated = d.moved = a.activated = a.moved = true;
@@ -216,11 +220,12 @@ public:
             if (!usable) continue;
             Target t{int(j), 0, 0, {}};
             int seen = -1;
+            const bool marked = g.spell_marks.has_rule(RuleId::Indirect);      // friends may shoot at it like Indirect weapons
             const auto& o = odds(i, j);
             for (u8 w = 0; w < count; ++w) {
                 if (!(usable >> w & 1) || weapon_range(f, w, g) < d) continue;
                 if (seen < 0) seen = s_.visible_spots(f, from, g, g.at);
-                const bool over = lob & f.kit->indirect & 1u << w;
+                const bool over = (lob & f.kit->indirect & 1u << w) || (held && marked);
                 if (!seen && !over) continue;
                 t.weapons |= 1u << w;
                 f64 wounds = o.shot[w] * alive_share(f, w);
@@ -250,18 +255,26 @@ public:
             u32 mask = 0;
             f64 moved_away = 0, there = 0;
             for (u8 w = 0; w < count; ++w) {
-                if (!(targets[k].weapons >> w & 1)) continue;
-                const bool only = !(targets[first].weapons >> w & 1);
-                if (only || hurt_value(size_t(targets[k].j), targets[k].value[w]) > 1.25 * hurt_value(size_t(targets[first].j), targets[first].value[w])) {
-                    mask |= 1u << w;
-                    there += targets[k].value[w];
-                    if (!only) moved_away += targets[first].value[w];
+                // Weapons of one type have one target, also those of the squad and its Hero.
+                const u32 type = f.kit->same[w];
+                if ((type & ((1u << w) - 1)) || !(targets[k].weapons & type)) continue;
+                f64 one = 0, other = 0;
+                for (u8 v = w; v < count; ++v) {
+                    if (!(type >> v & 1)) continue;
+                    one += targets[k].value[v];
+                    other += targets[first].value[v];
+                }
+                if (!(targets[first].weapons & type) || hurt_value(size_t(targets[k].j), one) > 1.25 * hurt_value(size_t(targets[first].j), other)) {
+                    mask |= type;
+                    there += one;
+                    moved_away += other;
                 }
             }
             if (!mask) continue;
             const u32 rest = targets[first].weapons & ~mask;
             const f64 v = hurt_value(size_t(targets[k].j), there) +
                 (rest ? hurt_value(size_t(targets[first].j), targets[first].total - moved_away) : 0);
+            mask &= targets[k].weapons;
             if (v > best.value) best = {{rest ? targets[first].j : targets[k].j, rest ? targets[k].j : -1}, {rest ? rest : mask, rest ? mask : 0}, v};
         }
         return best;
@@ -488,11 +501,6 @@ public:
         return best;
     }
 
-private:
-    const ArmyState& s_;
-    const OddsTable& odds_;
-
-    static f64 strength(const Fighter& f) { return f64(f.state.alive_count) / f.kit->body.model_count; }
     // Weapon carriers die last.
     static f64 alive_share(const Fighter& f, u8 w) {
         const int p = part_of(f, w);
@@ -500,6 +508,12 @@ private:
         const u8 crew = f.part(p).count;
         return weapon.count ? f64(weapon.held(f.alive[size_t(p)], crew)) / weapon.count : 0;
     }
+
+private:
+    const ArmyState& s_;
+    const OddsTable& odds_;
+
+    static f64 strength(const Fighter& f) { return f64(f.state.alive_count) / f.kit->body.model_count; }
     static f64 cover_factor(const Fighter& f, u8 w, const Fighter& g) {
         const auto& weapon = f.kit->body.weapons[w];
         if ((f.kit->ignores_cover >> w & 1) || weapon.has_rule(RuleId::Blast)) return 1;

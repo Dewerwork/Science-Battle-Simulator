@@ -107,7 +107,10 @@ struct Fighter {
         sync_tokens();
     }
     // A Hero uses its unit's Defense and rules when attacked, until the rest are dead.
-    const Unit& target_unit() const { return kit->part_count == 1 || (alive[0] && alive[1]) ? kit->body : *part(alive[0] ? 0 : 1).unit; }
+    const Unit& target_unit() const {
+        if (kit->part_count > 1 && !(alive[0] && alive[1])) return *part(alive[0] ? 0 : 1).unit;
+        return kit->part_count > 1 && alive[0] <= alive[1] ? *kit->even : kit->body;     // 1 of 2 isn't most models
+    }
     u8 defense() const { return target_unit().defense_of(alive[0] ? alive[0] : state.alive_count); }
     const Unit* hero() const {
         for (int p = kit->part_count - 1; p >= 0; --p)

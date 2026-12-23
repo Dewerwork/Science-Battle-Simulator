@@ -91,10 +91,11 @@ void SpellRegistry::initialize() {
             spell.target_limit = has("up to three") ? 3 : has("up to two") ? 2 : 1;
             spell.one_use = has("once (next time");
             if (has("Bane when Shooting")) spell.grants_rule = RuleId::Bane;
-            if (has("get +1 to hit rolls when shooting")) spell.grants_rule = RuleId::GoodShot;
+            if (has("get +1 to hit rolls when shooting")) spell.grants_rule = RuleId::ShootingBonus;
             if (has("gets -1 to hit rolls when attacking")) spell.grants_rule = RuleId::Imprecise;   // shooting and melee
             if (has("+1 to Morale Test rolls")) spell.grants_rule = RuleId::MoraleBoost;
-            if (has("gets +1 to Defense rolls")) spell.grants_rule = RuleId::Shielded;
+            if (has("gets +1 to Defense rolls")) spell.grants_rule = RuleId::DefenseBonus;
+            if (has("get Grounded Defense")) spell.grants_rule = RuleId::GroundedDefense;
             if (has("gets AP(1) on their weapons")) spell.ap_modifier = 1;
             if (has("loses AP(1)")) spell.ap_modifier = -1;
             spell.drain = has("loses 2 spell tokens");

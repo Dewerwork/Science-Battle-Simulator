@@ -1155,6 +1155,45 @@ public:
         return squad > u.shield_count ? u.defense : std::min(u.shield_defense, u.defense);
     }
 
+    // "Resolved as if it was a unit of [1]": a picked model of a squad with a joined Hero has
+    // only its own rules and the auras they share.
+    static UnitView as_picked(UnitView unit, i8 model) {
+        if (model < 0) return unit;
+        const Unit* own = unit.state->table.picked[unit.unit->models[size_t(model)].is_hero];
+        return own ? UnitView(own, unit.state) : unit;
+    }
+
+    // Takedown killed a model of a squad: the attacker picked the one with the best weapon.
+    // The rarest weapons are otherwise the last to go (UnitView::armed).
+    static void take_best_weapon(UnitView unit) {
+        int squad = 0;
+        for (u8 m = 0; m < unit.unit->model_count; ++m) squad += !unit.unit->models[m].is_hero;
+        if (squad < 2 || unit.is_destroyed()) return;
+        auto& lost = unit.state->weapons_lost;
+        const int now = unit.alive_count() - unit.state->table.heroes, gone = unit.state->gunners_lost[0];
+        if (now < 1) return;
+        const auto worth = [](const Weapon& w) {
+            return w.attacks * (1 + 0.5 * w.ap) * std::max(1., 0.7 * w.get_rule_value(RuleId::Deadly)) *
+                std::max(1., 0.6 * w.get_rule_value(RuleId::Blast)) * (w.is_ranged() ? 1.5 : 1);
+        };
+        int best = -1;
+        f64 usual = 0, top = 0;
+        for (u8 w = 0; w < unit.weapon_count(); ++w) {
+            const Weapon& weapon = unit.get_weapon(w);
+            if (!weapon.count || unit.unit->main_profile(w) != w) continue;
+            if (weapon.count >= squad) continue;                  // everyone has it
+            // Held by the models that were left before this one fell?
+            const int held = weapon.held(static_cast<u8>(std::min(squad, now + 1 + gone)), static_cast<u8>(squad)) - lost[w];
+            if (held < 1) continue;
+            if (weapon.held(static_cast<u8>(std::min(squad, now + gone)), static_cast<u8>(squad)) - lost[w] < held) usual = std::max(usual, worth(weapon));
+            if (worth(weapon) > top) { top = worth(weapon); best = w; }
+        }
+        if (best < 0 || top <= usual) return;
+        ++unit.state->gunners_lost[0];
+        ++lost[size_t(best)];
+        if (best + 1 < unit.weapon_count() && unit.unit->main_profile(static_cast<u8>(best + 1)) == best) ++lost[size_t(best) + 1];
+    }
+
     static bool picks_model(const Weapon& w) { return w.has_rule(RuleId::Takedown) || w.has_rule(RuleId::Sniper); }
 
     // The order wounds go on in: Takedown attacks before other weapons, then Deadly, then the rest.
@@ -1192,7 +1231,7 @@ public:
 
     // AP the target takes off every attack (Fortified, Guardian and the like).
     static int ap_reduction(UnitView target) {
-        return target.most_have(RuleId::Fortified) +
+        return (target.most_have(RuleId::Fortified) ? target.unit->copies(RuleId::Fortified) : 0) +
             (target.has_rule(RuleId::Guardian) ? 1 + target.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +
             (target.has_rule(RuleId::FortifiedGrowth) ? target.state->growth / 2 : 0);
     }
@@ -1202,11 +1241,16 @@ public:
         if (w.has_rule(RuleId::Unstoppable)) return ap;
         return std::max(0, ap - ap_reduction(target) - target.has_rule(RuleId::PiercingDebuff));
     }
+    // Changebound, Screened and Machine-Fog: -1 to hit each. Only one of them is enhanced.
+    static int screens(UnitView target, bool stationary) {
+        const int copies = target.unit->copies(RuleId::Changebound);
+        return stationary ? copies : copies && target.has_rule_with_modifiers(RuleId::EnhancedChangebound);
+    }
     // What the target's own rules already take off rolls to hit it.
     static int hard_to_hit(const Weapon& w, UnitView target, bool melee) {
         if (w.has_rule(RuleId::Lock_On) || w.has_rule(RuleId::Unstoppable)) return 0;
         const TableState& ground = target.state->table;
-        return (target.has_rule(RuleId::Changebound) && (stationary_target(target) || target.has_rule_with_modifiers(RuleId::EnhancedChangebound))) +
+        return screens(target, stationary_target(target)) +
             (melee && target.has_rule(RuleId::Dodge) && !target.is_fatigued()) + (ground.grounded_evasion && ground.near_terrain);
     }
 
@@ -1377,7 +1421,7 @@ private:
             attacker.modifiers().for_active([&](ActiveModifier& m) {
                 switch (m.rule_id) {
                     case RuleId::Unstoppable: case RuleId::Shred: case RuleId::Bane:
-                    case RuleId::Indirect: case RuleId::Rending: case RuleId::Lock_On: break;
+                    case RuleId::Rending: case RuleId::Lock_On: break;
                     default: return;
                 }
                 if (!m.condition_met(combat_type == CombatType::MELEE,is_charge,false,
@@ -1405,6 +1449,7 @@ private:
         const bool healthy_target = target < 0 ? defender.above_half_for_decimate() :
             2 * defender.model_remaining_wounds(u8(target)) > defender.get_model(u8(target)).tough;
         const u8 target_defense = target < 0 ? defender.defense() : defense_of_model(defender, u8(target));
+        defender = as_picked(defender, target);
         ctx.attacker = const_cast<Unit*>(attacker.unit);
         ctx.defender = const_cast<Unit*>(defender.unit);
         ctx.weapon = const_cast<Weapon*>(&weapon);
@@ -1443,9 +1488,11 @@ private:
         const TableState& ground = defender.state->table;
         const bool stationary = !defender.state->activated || !defender.state->moved;
         // Versatile Expert and Watchborn last for the unit's own activation: not when striking back.
-        const bool choice = (offensive && attacker.has_rule(RuleId::VersatileExpert)) ||
-            (attacker.has_rule(RuleId::Watchborn) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedWatchborn)));
-        if (choice && !attacker.state->choose_ap) ++ctx.hit_modifier;
+        const int watchborn = attacker.unit->copies(RuleId::Watchborn);
+        const int choices = (offensive && attacker.has_rule(RuleId::VersatileExpert)) +
+            (closest ? watchborn : watchborn && attacker.has_rule_with_modifiers(RuleId::EnhancedWatchborn));
+        // With two such rules it picks both effects.
+        if (choices > 1 || (choices && !attacker.state->choose_ap)) ++ctx.hit_modifier;
         auto& resources = attacker.state->resources;
         auto hit_delta = [&](const char* name, int delta) {
             ctx.hit_modifier += delta;
@@ -1456,6 +1503,8 @@ private:
         if (attacker.modifiers().use(RuleId::Imprecise) && !weapon.has_rule(RuleId::Lock_On) &&
             !weapon.has_rule(RuleId::Unstoppable)) hit_delta("Brain Infestation",-1);
         if (is_charge && !shooting && weapon.has_rule(RuleId::Thrust)) hit_delta("Thrust",1);
+        if (shooting && attacker.unit->copies(RuleId::GoodShot) > 1) hit_delta("Precision Shooter",1);
+        if (shooting && attacker.modifiers().use(RuleId::ShootingBonus)) hit_delta("Spell",1);
         if (shooting && attacker.has_rule(RuleId::PrecisionShootingMark)) hit_delta("Precision Shooting Mark",1);
         if (shooting && distance > 12 && defender.has_rule(RuleId::EntrenchedBuff) && stationary_target(defender) &&
             !weapon.has_rule(RuleId::Unstoppable)) hit_delta("Entrenched",-1);
@@ -1490,8 +1539,7 @@ private:
         const bool versatile = stationary && defender.has_rule(RuleId::VersatileDefenseAura);
         if (!weapon.has_rule(RuleId::Lock_On) && !weapon.has_rule(RuleId::Unstoppable)) {
             if (ground.grounded_evasion && ground.near_terrain) hit_delta("Grounded Evasion",-1);
-            if (defender.has_rule(RuleId::Changebound) &&
-                ((offensive && stationary) || defender.has_rule_with_modifiers(RuleId::EnhancedChangebound))) --ctx.hit_modifier;
+            ctx.hit_modifier -= screens(defender, offensive && stationary);
             if (!shooting && defender.has_rule(RuleId::Dodge) && !defender.is_fatigued()) --ctx.hit_modifier;
             if (versatile && harder_to_hit(attacker, defender, !shooting)) hit_delta("Versatile Defense",-1);
             // Artillery: -1 to be hit from over 12" away while it hasn't moved this round.
@@ -1546,7 +1594,7 @@ private:
         // so their 6s count for other rules. Only the first ones lead to more attacks.
         u32 extra = 0;
         if (attacker.has_rule(RuleId::Bloodborn)) {
-            extra += hit_result.sixes;
+            extra += hit_result.sixes * attacker.unit->copies(RuleId::Bloodborn);
             if (attacker.has_rule_with_modifiers(RuleId::EnhancedBloodborn) &&
                 int(ctx.quality_used)-ctx.hit_modifier <= 5) extra += hit_result.fives;
             if (hit_result.fives) attacker.modifiers().use(RuleId::EnhancedBloodborn);
@@ -1696,7 +1744,7 @@ private:
         if (attacker.has_rule(RuleId::PiercingGrowth)) ctx.effective_ap += attacker.state->growth/2;
         if (attacker.has_rule(RuleId::Havocbound) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedHavocbound)))
             ++ctx.effective_ap;
-        if (choice && attacker.state->choose_ap) ++ctx.effective_ap;
+        if (choices > 1 || (choices && attacker.state->choose_ap)) ++ctx.effective_ap;
         if (shooting && attacker.state->ambushed && attacker.has_rule(RuleId::AmbushingPiercingShot))
             ++ctx.effective_ap;
         if (shooting && (attacker.state->shooting_ap > 0 || !weapon.has_rule(RuleId::Unstoppable)))
@@ -1719,7 +1767,12 @@ private:
             ++ctx.defense_modifier;
             ++defense_bonus;
         }
-        if (ground.grounded_defense && ground.near_terrain) {
+        if (defender.modifiers().use(RuleId::DefenseBonus)) {
+            ++ctx.defense_modifier;
+            ++defense_bonus;
+            if (logger_) logger_->on_defense_modifier("Spell",1,"defense_roll");
+        }
+        if (ground.near_terrain && (ground.grounded_defense || defender.modifiers().use(RuleId::GroundedDefense))) {
             ++ctx.defense_modifier;
             ++defense_bonus;
         }
@@ -1752,7 +1805,8 @@ private:
         ctx.forces_defense_reroll |= bane || (weapon.has_rule(RuleId::Smash)
             && weapon.is_ranged() && 2 * distance > weapon.range);
         // Two different rules, so a weapon with both does two extra wounds for each 1.
-        const u32 wounds_per_one = (attacker.has_rule(RuleId::Warbound) && (closest || attacker.has_rule_with_modifiers(RuleId::EnhancedWarbound))) +
+        const int warbound = attacker.unit->copies(RuleId::Warbound);
+        const u32 wounds_per_one = (closest ? warbound : warbound && attacker.has_rule_with_modifiers(RuleId::EnhancedWarbound)) +
             weapon.has_rule(RuleId::Shred);
         const bool warbound_active = wounds_per_one > 0;
         u32 extra_wounds_from_ones = 0;
@@ -1898,6 +1952,7 @@ private:
             result.wounds_dealt = wound_result.wounds_dealt;
             result.models_killed = wound_result.models_killed;
             result.self_destruct_hits = wound_result.self_destruct_hits;
+            if (wound_result.models_killed && target >= 0 && !defender.unit->models[size_t(target)].is_hero) take_best_weapon(defender);
         }
 
         if (logger_) {
@@ -2571,15 +2626,15 @@ public:
         const bool stationary = stationary_target(target);
         const int reduction = ap_reduction(target);
         int bonus = 0;
-        const bool shield_buff = target.modifiers().use(RuleId::Shielded);
-        bonus += shield_buff || (!h.spell && target.has_rule(RuleId::Shielded));
+        bonus += target.modifiers().use(RuleId::DefenseBonus);
+        bonus += !h.spell && (target.modifiers().use(RuleId::Shielded) || target.has_rule(RuleId::Shielded));
         bonus += h.melee && target.has_rule_with_modifiers(RuleId::ShieldWall);
         bonus += target.has_rule(RuleId::Sturdy) && (stationary || target.has_rule_with_modifiers(RuleId::EnhancedSturdy));
         // Nothing is rolled to hit, so Versatile Defense picks its Defense bonus.
         bonus += !h.spell && stationary && target.has_rule(RuleId::VersatileDefenseAura);
         bonus += state.frenzy;
         bonus += target.has_rule(RuleId::DefensiveGrowthAura) ? state.growth / 2 : 0;
-        bonus += ground.grounded_defense && ground.near_terrain;
+        bonus += ground.near_terrain && (ground.grounded_defense || target.modifiers().use(RuleId::GroundedDefense));
         bonus += h.shooting && ground.in_cover;
         if (h.ignores_bonuses) bonus = 0;
         if (h.attacker && h.attacker->has_rule(RuleId::DefenseDebuff)) --bonus;
@@ -2690,7 +2745,16 @@ public:
         attack_log_seq_ = 0;
         Volley own;
         Volley& volley = shared ? *shared : own;
-        if (!crossing) special_strike(attacker,defender,true,result,static_cast<u8>(distance),false,moved);
+        // Takedown Shot goes at the target the model's own weapons shoot at.
+        bool fires = false, armed = false;
+        for (u8 i = 0; i < attacker.weapon_count(); ++i) {
+            const Weapon& w = attacker.get_weapon(i);
+            if (!w.count || !w.is_ranged()) continue;
+            armed = true;
+            fires |= weapon_mask >> i & 1;
+        }
+        fires |= weapon_mask == ~0u || !armed;
+        if (!crossing && fires) special_strike(attacker,defender,true,result,static_cast<u8>(distance),false,moved);
         for (const bool takedown : {true, false})
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {
             const Weapon& w = attacker.get_weapon(i);
@@ -2995,8 +3059,9 @@ public:
         const bool regen = !bypass_regeneration && unit.has_rule_with_modifiers(RuleId::Regeneration);
         const bool resist = unit.has_rule_with_modifiers(RuleId::Resistance);
         const bool plague = unit.has_rule(RuleId::Plaguebound);
-        const bool knight = (unit.has_rule(RuleId::Knightborn) && (from_spell || !unit.state->activated ||
-            !unit.state->moved || unit.has_rule_with_modifiers(RuleId::EnhancedKnightborn))) ||
+        const bool knightborn = unit.has_rule(RuleId::Knightborn) && (from_spell || !unit.state->activated || !unit.state->moved);
+        const bool knight = knightborn || (unit.has_rule(RuleId::Knightborn) &&
+            (unit.has_rule(RuleId::EnhancedKnightborn) || unit.modifiers().use(RuleId::EnhancedKnightborn))) ||
             unit.has_rule_with_modifiers(RuleId::SpellResistance);
         const bool ignores = feat || protect || regen || resist || plague || knight;
         const u8 plague_target = plague && (unit.has_rule(RuleId::EnhancedPlaguebound) ||
@@ -3028,6 +3093,7 @@ public:
                         const u8 roll = dice_.roll_d6();
                         if (logger_) plague_rolls.push_back(roll);
                         if (roll >= plague_target) continue;
+                        if (unit.unit->copies(RuleId::Plaguebound) > 1 && dice_.roll_d6() >= 6) continue;   // Self-Repair, too
                     }
                     if (protect && prevent(RuleId::Protected,6)) continue;
                     if (regen && prevent(RuleId::Regeneration,5)) continue;

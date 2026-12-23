@@ -3,6 +3,8 @@
 #include "army/army_battle.hpp"
 #include "core/faction_rules.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -829,6 +831,297 @@ struct ArmyScenarios {
         CHECK(about(first, 40 * 4. / 6 * 5 / 6, 0.6) && about(second, 40 * 4. / 6 * 5 / 6 * 6, 3));
     }
 
+    f64 lost(int tries = 6000) {
+        return average(tries, [&] { const int before = theirs().left; game->shoot(0, false, false); return f64(before - theirs().left); });
+    }
+
+    void one_model() {
+        const auto sniper = unit(1, "Tough(3)", "24\" Rifle (A6, Takedown)");
+        const auto facing = [&](const std::string& squad, const std::string& hero) {
+            std::vector<ArmyUnit> them;
+            const auto s = unit(5, squad, "5x CCW (A1)", "Q4+ D4+"), h = unit(1, "Hero, Tough(60)" + hero, "CCW (A1)", "Q4+ D2+");
+            them.push_back(make_army_unit(s, &h));
+            set(army({sniper}), std::move(them));
+            theirs().at = {10, 25};
+        };
+        // The Hero is a unit of one with his own rules, but uses the unit's Defense.
+        for (const std::string rule : {"Fearless", "Regeneration", "Shielded", "Fortified", "Stealth", "Evasive"}) {
+            facing(rule, "");
+            CHECK(about(lost(), 6 * 0.25, 0.05));
+        }
+        facing("Fearless", "");
+        const f64 plain = lost();
+        facing("Fearless", ", Regeneration");
+        CHECK(about(lost(), plain * 4 / 6, 0.06));
+        facing("Fearless", ", Evasive");
+        CHECK(about(lost(), plain * 2 / 3, 0.06));
+        facing("Regeneration Aura", "");                    // auras are his, too
+        CHECK(about(lost(), plain * 4 / 6, 0.06));
+        // The AI knows.
+        {
+            std::vector<ArmyUnit> them;
+            const auto s = unit(5, "Regeneration", "5x CCW (A1)"), h = unit(1, "Hero, Tough(200)", "CCW (A1)");
+            them.push_back(make_army_unit(s, &h));
+            set(army({unit(1, "Tough(3)", "24\" Rifle (A96, Takedown)")}), std::move(them));
+            CHECK(about(game->ai_[0].odds(0, foe()).shot[0], 24, 3.5));
+        }
+        // A spell at one model.
+        SpellDef bolt;
+        bolt.wording = "one enemy model";
+        bolt.effect_type = SpellEffectType::DirectDamage;
+        bolt.target_type = SpellTargetType::EnemyDirect;
+        bolt.hits = 4;
+        bolt.range = 18;
+        bolt.target_model = true;
+        const auto struck = [&] { return average(6000, [&] { const int before = theirs().left; game->resolve_spell(bolt, 0, 0, foe(), *mine().part(0).unit); return f64(before - theirs().left); }); };
+        facing("Fearless", "");
+        CHECK(about(struck(), 2, 0.06));
+        facing("Spell Resistance", "");
+        CHECK(about(struck(), 2, 0.06));
+        facing("Fearless", ", Spell Resistance");
+        CHECK(about(struck(), 2. / 6, 0.05));
+
+        // Takedown picks the model with the best weapon.
+        for (const std::string rule : {"Takedown", "Bane"}) {
+            set(army({unit(1, "Tough(3)", "24\" Rifle (A1, AP(4), " + rule + ")", "Q2+ D2+")}), army({unit(5, "Fearless", "4x 24\" Gun (A1), 1x 24\" Cannon (A2, AP(3), Deadly(3)), 5x CCW (A1)", "Q4+ D6+")}));
+            theirs().at = {10, 25};
+            const auto start = game->s_.units;
+            int kills = 0;
+            for (int t = 0; t < 200; ++t) {
+                game->s_.units = start;
+                game->shoot(0, false, false);
+                if (theirs().left != 4) continue;
+                ++kills;
+                const u8 gun = theirs().kit->body.weapons[0].name.view() == "Gun" ? 0 : 1;
+                const auto held = [&](u8 w) { return int(theirs().kit->body.weapons[w].held(theirs().alive[0] + theirs().state.gunners_lost[0], 5)) - theirs().state.weapons_lost[w]; };
+                CHECK(held(u8(!gun)) == (rule != "Takedown") && held(gun) == (rule == "Takedown" ? 4 : 3));
+            }
+            CHECK(kills > 80);
+        }
+        // Takedown Shot goes at the target its own model shoots at.
+        std::vector<ArmyUnit> own;
+        const auto guards = unit(5, "Fearless", "5x 24\" Gun (A8)"), lord = unit(1, "Hero, Tough(3), Takedown Shot(6)", "24\" Lance (A6, AP(4), Deadly(6))");
+        own.push_back(make_army_unit(guards, &lord));
+        set(std::move(own), army({unit(10, "Fearless", "10x CCW (A1)", "Q4+ D6+"), unit(1, "Tough(200)", "CCW (A1)", "Q4+ D2+", 900)}));
+        theirs(0).at = {10, 25};
+        theirs(1).at = {20, 22};
+        const u32 lance = 1u << 1;
+        CHECK(game->s_.units[0].kit->body.weapons[1].name.view() == "Lance");
+        CHECK(average(500, [&] { game->shoot_at(0, foe(0), ~lance & 3, false, false); return f64(mine().own[1].shot); }) == 0);
+        CHECK(average(500, [&] { game->shoot_at(0, foe(1), lance, false, false); return f64(mine().own[1].shot); }) == 1);
+    }
+
+    void half_of_them() {
+        // One of two models isn't most of them.
+        const auto guards = unit(5, "Evasive, Regeneration", "5x CCW (A1)");
+        for (const std::string rule : {"", ", Evasive, Regeneration"}) {
+            std::vector<ArmyUnit> them;
+            const auto lord = unit(1, "Hero, Tough(3)" + rule, "CCW (A1)");
+            them.push_back(make_army_unit(guards, &lord));
+            set(army({unit(1, "Tough(3)", "24\" Gun (A1)")}), std::move(them));
+            CHECK(theirs().target_unit().has_rule(RuleId::Evasive) && theirs().target_unit().has_rule(RuleId::Regeneration));
+            while (theirs().alive[0] > 2) game->inflict(0, foe(), 1);
+            CHECK(theirs().alive[1] == 1 && theirs().target_unit().has_rule(RuleId::Evasive));
+            while (theirs().alive[0] > 1) game->inflict(0, foe(), 1);
+            CHECK(theirs().alive[0] == 1 && theirs().alive[1] == 1);
+            CHECK(theirs().target_unit().has_rule(RuleId::Evasive) == !rule.empty() && theirs().target_unit().has_rule(RuleId::Regeneration) == !rule.empty());
+        }
+    }
+
+    void one_type() {
+        // A squad's guns and the same gun of its Hero shoot at one target.
+        std::vector<ArmyUnit> own;
+        const auto squad = unit(5, "Fearless", "5x 24\" Gun (A1), 5x CCW (A1)"), lord = unit(1, "Hero, Tough(3), Piercing Marksman", "24\" Gun (A1), 24\" Cannon (A2, AP(4), Deadly(6))", "Q2+ D2+");
+        own.push_back(make_army_unit(squad, &lord));
+        set(std::move(own), army({unit(10, "Fearless", "10x CCW (A1)", "Q4+ D6+"), unit(1, "Tough(18)", "CCW (A1)", "Q4+ D2+", 400), unit(1, "Tough(3)", "CCW (A1)", "Q4+ D4+", 60)}));
+        const auto& kit = *mine().kit;
+        u32 guns = 0;
+        for (u8 w = 0; w < kit.body.weapon_count; ++w) if (kit.body.weapons[w].name.view() == "Gun") guns |= 1u << w;
+        CHECK(std::popcount(guns) == 2);
+        int split = 0;
+        for (int t = 0; t < 400; ++t) {
+            for (size_t j : {0u, 1u, 2u}) theirs(j).at = {4 + dice.roll_d6() * 3. + 8 * f64(j), 18 + dice.roll_d6() * 2.};
+            const Volley v = game->ai_[0].best_volley(0, mine().at, true);
+            split += v.foe[1] >= 0;
+            for (u32 mask : v.weapons) CHECK(!(mask & guns) || (mask & guns) == guns);
+        }
+        CHECK(split > 20);
+    }
+
+    void same_effect() {
+        const auto target = unit(1, "Tough(60)", "CCW (A1)");
+        const auto shots = [&](const std::string& own, const std::string& rules, const std::string& gun = "A12, AP(1)") {
+            set(army({unit(1, "Tough(3), " + own, "24\" Gun (" + gun + ")")}), army({unit(1, "Tough(60), " + rules, "CCW (A1)")}));
+            theirs().at = {10, 25};
+            return lost();
+        };
+        CHECK(about(shots("Fearless", "Fearless"), 12 * 0.5 * 4 / 6, 0.12));
+        // AP(-1) each, -1 to hit each, +1 to hit each.
+        CHECK(about(shots("Fearless", "Fortified, Primeborn", "A12, AP(2)"), 12 * 0.5 * 0.5, 0.12));
+        CHECK(about(shots("Fearless", "Fortified", "A12, AP(2)"), 12 * 0.5 * 4 / 6, 0.12));
+        CHECK(about(shots("Fearless", "Changebound"), 12. / 3 * 4 / 6, 0.12));                     // it hasn't moved
+        CHECK(about(shots("Fearless", "Changebound, Screened Aura"), 12. / 6 * 4 / 6, 0.12));
+        CHECK(about(shots("Good Shot", "Fearless"), 12 * 4. / 6 * 4 / 6, 0.12));
+        CHECK(about(shots("Good Shot, Precision Shooter Aura", "Fearless"), 12 * 5. / 6 * 4 / 6, 0.12));
+        CHECK(about(shots("Good Shot, Good Shot", "Fearless"), 12 * 4. / 6 * 4 / 6, 0.12));
+        // +1 to hit and AP(+1) with both.
+        CHECK(about(shots("Watchborn, Versatile Warrior", "Fearless"), 12 * 4. / 6 * 5 / 6, 0.12));
+        // A 6+ each.
+        CHECK(about(shots("Fearless", "Plaguebound, Self-Repair"), 12 * 0.5 * 4 / 6 * 25 / 36, 0.12));
+        // A die each to recover.
+        set(army({unit(5, "Steadfast, Honor Code", "5x CCW (A1)")}), army({target}));
+        CHECK(about(average(4000, [&] { mine().state.become_shaken(); game->start_round(0); return f64(!mine().state.is_shaken()); }), 0.75, 0.03));
+        set(army({unit(5, "Honor Code", "5x CCW (A1)")}), army({target}));
+        CHECK(about(average(4000, [&] { mine().state.become_shaken(); game->start_round(0); return f64(!mine().state.is_shaken()); }), 0.5, 0.03));
+        // -2" or -4" each, down to 6".
+        set(army({unit(1, "Tough(3)", "24\" Gun (A1)")}), army({unit(1, "Tough(3), Ranged Shrouding, Darkborn, Shadowborn", "CCW (A1)")}));
+        CHECK(ArmyAI::weapon_range(mine(), 0, theirs()) == 20 || ArmyAI::weapon_range(mine(), 0, theirs()) == 12);
+        theirs().state.activated = theirs().state.moved = false;
+        CHECK(ArmyAI::weapon_range(mine(), 0, theirs()) == 12);
+    }
+
+    void spell_effects() {
+        const auto spell_named = [&](const std::string& name) -> const SpellDef& {
+            for (const char* faction : {"Alien Hives", "Battle Brothers", "Human Inquisition", "Robot Legions", "Machine Cults", "Soul-Snatcher Cults", "High Elf Fleets", "Human Defense Force", "Dwarf Guilds", "DAO Union", "Goblin Reclaimers"})
+                if (const auto* book = SpellRegistry::instance().get_faction_spells(faction))
+                    for (u8 k = 0; k < book->spell_count; ++k) if (book->get_spell(k)->name.view() == name) return *book->get_spell(k);
+            throw std::runtime_error("no spell " + name);
+        };
+        SpellDef bolt;
+        bolt.wording = "";
+        bolt.effect_type = SpellEffectType::DirectDamage;
+        bolt.target_type = SpellTargetType::EnemyDirect;
+        bolt.hits = 6;
+        bolt.range = 18;
+        const auto struck = [&](RuleId granted) {
+            return average(6000, [&] {
+                if (granted != RuleId::None) grant(theirs(), granted);
+                const int before = theirs().left;
+                game->resolve_spell(bolt, 0, 0, foe(), *mine().part(0).unit);
+                CHECK(theirs().state.modifiers.has_rule(granted) == (granted == RuleId::Shielded));
+                return f64(before - theirs().left);
+            });
+        };
+        set(army({unit(1, "Tough(3)", "24\" Gun (A12)")}), army({unit(1, "Tough(60)", "CCW (A1)")}));
+        theirs().at = {10, 25};
+        // Shielded is for hits that aren't from spells; "+1 to Defense rolls" for all.
+        CHECK(about(struck(RuleId::None), 3, 0.08) && about(struck(RuleId::Shielded), 3, 0.08) && about(struck(RuleId::DefenseBonus), 2, 0.08));
+        for (const RuleId id : {RuleId::Shielded, RuleId::DefenseBonus}) {
+            clear();
+            theirs().at = {10, 25};
+            grant(theirs(), id);
+            CHECK(about(lost(), 2, 0.1));
+        }
+        clear();
+        theirs().at = {10, 25};
+        // A spell's +1 to hit comes on top of Good Shot.
+        set(army({unit(1, "Tough(3), Good Shot", "24\" Gun (A12)")}), army({unit(1, "Tough(60)", "CCW (A1)")}));
+        theirs().at = {10, 25};
+        CHECK(about(lost(), 4, 0.12));
+        grant(mine(), RuleId::ShootingBonus);
+        CHECK(about(lost(), 5, 0.12));
+        // Grounded Defense from a spell needs terrain, and knows where its unit is standing.
+        const SpellDef& shelter = spell_named("Insidious Protection");
+        CHECK(shelter.grants_rule == RuleId::GroundedDefense && shelter.target_limit == 2);
+        for (const bool near : {false, true}) {
+            set(army({unit(1, "Tough(3)", "24\" Gun (A12)")}), army({unit(1, "Tough(60)", "CCW (A1)")}));
+            theirs().at = {10, 25};
+            if (near) wall(11, 24, 14, 27, Terrain::DIFFICULT);
+            game->resolve_spell(shelter, foe(), foe(), foe(), *theirs().part(0).unit);
+            CHECK(theirs().state.modifiers.has_rule(RuleId::GroundedDefense));
+            CHECK(about(lost(), near ? 2 : 3, 0.1));
+            CHECK(about(average(6000, [&] { game->resolve_spell(bolt, 0, 0, foe(), *mine().part(0).unit); return 60. - theirs().left; }), near ? 2 : 3, 0.08));
+            game->shoot(0, false, false);
+            CHECK(theirs().state.modifiers.has_rule(RuleId::GroundedDefense) == !near);
+        }
+        // AP from a mark and an AP penalty of its own.
+        set(army({unit(1, "Tough(3)", "24\" Gun (A12, AP(1))")}), army({unit(1, "Tough(60)", "CCW (A1)")}));
+        theirs().at = {10, 25};
+        theirs().spell_ap = 1;
+        CHECK(about(lost(), 5, 0.12));
+        mine().state.shooting_ap = -1;
+        CHECK(about(lost(), 4, 0.12));
+        // Enhanced Knightborn from a spell is used up by the wounds it helped against.
+        for (const bool moved : {false, true}) {
+            set(army({unit(1, "Tough(3)", "24\" Gun (A40, AP(4))")}), army({unit(1, "Tough(60), Knightborn", "CCW (A1)")}));
+            theirs().at = {10, 25};
+            theirs().state.activated = theirs().state.moved = moved;
+            grant(theirs(), RuleId::EnhancedKnightborn);
+            game->shoot(0, false, false);
+            CHECK(theirs().state.modifiers.has_rule(RuleId::EnhancedKnightborn) == !moved);
+        }
+    }
+
+    void indirect_marks() {
+        const auto gunner = unit(1, "Tough(3)", "24\" Gun (A12)"), prey = unit(1, "Tough(60)", "CCW (A1)");
+        const auto hide = [&](bool all) {
+            game->s_.table.terrain.clear();
+            wall(0, 15, all ? 30 : 10.1, 17, Terrain::SIGHT);
+        };
+        const auto mark = [&] { grant_mark(theirs()); };
+        for (const bool hidden : {true, false}) {
+            set(army({gunner, unit(1, "Tough(3), Indirect Mark", "CCW (A1)")}), army({prey}));
+            theirs().at = {10, 25};
+            mine(1).at = {hidden ? 32. : 22., 25};
+            hide(hidden);
+            CHECK(about(lost(), hidden ? 0 : 2, 0.1));                 // out of sight, or in cover behind the wall
+            mark();
+            CHECK(about(lost(), 3, 0.1));
+            CHECK(game->ai_[0].best_volley(0, mine().at, false).foe[0] == (hidden ? -1 : int(foe())));     // only on Hold
+            game->shoot(0, true, false);
+            CHECK(theirs().spell_marks.has_rule(RuleId::Indirect));
+            game->shoot(0, false, false);
+            CHECK(!theirs().spell_marks.has_rule(RuleId::Indirect));
+        }
+        // In the open, a mark makes no difference and stays.
+        game->s_.table.terrain.clear();
+        mark();
+        game->shoot(0, false, false);
+        CHECK(theirs().spell_marks.has_rule(RuleId::Indirect));
+        // The unit rule and the spell, for a friend who can't see it.
+        const SpellDef* bots = nullptr;
+        const auto* book = SpellRegistry::instance().get_faction_spells("Robot Legions");
+        for (u8 k = 0; k < book->spell_count; ++k) if (book->get_spell(k)->name.view() == "Triangulation Bots") bots = book->get_spell(k);
+        CHECK(bots);
+        for (const std::string why : {"hidden", "open", "done"}) {
+            clear();
+            theirs().at = {10, 25};
+            mine(1).at = {24, 25};
+            game->s_.table.terrain.clear();
+            if (why != "open") wall(0, 15, 20, 17, Terrain::SIGHT);
+            mine(0).done = why == "done";
+            CHECK((game->spell_value(*bots, 1, 1, foe(), -1) > 0) == (why == "hidden"));
+            game->before_attacking(1, {Plan::HOLD, mine(1).at, -1, 0});
+            CHECK(theirs().spell_marks.has_rule(RuleId::Indirect) == (why == "hidden"));
+        }
+    }
+    static void grant_mark(Fighter& f) {
+        ActiveModifier mod(RuleId::Indirect, 1);
+        mod.duration = ModifierDuration::ONE_USE;
+        f.spell_marks.add_modifier(mod);
+    }
+
+    void placing_tokens() {
+        const auto gun = unit(5, "Fearless", "5x 24\" Gun (A1)"), foe_ = unit(5, "Fearless", "5x CCW (A1)");
+        // Enough friends for all tokens on one enemy, or not.
+        for (const bool many : {true, false}) {
+            const auto tagger = unit(1, "Tough(3), Piercing Tag(3)", "24\" Gun (A1)");
+            set(army({tagger, gun, gun}), army({foe_, foe_, foe_, foe_}));
+            for (size_t j : {0u, 1u, 2u, 3u}) theirs(j).at = {6 + 9. * f64(j), 26};
+            if (!many) mine(1).done = mine(2).done = true;
+            game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+            std::vector<int> tags;
+            for (size_t j : {0u, 1u, 2u, 3u}) tags.push_back(theirs(j).piercing_tags);
+            std::sort(tags.begin(), tags.end());
+            CHECK(mine().state.resources.piercing_used && tags == (many ? std::vector<int>{0, 0, 0, 3} : std::vector<int>{0, 1, 1, 1}));
+        }
+        // "Once per activation" for the squad's model and for its Hero.
+        joined(unit(1, "Tough(3), Speed Debuff", "CCW (A1)"), unit(1, "Hero, Tough(3), Speed Debuff", "CCW (A1)"), {foe_, foe_, foe_});
+        for (size_t j : {0u, 1u, 2u}) theirs(j).at = {6 + 9. * f64(j), 22};
+        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        CHECK((theirs(0).state.speed_spell < 0) + (theirs(1).state.speed_spell < 0) + (theirs(2).state.speed_spell < 0) == 2);
+    }
+
     void casters() {
         // A Caster Group counts its own models, and the Hero with it is a caster of his own.
         const auto coven = unit(5, "Caster Group", "5x CCW (A1)"), mage = unit(1, "Hero, Tough(3), Caster(2)", "CCW (A1)");
@@ -898,7 +1191,7 @@ struct ArmyScenarios {
                 game->resolve_spell(spell, 0, 0, foe(), *mine().part(0).unit);
                 CHECK(theirs().spell_marks.modifier_count() || theirs().spell_ap || theirs().spell_range);
                 const auto marked = game->s_.units;
-                bool used = false;
+                bool used = spell.grants_rule == RuleId::Indirect;        // only without a clear sight, see indirect_marks
                 for (const int how : {0, 1, 2}) {                         // shoot, shoot after a Rush, charge
                     game->s_.units = marked;
                     if (how == 2) game->fight(1, foe(), 5);
@@ -1048,6 +1341,13 @@ int main() {
     run("bonuses to Morale", &ArmyScenarios::bonuses_to_morale);
     run("tests and debuffs", &ArmyScenarios::tests_and_debuffs);
     run("Buffs for friends", &ArmyScenarios::move_buffs);
+    run("attacks on one model", &ArmyScenarios::one_model);
+    run("half of the models", &ArmyScenarios::half_of_them);
+    run("one type of weapon, one target", &ArmyScenarios::one_type);
+    run("rules with the same effect", &ArmyScenarios::same_effect);
+    run("effects of spells", &ArmyScenarios::spell_effects);
+    run("Indirect Marks", &ArmyScenarios::indirect_marks);
+    run("placing tokens", &ArmyScenarios::placing_tokens);
     run("casters", &ArmyScenarios::casters);
     run("reading lists", &ArmyScenarios::reading_lists);
     run("whole games", &ArmyScenarios::whole_games);

@@ -124,6 +124,7 @@ private:
     int acting_ = -1;                     // whose activation it is
     std::array<int, 2> extra_left_{};     // Inquisitorial Agent and Martial Prowess uses this round
     Unit attacker_, defender_;            // copies with single-use rules switched on
+    std::array<Unit, 2> picked_;          // and of the squad and its Hero, see TableState::picked
 
     static ArmyAI::OddsTable measure(const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b, ArmyAI::Memory* memory) {
         std::vector<const ArmyUnit*> all;
@@ -373,7 +374,10 @@ private:
                 f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens + tokens);
             }
             if (!f.on_table()) continue;
-            if (f.state.is_shaken() && (f.most_have(RuleId::Battleborn) || f.most_have(RuleId::Steadfast)) && dice_.roll_d6() >= 4) {
+            // A die for each of them; Honor Code does the same as Steadfast.
+            for (int n = f.most_have(RuleId::Battleborn) + (f.most_have(RuleId::Steadfast) ? f.target_unit().copies(RuleId::Steadfast) : 0);
+                 n > 0 && f.state.is_shaken(); --n) {
+                if (dice_.roll_d6() < 4) continue;
                 f.state.rally();
                 say(name(i), " stops being Shaken");
             }
@@ -856,17 +860,75 @@ private:
         g.state.modifiers.add_modifier(mod);
     }
 
+    // X tokens on one enemy, or one on each of X enemies: whatever more attacks can use.
+    bool place_tags(size_t i, int tokens, u8 Fighter::*tags, int target) {
+        std::vector<int> picked;
+        const auto fresh = [&](const Fighter& g) { return std::find(picked.begin(), picked.end(), int(&g - &at(0))) == picked.end(); };
+        for (int g; int(picked.size()) < tokens && (g = pick_enemy(i, 24, fresh, target)) >= 0;) picked.push_back(g);
+        if (picked.empty()) return false;
+        const auto& first = at(size_t(picked[0]));
+        int friends = 0;                         // who can still attack the best one this round
+        for (const auto& e : units()) {
+            const int reach = std::max(ArmyState::charge_of(e, first), e.kit->body.max_range ? e.kit->body.max_range + ArmyState::advance_of(e) : 0);
+            friends += e.side == at(i).side && e.on_table() && (&e == &at(i) || !e.done) && ArmyState::gap(e, first) <= reach;
+        }
+        const bool spread = int(picked.size()) > std::min(tokens, friends);
+        for (int g : picked) {
+            u8& n = at(size_t(g)).*tags;
+            n = static_cast<u8>(n + (spread ? 1 : tokens));
+            if (!spread) break;
+        }
+        return true;
+    }
+
+    // What friends still to act gain if they may shoot at j like Indirect weapons.
+    f64 indirect_value(size_t i, size_t j) const {
+        const auto& g = s_.units[j];
+        if (g.spell_marks.has_rule(RuleId::Indirect)) return 0;
+        const bool inside = s_.table.inside(g.at, Terrain::COVER);
+        f64 best = 0;
+        for (size_t k = 0; k < s_.units.size(); ++k) {
+            const auto& f = s_.units[k];
+            if (k == i || f.side == g.side || f.done || !f.on_table() || f.state.is_shaken() || !f.kit->body.max_range) continue;
+            const int d = ArmyState::range_to(f, f.at, g);
+            if (d > f.kit->body.max_range) continue;
+            const int seen = s_.visible_spots(f, f.at, g, g.at);
+            if (seen > 1 || (seen && inside)) continue;
+            f64 wounds = 0;
+            for (u8 w = 0; w < f.kit->body.weapon_count; ++w)
+                if (!(f.kit->indirect >> w & 1) && ArmyAI::weapon_range(f, w, g) >= d) wounds += mind(i).odds(k, j).shot[w] * ArmyAI::alive_share(f, w);
+            best = std::max(best, mind(i).hurt_value(j, wounds) * (seen ? 0.25 : 1));    // out of cover, or in sight at all
+        }
+        return 0.5 * best;
+    }
+
     void before_attacking(size_t i, const Plan& plan) {
         auto& f = at(i);
         const int target = plan.kind == Plan::CHARGE ? plan.foe : mind(i).best_volley(i, f.at, plan.kind == Plan::HOLD).foe[0];
-        if (f.has(RuleId::Mend)) mend(f);
-        if (!f.state.resources.precision_used && f.has(RuleId::PrecisionTag)) {
-            const int g = pick_enemy(i, 24, [](const Fighter&) { return true; }, target);
-            if (g >= 0) { at(size_t(g)).precision_tags = static_cast<u8>(at(size_t(g)).precision_tags + f.value(RuleId::PrecisionTag)); f.state.resources.precision_used = true; }
-        }
-        if (!f.state.resources.piercing_used && f.has(RuleId::PiercingTag)) {
-            const int g = pick_enemy(i, 24, [](const Fighter&) { return true; }, target);
-            if (g >= 0) { at(size_t(g)).piercing_tags = static_cast<u8>(at(size_t(g)).piercing_tags + f.value(RuleId::PiercingTag)); f.state.resources.piercing_used = true; }
+        // "Once per activation" is for each model that has it: the squad's, and its Hero's.
+        const auto times = [&](RuleId id) {
+            int n = 0;
+            for (int p = 0; p < f.kit->part_count; ++p) n += f.alive[size_t(p)] && f.part(p).unit->has_rule(id);
+            return n;
+        };
+        for (int n = times(RuleId::Mend); n > 0; --n) mend(f);
+        if (!f.state.resources.precision_used && f.has(RuleId::PrecisionTag))
+            f.state.resources.precision_used = place_tags(i, f.value(RuleId::PrecisionTag), &Fighter::precision_tags, target);
+        if (!f.state.resources.piercing_used && f.has(RuleId::PiercingTag))
+            f.state.resources.piercing_used = place_tags(i, f.value(RuleId::PiercingTag), &Fighter::piercing_tags, target);
+        for (int n = times(RuleId::IndirectMark); n > 0; --n) {
+            int best = -1;
+            f64 top = 0;
+            for (size_t j = 0; j < units().size(); ++j) {
+                const auto& g = at(j);
+                if (g.side == f.side || !g.on_table() || ArmyState::gap(f, g) > 18 || !s_.sees(f, g)) continue;
+                if (const f64 v = indirect_value(i, j); v > top) { top = v; best = int(j); }
+            }
+            if (best < 0) break;
+            ActiveModifier mark(RuleId::Indirect, 1);
+            mark.duration = ModifierDuration::ONE_USE;
+            at(size_t(best)).spell_marks.add_modifier(mark);
+            say(name(i), " marks ", name(size_t(best)), " for Indirect shots");
         }
         if (f.has(RuleId::PrecisionTarget) && !f.state.resources.precision_used)
             for (int n = f.value(RuleId::PrecisionTarget); n > 0; --n) {
@@ -884,26 +946,26 @@ private:
                 if (g >= 0 && dice_.roll_d6() >= 4) ++(precision ? at(size_t(g)).precision_spots : at(size_t(g)).piercing_spots);
             }
         }
-        if (f.has(RuleId::MindControl)) {
+        for (int n = times(RuleId::MindControl); n > 0; --n) {
             const int g = pick_enemy(i, 18, [&](const Fighter& e) {
                 return !e.state.controlled && !e.immobile && std::any_of(s_.table.objectives.begin(), s_.table.objectives.end(),
                     [&](Point o) { return ArmyState::at_objective(e, e.at, o); });
             });
             if (g >= 0 && g != plan.foe && !passes_test(size_t(g))) shove(size_t(g));
         }
-        if (f.has(RuleId::SpellDrain)) {
+        for (int n = times(RuleId::SpellDrain); n > 0; --n) {
             const int g = pick_enemy(i, 18, [](const Fighter& e) { return e.state.spell_tokens > 0; });
             if (g >= 0 && !passes_test(size_t(g))) at(size_t(g)).take_tokens(2);
         }
-        if (f.has(RuleId::FatigueDebuff)) {
+        for (int n = times(RuleId::FatigueDebuff); n > 0; --n) {
             const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.state.is_fatigued; }, plan.foe);
             if (g >= 0 && !passes_test(size_t(g))) at(size_t(g)).state.is_fatigued = true;
         }
-        if (f.has(RuleId::MoraleDebuff)) {
+        for (int n = times(RuleId::MoraleDebuff); n > 0; --n) {
             const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.state.morale_penalty; }, target);
             if (g >= 0) at(size_t(g)).state.morale_penalty = true;
         }
-        if (f.has(RuleId::SpeedDebuff)) {
+        for (int n = times(RuleId::SpeedDebuff); n > 0; --n) {
             const int g = pick_enemy(i, 18, [](const Fighter& e) { return e.state.speed_spell > -2; });
             if (g >= 0) at(size_t(g)).state.speed_spell = static_cast<i8>(at(size_t(g)).state.speed_spell - 2);
         }
@@ -1146,6 +1208,7 @@ private:
         if (spell.effect_type == SpellEffectType::Morale) return g.state.is_shaken() ? 0 : 0.1 * worth;
         if (spell.push) return g.state.controlled || g.immobile || int(j) == target ? 0 : 0.05 * g.points();
         const bool mark = std::string_view(spell.wording).find("friendly units") != std::string_view::npos;
+        if (spell.grants_rule == RuleId::Indirect) return indirect_value(i, j);
         if (mark) return g.spell_marks.has_rule(spell.grants_rule) ? 0 : 0.03 * g.points() * (int(j) == target ? 2 : 0.6) + 3 * spell.cost;
         return (spell.grants_rule != RuleId::None && g.state.modifiers.has_rule(spell.grants_rule)) || g.state.is_shaken() ? 0 : 0.03 * worth + 3 * spell.cost;
     }
@@ -1154,6 +1217,7 @@ private:
         auto& g = at(j);
         SpellCastResult result;
         const i8 inches = static_cast<i8>(std::ceil(ArmyState::gap(at(from), g)));
+        read_ground(g);
         const Unit& body = defender_unit(j, -1);
         UnitView on(&body, &g.state);
         if (spell.targets_self()) {                    // the friend gets what a duel gives the caster
@@ -1218,6 +1282,16 @@ private:
     const Unit& defender_unit(size_t y, int x) {
         const Unit& u = at(y).target_unit();
         const u64 rules = at(y).buffs | (x < 0 ? 0 : at(size_t(x)).marks & attacked_bits());
+        auto& picked = at(y).state.table.picked;
+        picked = {};
+        if (at(y).alive[0] && at(y).alive[1])
+            for (size_t p : {0u, 1u}) {
+                picked[p] = at(y).part(int(p)).unit;
+                if (!rules) continue;
+                picked_[p] = *picked[p];
+                grant(picked_[p], rules);
+                picked[p] = &picked_[p];
+            }
         if (!rules) return u;
         defender_ = u;
         grant(defender_, rules);
@@ -1320,7 +1394,7 @@ private:
         });
         g.spell_marks.expire_modifiers(false, false);
         if (melee) return;
-        if (g.spell_ap) f.state.shooting_ap = g.spell_ap;
+        f.state.shooting_ap = static_cast<i8>(f.state.shooting_ap + g.spell_ap);
         f.state.range_spell = std::max(f.state.range_spell, g.spell_range);
         g.spell_ap = 0;
         g.spell_range = 0;
@@ -1394,12 +1468,14 @@ private:
         auto &f = at(i), &g = at(y);
         const int d = ArmyState::range_to(f, f.at, g);
         const int seen = s_.visible_spots(f, f.at, g, g.at);
+        const bool inside = s_.table.inside(g.at, Terrain::COVER);
+        // An Indirect Mark is used up by whoever needed it to see the target, or to see past its cover.
+        const bool marked = !moved && !rushed && (weapons & ~f.kit->indirect) && (!seen || (seen < 2 && !inside)) && g.spell_marks.use(RuleId::Indirect);
         take_spell_marks(i, y, false);
         read_ground(f);
         read_ground(g);
-        const bool inside = s_.table.inside(g.at, Terrain::COVER);
         g.state.table.in_cover = inside || seen < 2;
-        f.state.table.ignores_cover = f.kit->ignores_cover | (!inside && !moved ? f.kit->indirect : 0);
+        f.state.table.ignores_cover = f.kit->ignores_cover | (!inside && !moved ? marked ? ~0u : f.kit->indirect : 0);
         f.state.table.far_target = false;
         for (const auto& e : units())
             if (&e != &g && e.side != f.side && e.on_table() && ArmyState::range_to(f, f.at, e) < std::min<int>(d, f.kit->body.max_range + 1) && s_.sees(f, e))
