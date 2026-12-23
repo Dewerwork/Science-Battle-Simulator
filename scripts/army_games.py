@@ -66,9 +66,11 @@ def read_lists(paths):
 
 
 def find_program(folder):
-    exe = next((d / n for d in (folder, folder / "Release") for n in ("army_battles", "army_battles.exe") if (d / n).exists()), None)
+    # A build made in the repository itself ("cmake -B .") puts the programs there.
+    folders = [folder] + ([ROOT] if folder == ROOT / "build" else [])
+    exe = next((d / n for f in folders for d in (f, f / "Release") for n in ("army_battles", "army_battles.exe") if (d / n).exists()), None)
     if not exe:
-        sys.exit(f"army_battles was not found in {folder}. Build the project, or point --bin at its folder.")
+        sys.exit(f"army_battles was not found in {' or '.join(map(str, folders))}. Build the project, or point --bin at its folder.")
     return exe
 
 
