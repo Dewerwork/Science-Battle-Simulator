@@ -353,6 +353,8 @@ if(BUILD_TESTING)
         add_test(NAME tts_table COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_tts_table.py $<TARGET_FILE:army_referee>)
         set_tests_properties(tts_table PROPERTIES SKIP_RETURN_CODE 77)   # needs lua and curl
+        add_test(NAME play_tts COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_play_tts.py $<TARGET_FILE:army_referee>)
         set_tests_properties(army_builder PROPERTIES SKIP_RETURN_CODE 77)   # needs numpy and Node.js
     endif()
     add_test(NAME p0_paths COMMAND test_p0)

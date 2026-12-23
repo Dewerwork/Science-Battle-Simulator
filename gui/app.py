@@ -746,6 +746,8 @@ class HomePanel(ttk.Frame):
         ttk.Button(row, text="Refresh", command=self.refresh).pack(side="left", padx=6)
         ttk.Button(row, text="Open repository folder",
                    command=lambda: open_path(app.settings.root)).pack(side="left")
+        ttk.Button(self, text="Play in Tabletop Simulator…", style="Accent.TButton",
+                   command=app.open_play).pack(anchor="w", pady=10)
         self.refresh()
 
     def refresh(self) -> None:
@@ -850,10 +852,12 @@ class App:
         outer.add(self.body, weight=1)
         self.panels: Dict[str, ttk.Frame] = {}
         self.current: Optional[str] = None
+        self.play_window: Optional[tk.Toplevel] = None
 
         menubar = tk.Menu(root)
         filem = tk.Menu(menubar, tearoff=False)
         filem.add_command(label="Settings…", command=self.open_settings)
+        filem.add_command(label="Play in Tabletop Simulator…", command=self.open_play)
         filem.add_separator()
         filem.add_command(label="Quit", command=self.quit)
         menubar.add_cascade(label="File", menu=filem)
@@ -912,6 +916,17 @@ class App:
     def open_settings(self) -> None:
         SettingsDialog(self)
 
+    def open_play(self) -> None:
+        """The setup window for a game against the tool: one at a time, in a window of its own."""
+        try:                               # needs this module, so it is loaded when asked for
+            from . import play_wizard
+        except ImportError:                # run as a plain script
+            import play_wizard  # type: ignore
+        if self.play_window is None or not self.play_window.winfo_exists():
+            self.play_window = play_wizard.PlayWizard(self.root, self.settings)
+        self.play_window.deiconify()
+        self.play_window.lift()
+
     def refresh_all(self) -> None:
         for p in self.panels.values():
             if isinstance(p, ToolPanel):
@@ -929,6 +944,10 @@ class App:
             if isinstance(p, ToolPanel):
                 p.remember()
                 p.runner.stop()
+        if self.play_window is not None and self.play_window.winfo_exists():
+            self.play_window.close()
+            if self.play_window.winfo_exists():      # a game is running and the person kept it
+                return
         self.settings.save()
         self.root.destroy()
 
