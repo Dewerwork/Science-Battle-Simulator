@@ -58,7 +58,10 @@ local function poll()
         if r.is_error or r.response_code ~= 200 then
             if connected then say_local("[ff6666]Lost the Battle Sim program.") end
             connected = false
-            set_status(false)
+            -- Why, in the panel: a refused request (the game's Network Access setting) reads
+            -- differently from a program that is not running.
+            local why = r.is_error and tostring(r.error) or ("answer " .. tostring(r.response_code))
+            set_status(false, why)
             return
         end
         local ok, reply = pcall(JSON.decode, r.text)
@@ -555,15 +558,15 @@ function show_prompt(text)
     UI.setValue("bs_prompt", text)
 end
 
-function set_status(on)
+function set_status(on, why)
     UI.setAttribute("bs_status", "color", on and "#44dd44" or "#dd4444")
-    UI.setValue("bs_status", on and "Connected" or "Not connected: start Battle Sim on this PC")
+    UI.setValue("bs_status", on and "Connected" or ("Not connected (" .. (why or "no answer") .. ")"))
 end
 
 PANEL = [[
 <Panel id="bs_panel" rectAlignment="LowerRight" width="460" height="330" offsetXY="-10 60" color="#000000cc" padding="8 8 8 8">
   <VerticalLayout spacing="4" childForceExpandHeight="false">
-    <Text id="bs_status" fontSize="13" color="#dd4444" alignment="MiddleLeft" preferredHeight="18">Not connected: start Battle Sim on this PC</Text>
+    <Text id="bs_status" fontSize="12" color="#dd4444" alignment="MiddleLeft" preferredHeight="32">Not connected: start Battle Sim on this PC</Text>
     <Text id="bs_banner" fontSize="15" color="#ffffff" fontStyle="Bold" alignment="MiddleLeft" preferredHeight="22"></Text>
     <Text id="bs_prompt" fontSize="15" color="#ffee88" alignment="MiddleLeft" preferredHeight="44"></Text>
     <HorizontalLayout id="bs_orders" active="false" spacing="4" preferredHeight="32">
