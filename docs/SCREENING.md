@@ -20,6 +20,12 @@ python ../scripts/analysis_suite.py finals.bin all_factions_merged.reduced.final
 `--members` only matters if identical loadouts were merged across units; it gives
 the merged units their results back.
 
+For a report on the screening itself (best build of every unit, how much the
+loadout matters, factions, traits and rules of the best builds), run
+`python ../scripts/screening_report.py all_factions_merged.reduced.json -o screening_out`
+(GUI: "Screening report" under 4. Analyze results). It reads the files screen_sim
+wrote next to the input, not the input itself.
+
 The analysis suite reads the finals results, not the screening's `.screen.bin`:
 the screening results of the finalists are in `<prefix>.finalists.tsv`. In the
 finals tables, faction and rule averages describe each unit's best builds, not
