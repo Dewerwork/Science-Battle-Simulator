@@ -62,7 +62,7 @@ struct Fighter {
     bool on_table() const { return !reserve && !scout && carrier < 0 && !out(); }
     f64 points() const { return kit->points; }
     f64 per_wound() const { return kit->points / kit->body.total_wounds(); }
-    const ArmyUnit::Part& part(int p) const { return kit->parts[size_t(p)]; }
+    const ArmyUnit::Part& part(int p) const { return (kit->part_count > 1 && !alive[size_t(1 - p)] ? kit->alone : kit->parts)[size_t(p)]; }
     template <class F> bool any(F f) const {
         for (int p = 0; p < kit->part_count; ++p) if (alive[size_t(p)] && f(*part(p).unit)) return true;
         return false;
@@ -104,7 +104,7 @@ struct Fighter {
         sync_tokens();
     }
     // A Hero uses its unit's Defense and rules when attacked, until the rest are dead.
-    const Unit& target_unit() const { return kit->part_count > 1 && !alive[0] ? *part(1).unit : kit->body; }
+    const Unit& target_unit() const { return kit->part_count == 1 || (alive[0] && alive[1]) ? kit->body : *part(alive[0] ? 0 : 1).unit; }
     u8 defense() const { return target_unit().defense_of(alive[0] ? alive[0] : state.alive_count); }
     const Unit* hero() const {
         for (int p = kit->part_count - 1; p >= 0; --p)

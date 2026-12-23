@@ -442,9 +442,24 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        auto top_elo = analyzer.get_top_units_by_elo(show_all ? SIZE_MAX : n, fitted_elo);
         auto elo_map = fitted_elo ? analyzer.calculate_elo_ratings_fitted()
                                      : analyzer.calculate_elo_ratings();
+        std::vector<std::pair<u32, f64>> top_elo(elo_map.begin(), elo_map.end());
+        std::sort(top_elo.begin(), top_elo.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+        if (!show_all && top_elo.size() > n) top_elo.resize(n);
+
+        // Win rate and matches of a unit, whatever the format
+        std::unordered_map<u32, UnitStats> unit_stats_map;
+        if (!analyzer.is_aggregated()) unit_stats_map = analyzer.calculate_unit_stats();
+        auto record = [&](u32 id) -> std::pair<f64, u64> {
+            if (const auto* row = analyzer.get_aggregated_stats(id)) return {row->win_rate(), row->total_matchups};
+            const auto it = unit_stats_map.find(id);
+            return it == unit_stats_map.end() ? std::pair<f64, u64>{0, 0} : std::pair<f64, u64>{it->second.win_rate(), it->second.matches_played};
+        };
+        auto percent = [&](u32 id) {
+            const auto [rate, matches] = record(id);
+            return matches ? std::to_string(static_cast<int>(rate)) + "%" : std::string("N/A");
+        };
 
         // Use file output if specified, otherwise stdout
         std::ofstream file_out;
@@ -464,29 +479,13 @@ int main(int argc, char* argv[]) {
         }
 
         if (csv_output) {
-            // Pre-calculate unit stats for non-aggregated formats
-            std::unordered_map<u32, UnitStats> unit_stats_map;
-            if (fitted_elo && !analyzer.is_aggregated()) {
-                unit_stats_map = analyzer.calculate_unit_stats();
-            }
-
             // CSV format
             *out << "rank,unit_id,name,faction,points,elo,win_rate,matchups,method\n";
             for (size_t i = 0; i < top_elo.size(); ++i) {
                 const auto& [id, elo] = top_elo[i];
                 if (id < parse_result.units.size()) {
                     const auto& unit = parse_result.units[id];
-                    const auto* agg_stats = analyzer.get_aggregated_stats(id);
-
-                    f64 win_rate = 0.0;
-                    u64 matchups = 0;
-                    if (agg_stats) {
-                        win_rate = agg_stats->win_rate();
-                        matchups = agg_stats->total_matchups;
-                    } else if (unit_stats_map.count(id)) {
-                        win_rate = unit_stats_map[id].win_rate();
-                        matchups = unit_stats_map[id].matches_played;
-                    }
+                    const auto [win_rate, matchups] = record(id);
 
                     *out << (i + 1) << ","
                          << id << ","
@@ -520,7 +519,6 @@ int main(int argc, char* argv[]) {
                 const auto& [id, elo] = top_elo[i];
                 if (id < parse_result.units.size()) {
                     const auto& unit = parse_result.units[id];
-                    const auto* stats = analyzer.get_aggregated_stats(id);
                     std::string name_str(unit.name.view());
                     if (name_str.size() > 33) name_str = name_str.substr(0, 33);
                     *out << std::left << std::setw(5) << (i + 1)
@@ -529,8 +527,8 @@ int main(int argc, char* argv[]) {
                          << std::fixed << std::setprecision(0)
                          << std::setw(8) << elo
                          << std::setprecision(1)
-                         << std::setw(9) << (stats ? std::to_string((int)stats->win_rate()) + "%" : "N/A")
-                         << std::setw(10) << (stats ? stats->total_matchups : 0)
+                         << std::setw(9) << percent(id)
+                         << std::setw(10) << record(id).second
                          << "\n";
                 }
             }
@@ -556,7 +554,6 @@ int main(int argc, char* argv[]) {
                     const auto& [id, elo] = all_elo[i];
                     if (id < parse_result.units.size()) {
                         const auto& unit = parse_result.units[id];
-                        const auto* stats = analyzer.get_aggregated_stats(id);
                         std::string name_str(unit.name.view());
                         if (name_str.size() > 33) name_str = name_str.substr(0, 33);
                         *out << std::left << std::setw(5) << (i + 1)
@@ -565,7 +562,7 @@ int main(int argc, char* argv[]) {
                              << std::fixed << std::setprecision(0)
                              << std::setw(8) << elo
                              << std::setprecision(1)
-                             << std::setw(9) << (stats ? std::to_string((int)stats->win_rate()) + "%" : "N/A")
+                             << std::setw(9) << percent(id)
                              << "\n";
                     }
                 }

@@ -54,6 +54,15 @@ def main():
             summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
             assert summary["matchups"] == len(table) * (len(table) - 1), (name, summary["matchups"])
             print(f"{name}: {len(table)} units OK")
+        # Too few units for any rule to be compared.
+        small = tmp / "small.txt"
+        small.write_text("\n".join(f"Squad{i} [5] Q{3 + i % 3}+ D4+ | {60 + 10 * i}pts | Fearless\n"
+                                   f'5x 24" Rifle (A{1 + i % 2}), 5x CCW (A1)\n' for i in range(6)), encoding="utf-8")
+        subprocess.run([batch_sim, str(small), "-A", "-q", "-t", "2", "-o", "small.bin"],
+                       check=True, cwd=tmp, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, str(REPO / "scripts" / "analysis_suite.py"), str(tmp / "small.bin"),
+                        str(small), "-o", str(tmp / "out_small"), "--analyzer", analyzer], check=True)
+        assert not rows(tmp / "out_small" / "rule_effects.csv")
         check_members(tmp, batch_sim, analyzer, units)
 
 

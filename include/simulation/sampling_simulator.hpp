@@ -184,6 +184,7 @@ public:
             sample_out.seekp(offsetof(SampleFileHeader, sampled_count));
             sample_out.write(reinterpret_cast<const char*>(&samples_written_), sizeof(samples_written_));
             sample_out.close();
+            if (!sample_out) throw std::runtime_error("Cannot write sample file: " + sampling_config_.sample_output_path);
         }
 
         // =====================================================================
@@ -503,6 +504,7 @@ private:
         }
 
         out.close();
+        if (!out) throw std::runtime_error("Cannot write showcase file: " + sampling_config_.showcase_output_path);
     }
 };
 

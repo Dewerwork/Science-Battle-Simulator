@@ -4,7 +4,9 @@
 Usage: check_result_files.py <batch_sim> <chunk_sim> <analyze_results>
 """
 import csv
+import os
 import math
+import signal
 import struct
 import subprocess
 import sys
@@ -149,6 +151,47 @@ with tempfile.TemporaryDirectory() as folder:
     assert (root / "sampled.bin").read_bytes() == before
     part.write_bytes(good)
 
+    # --delete only removes what is in the merged file, and a file that can't be written
+    # whole is an error that leaves the chunks and the previous result alone.
+    def limited(*args, size=8192):
+        import resource
+
+        def limit():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+        r = subprocess.run([str(a) for a in args], cwd=root, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=120, preexec_fn=limit)
+        assert r.returncode, r.stdout
+        return r.stdout
+
+    (root / "forty.txt").write_text(units_text([(f"Unit{i}", 1, 4, 100, 1) for i in range(40)]), encoding="utf-8")
+    run(chunk, "plan", "forty.txt", "-r", "20", "-o", "many")
+    run(chunk, "run", "many/manifest.txt", "--all", "-t", "2", "-q")
+    chunks = sorted((root / "many").glob("chunk_*.bin"))
+    assert len(chunks) == 2
+    (root / "all.bin").write_bytes(b"earlier")
+    if os.name == "posix":
+        assert "Cannot write" in limited(chunk, "merge", "many/manifest.txt", "-o", "all.bin", "--delete")
+        assert (root / "all.bin").read_bytes() == b"earlier" and not (root / "all.bin.part").exists()
+        assert "Cannot write" in limited(batch, "forty.txt", "-q", "-t", "2", "-o", "cut.bin", "-c", "cut.cp")
+    damaged = chunks[1].read_bytes()[:-3]
+    chunks[1].write_bytes(damaged)
+    run(chunk, "merge", "many/manifest.txt", "-o", "all.bin", "--force", "--delete")
+    assert not chunks[0].exists() and chunks[1].read_bytes() == damaged
+    assert len((root / "all.bin").read_bytes()) == 16 + 8 * 800
+
+    # Damaged sample files are refused.
+    samples = root / "sampled/chunk_0_samples.bin"
+    kept = samples.read_bytes()
+    run(chunk, "merge", "sampled/manifest.txt", "-o", "sampled.bin", "--merge-samples", "samples.bin")
+    merged = (root / "samples.bin").read_bytes()
+    assert (len(merged) - 32) % 16 == 0 and struct.unpack_from("<Q", merged, 24)[0] > 0
+    samples.write_bytes(kept[:-5])
+    assert "damaged" in run(chunk, "merge", "sampled/manifest.txt", "-o", "sampled.bin", "--merge-samples",
+                            "samples.bin", "--delete", fails=True)
+    assert part.exists() and (root / "samples.bin").read_bytes() == merged
+    samples.write_bytes(kept)
+
     # A cut-off chunk stays "in progress" until it is asked for.
     status = root / "sampled/status.txt"
     lines = status.read_text().splitlines()
@@ -168,6 +211,7 @@ with tempfile.TemporaryDirectory() as folder:
     saved = (root / "cp.bin").read_bytes()
     assert len(saved) == 32 and struct.unpack_from("<QQ", saved) == (total, total)
     whole = (root / "r.bin").read_bytes()
+    assert "already finished" in run(batch, "units.txt", *args, "-r") and (root / "r.bin").read_bytes() == whole
 
     def cut(done=600):
         (root / "cp.bin").write_bytes(struct.pack("<Q", done) + saved[8:])
@@ -178,7 +222,7 @@ with tempfile.TemporaryDirectory() as folder:
     resumed = (root / "r.bin").read_bytes()
     assert len(resumed) == len(whole) and resumed[:16 + 4800] == whole[:16 + 4800]
     other = [list(u) for u in UNITS]
-    other[3][4] += 1
+    other[3][1] += 1                             # one more model, and so one more of each weapon
     (root / "other.txt").write_text(units_text(other), encoding="utf-8")
     cut()
     assert "No valid checkpoint" in run(batch, "other.txt", *args, "-r")
@@ -200,6 +244,28 @@ with tempfile.TemporaryDirectory() as folder:
     score = {f"Unit{u}": v[1] / v[0] for u, v in expected.items()}
     order = sorted(score, key=score.get)
     assert all(fwd[a] <= fwd[b] + 25 for a, b in zip(order, order[1:])), (score, fwd)
+
+    # The text table has the record of every unit, too.
+    text = run(analyze, "elo-iter", "e.bin", "units.txt")
+    row = next(line.split() for line in text.splitlines() if line.startswith("1 "))
+    assert row[4].endswith("%") and int(row[5]) == 2 * (n - 1) * 20, text
+
+    # Two groups that met only in one lopsided pairing: 200 wins between units 1 and 3, all
+    # else even. The fit must match the exact optimum, where each rating's surplus is zero.
+    def played(a, b, winner):
+        return struct.pack("<II", a, b | winner << 20)
+    links = [played(a, b, k % 2) for a, b in ((0, 1), (2, 3)) for k in range(4000)] + [played(1, 3, 0)] * 200
+    (root / "links.bin").write_bytes(struct.pack("<4I", 0x42415453, 1, n, n) + b"".join(links))
+    run(analyze, "elo-iter", "links.bin", "units.txt", "elo.csv", "all")
+    with open(root / "elo.csv", newline="", encoding="utf-8") as f:
+        t = {int(r["unit_id"]): float(r["elo"]) * math.log(10) / 400 for r in csv.DictReader(f)}
+    sig = lambda d: 1 / (1 + math.exp(-d))
+    base = sum(t.values()) / 4
+    assert abs(4000 * (sig(t[0] - t[1]) - 0.5)) + abs(4000 * (sig(t[2] - t[3]) - 0.5)) < 3, t
+    # The two groups together: the virtual matches pull back as hard as the 200 wins push.
+    push = 200 * (1 - sig(t[1] - t[3]))
+    pull = sum(2 * sig(t[u] - base) - 1 for u in (0, 1))
+    assert abs(push - pull) < 0.1, (t, push, pull)
 
     # Games won in one pairing count past 255.
     run(batch, "units.txt", "-q", "-t", "2", "-n", "400", "-b", "20000", "-o", "many.bin")

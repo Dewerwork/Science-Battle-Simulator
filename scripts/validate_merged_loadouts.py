@@ -393,7 +393,7 @@ def validate_completeness(source: List[UnitEntry], reduced: List[UnitEntry]) -> 
 
 
 def validate_orphans(source: List[UnitEntry], reduced: List[UnitEntry]) -> ValidationResult:
-    """Check for units in reduced that don't exist in source."""
+    """Check for units and loadouts in reduced that don't exist in source, or not at that price."""
     source_names = set(entry.base_name for entry in source)
 
     reduced_counts = defaultdict(int)
@@ -409,10 +409,30 @@ def validate_orphans(source: List[UnitEntry], reduced: List[UnitEntry]) -> Valid
                 'Issue': 'Not found in source file (orphaned)'
             })
 
+    # Every kept loadout must play like one of the source, and cost as much as the cheapest of those.
+    if not orphans:
+        cheapest: Dict[str, int] = {}
+        for entry in source:
+            key = play_key(entry)
+            cheapest[key] = min(entry.points, cheapest.get(key, entry.points))
+        wrong: Dict[Tuple[str, str], int] = defaultdict(int)
+        for entry in reduced:
+            price = cheapest.get(play_key(entry))
+            if price is None:
+                wrong[entry.base_name, 'have no equal in the source file'] += 1
+            elif price != entry.points:
+                wrong[entry.base_name, 'have another price than the cheapest one that plays the same'] += 1
+        for (name, issue), count in wrong.items():
+            orphans.append({
+                'Unit Name': name,
+                'Reduced Count': reduced_counts[name],
+                'Issue': f'{count} loadouts {issue}'
+            })
+
     return ValidationResult(
         test_name='Orphan Detection',
         passed=len(orphans) == 0,
-        pass_count=len(reduced_counts) - len(orphans),
+        pass_count=len(reduced_counts) - len({o['Unit Name'] for o in orphans}),
         fail_count=len(orphans),
         severity='Critical',
         failures=orphans

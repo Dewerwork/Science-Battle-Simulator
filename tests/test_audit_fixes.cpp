@@ -474,6 +474,98 @@ struct P2Scenarios {
         check("and is used there", !s.view(true).modifiers().has_rule(RuleId::Rending));
     }
 
+    // Found by the review of the small fixes.
+    void fourth_review() {
+        const auto prefers = [&](const char* rules, const char* weapon, const char* foe, const char* stats = "Q3+ D4+") {
+            const Unit a = one(rules, weapon, stats), b = one(foe, "Fist (A1)");     // the state points at them
+            s.init(a, b);
+            return RegistryCombatResolver::prefers_ap(s.view(true), s.view(false), true);
+        };
+        check("AP(+1) is picked where it helps", prefers("Versatile Expert, Tough(3)", "Blade (A4)", "Tough(3)"));
+        check("but not when Fortified takes it off again", !prefers("Versatile Expert, Tough(3)", "Blade (A4)", "Tough(3), Fortified"));
+        check("nor +1 to hit where a 6 is needed anyway",
+              prefers("Versatile Expert, Tough(3)", "Blade (A4)", "Tough(3), Dodge", "Q6+ D4+"));
+        for (const bool elusive : {false, true}) {
+            const Unit a = one("Tough(3)", "24\" Gun (A4)", "Q5+ D4+");
+            const Unit b = one(elusive ? "Tough(3), Versatile Defense, Changebound" : "Tough(3), Versatile Defense", "Fist (A1)");
+            s.init(a, b);
+            check("Versatile Defense: harder to hit only helps while it can", RegistryCombatResolver::harder_to_hit(s.view(true), s.view(false), false) == !elusive);
+        }
+
+        // Ten models, one Plasma, nine Rifles: the Plasma kills its bearer, the Rifles stay.
+        const Unit team = unit("Squad [10] Q4+ D4+ | 100pts | Fearless", "9x 24\" Rifle (A1), 24\" Plasma (A60, Hazardous), 10x Fist (A1)");
+        const Unit post = one("Tough(200)", "Fist (A1)");
+        s.init(team, post);
+        auto x = s.view(true);
+        u8 rifle = 0, plasma = 0, fist = 0;
+        for (u8 w = 0; w < team.weapon_count; ++w)
+            (team.weapons[w].name.view() == "Rifle" ? rifle : team.weapons[w].name.view() == "Plasma" ? plasma : fist) = w;
+        shoot(x, s.view(false));
+        check("a gunner killed by Hazardous takes only its own gun along",
+              x.alive_count() == 9 && x.armed(rifle, 9) == 9 && !x.armed(plasma, 9) && x.armed(fist, 9) == 9);
+        check("later losses take the others", x.armed(rifle, 4) == 4 && !x.armed(plasma, 4) && x.armed(fist, 4) == 4);
+
+        // Vanguard moves as soon as the unit is deployed, Scouts come last and keep away.
+        const Unit van = one("Tough(12), Vanguard", "Blade (A4)"), scout = one("Tough(12), Scout", "Blade (A4)");
+        const Unit guns = one("Tough(12), Vanguard", "24\" Gun (A4)"), plain = one("Tough(12)", "Blade (A4)");
+        const auto placed = [&](const Unit& a, const Unit& b) {
+            s.init(a, b);
+            DeploymentProcessor::apply_deployment(s, a, b);
+            return std::pair<int, int>(s.pos_a, s.pos_b);
+        };
+        check("a Scout keeps over 9\" away from Vanguard", placed(van, scout).first == -3 && s.pos_b >= 7 && s.pos_b < 12);
+        const auto turned = placed(scout, van);
+        check("also when it goes first", turned.second <= 12 && turned.second - turned.first >= 10 && turned.first <= -3);
+        check("two Scouts may stand closer", placed(scout, scout).first == -3);
+        check("Vanguard shooters stay at range", placed(guns, plain).first == -12 && placed(van, plain).first == -3);
+
+        const Unit dasher = one("Tough(12), Dash", "Blade (A1)", "Q6+ D6+"), brute = one("Tough(200)", "Fist (A12, Reliable)");
+        int moved = 0, stunned = 0;
+        for (int i = 0; i < 300; ++i) {
+            s.init(dasher, brute);
+            s.pos_a = -11; s.pos_b = -5;
+            game.activate_unit(true);
+            if (!s.view(true).is_shaken() || s.view(true).is_out_of_action()) continue;
+            ++stunned;
+            moved += s.state_a.dashed;
+        }
+        check("a unit Shaken in its own activation does not Dash", stunned > 5 && !moved, std::to_string(stunned));
+
+        const Unit copy = one("Tough(12), Reinforcement", "Blade (A4)");
+        s.init(copy, plain);
+        s.view(true).rout();
+        s.next_round();
+        s.reinforce(true);
+        check("a unit that came back as a copy is not lost", s.present(true) && !s.out_round_a);
+
+        // A spell at one model rolls against that model's own Defense.
+        SpellDef bolt;
+        bolt.effect_type = SpellEffectType::DirectDamage;
+        bolt.target_type = SpellTargetType::EnemyDirect;
+        bolt.hits = 6;
+        bolt.range = 18;
+        bolt.target_model = true;
+        const Unit guards = unit("Guard [5] Q4+ D5+ | 100pts | 3x Defense(2), Tough(20)", "5x Fist (A1)");
+        expect("a spell at one model without a shield", loss(one("Caster(1), Tough(3)", "Fist (A1)"), guards, [&](UnitView a, UnitView b) {
+            SpellCastResult result;
+            game.spell_caster_.apply_spell_effect(a, b, bolt, result, true, 6);
+        }), 6 * 4 / 6.);
+
+        SpellDef slow, slower;
+        slow.effect_type = slower.effect_type = SpellEffectType::Movement;
+        slow.target_type = slower.target_type = SpellTargetType::EnemyDirect;
+        slow.speed = slower.speed = -2;
+        s.init(plain, plain);
+        s.state_b.speed_spell = 2;
+        auto a = s.view(true), b = s.view(false);
+        SpellCastResult result;
+        game.spell_caster_.apply_spell_effect(a, b, slow, result, true, 6);
+        check("speed effects add up", s.state_b.speed_spell == 0);
+        game.spell_caster_.apply_spell_effect(a, b, slower, result, true, 6);
+        game.spell_caster_.apply_spell_effect(a, b, slower, result, true, 6);
+        check("but one spell counts once", s.state_b.speed_spell == -2);
+    }
+
     void order_of_play() {
         const Unit fighter = one("Tough(12)", "Blade (A4)"), post = one("Tough(12), Immobile", "Fist (A1)");
         s.init(post, fighter);
@@ -536,6 +628,7 @@ struct P2Scenarios {
 
     int run() {
         initialize_faction_rules();
+        fourth_review();
         attacks();
         automatic_hits();
         takedown();

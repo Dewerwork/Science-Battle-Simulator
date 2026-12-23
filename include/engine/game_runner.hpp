@@ -756,7 +756,7 @@ private:
             unit.modifiers().use(RuleId::EnhancedScurry);
         }
         if (unit.has_rule(RuleId::Dash) && !unit.state->dashed && state_.present(is_unit_a) &&
-            action != ActionType::Rally && !unit.has_rule(RuleId::Immobile) && !state_.in_melee) {
+            action != ActionType::Rally && !unit.is_shaken() && !unit.has_rule(RuleId::Immobile) && !state_.in_melee) {
             unit.state->dashed = true;
             const i8 from = is_unit_a ? state_.pos_a : state_.pos_b;
             const int d = 1+(dice_.roll_d6()+1)/2;
@@ -863,6 +863,7 @@ private:
         u8 move_speed = state_.get_move_speed(*unit.unit,is_unit_a);
         travel(is_unit_a, move_speed, false);
         unit.state->speed_spell = unit.state->advance_spell = 0;
+        unit.state->speed_from = nullptr;
 
         if (logger_) {
             logger_->on_movement(is_unit_a, "advance", from_pos, my_pos,
@@ -913,6 +914,7 @@ private:
             *unit.unit, nullptr, MovementContext::MoveType::RUSH);
         travel(is_unit_a, GameState::movement_limit(*unit.unit,*unit.state, move_speed+2*(unit.state->speed_spell+GameState::enhanced_speed(*unit.unit,*unit.state))+unit.state->rush_spell), true);
         unit.state->speed_spell = unit.state->rush_spell = 0;
+        unit.state->speed_from = nullptr;
         prepare_faction(is_unit_a, true);
         auto enemy = state_.view(!is_unit_a);
         if (state_.present(!is_unit_a)) cast(unit,enemy,state_.distance_between(),is_unit_a);
@@ -940,6 +942,7 @@ private:
         i8& enemy_pos = is_unit_a ? state_.pos_b : state_.pos_a;
 
         unit.state->speed_spell = 0;
+        unit.state->speed_from = nullptr;
         approach = my_pos < enemy_pos ? -1 : 1;
         // Move into contact
         i8 from_pos = my_pos;
@@ -1469,9 +1472,7 @@ private:
     }
 
     void log_deployment_rules(const Unit& unit, bool is_unit_a, i8 old_pos, i8 new_pos) {
-        // Check rules in SAME ORDER as calculate_starting_position (Ambush first!)
-        if (unit.has_rule(RuleId::Ambush)) {
-            // Ambush units start in reserve - log that they're set aside
+        if (is_unit_a ? state_.unit_a_in_reserve : state_.unit_b_in_reserve) {
             logger_->on_deployment_rule(is_unit_a, "Ambush", old_pos, new_pos,
                                         "set_aside_in_reserve_deploys_round_2+");
         } else if (unit.has_rule(RuleId::Scout)) {

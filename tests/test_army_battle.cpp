@@ -323,8 +323,25 @@ struct ArmyScenarios {
         mine(0).arrived = true;
         CHECK(game->has_move(0) && !game->s_.off_table(mine(1)));
         const Plan leave{Plan::ADVANCE, {mine(0).at.x, mine(0).at.y + 5}, -1, 0};
+        const auto start = game->s_.units;
         game->activate(1, &leave);
         CHECK(mine(1).carrier < 0 && mine(1).arrived);
+        game->s_.units = start;                      // the same if the transport is destroyed
+        game->inflict(foe(), 0, 6);
+        CHECK(mine(0).out() && mine(1).carrier < 0 && mine(1).arrived);
+
+        // Charging out of a transport, a unit doesn't end on top of others.
+        set(army({unit(1, "Tough(6), Transport(11)", "CCW (A1)"), unit(10, "Furious", "10x CCW (A4, AP(2))"), unit(10, "Fearless", "10x CCW (A1)")}),
+            army({unit(5, "Fearless", "5x 24\" Gun (A4)", "Q4+ D6+")}));
+        mine(1).carrier = 0;
+        mine(0).at = {36, 20};
+        theirs().at = {36, 26.5};
+        mine(2).at = {5, 5};
+        const Plan out = game->ai_[0].best_plan(1, {0, 0, 0});
+        CHECK(out.kind == Plan::CHARGE);
+        mine(2).at = out.to;
+        const Plan other = game->ai_[0].best_plan(1, {0, 0, 0});
+        CHECK(other.kind != Plan::CHARGE || distance(other.to, mine(2).at) >= 0.7 * (mine(1).radius + mine(2).radius));
     }
 
     void hero_and_shields() {
@@ -487,6 +504,33 @@ struct ArmyScenarios {
         CHECK(ArmyState::advance_of(mine()) == 7);
         CHECK(about(average(4000, [&] { game->morale(0, foe(), false); return f64(mine().state.is_shaken()); }), 0, 0.001));   // nobody fell
         CHECK(mine().target_unit().has_rule(RuleId::Banner));
+        // They, and auras, are gone with the part that had them.
+        for (const bool squad_has : {true, false}) {
+            const std::string with = "Musician, Banner, Stealth Aura";
+            joined(unit(5, squad_has ? with : "Fearless", "5x CCW (A1)"), unit(1, squad_has ? "Hero" : "Hero, " + with, "CCW (A1)"), foes);
+            CHECK(ArmyState::advance_of(mine()) == 7 && mine().target_unit().has_rule(RuleId::Stealth));
+            for (u8 m = squad_has ? 0 : 5; m < (squad_has ? 5 : 6); ++m) mine().state.apply_wound_to_model(m, 1);
+            game->s_.refresh(mine());
+            CHECK(mine().alive[squad_has ? 0 : 1] == 0 && mine().alive[squad_has ? 1 : 0]);
+            CHECK(ArmyState::advance_of(mine()) == 6 && !mine().target_unit().has_rule(RuleId::Banner) && !mine().target_unit().has_rule(RuleId::Stealth));
+        }
+        // A Reinforcement copy is a new unit: nothing that lay on the old one stays.
+        set(army({unit(5, "Reinforcement", "5x CCW (A1)")}), army(foes));
+        mine().precision_target = mine().casting_buff = true;
+        mine().piercing_tags = mine().spell_range = 2;
+        mine().spell_ap = 1;
+        mine().destroyed = 40;
+        game->inflict(foe(), 0, 5);
+        CHECK(mine().returning);
+        game->arrive(0, true);
+        CHECK(mine().on_table() && mine().copy && !mine().returning && mine().left == 5 && mine().lost == 100 && mine().destroyed == 40);
+        CHECK(!mine().precision_target && !mine().casting_buff && !mine().piercing_tags && !mine().spell_range && !mine().spell_ap);
+        // Surprise Attack can kill the unit it was about to charge: then it plans again.
+        set(army({unit(1, "Tough(6), Surprise Attack(60)", "CCW (A4)")}), army({unit(1, "Fearless", "CCW (A1)")}));
+        theirs().at = {10, 15};
+        const Plan charge{Plan::CHARGE, {10, 13.5}, int(foe()), 0};
+        game->activate(0, &charge);
+        CHECK(theirs().out() && distance(mine().at, charge.to) > 0.5);
         // Steadfast: most models, and Reanimation: all of them, Shaken or not.
         joined(unit(5, "Steadfast", "5x CCW (A1)"), unit(1, "Hero", "CCW (A1)"), foes);
         CHECK(mine().most_have(RuleId::Steadfast));
@@ -653,6 +697,22 @@ struct ArmyScenarios {
         CHECK(mine().state.spell_tokens == 0 && mine().state.caster_value == 5);
         game->start_round(0);
         CHECK(mine().state.spell_tokens == 5);
+
+        // Hazardous spells wound the caster himself.
+        SpellDef risky;
+        risky.wording = "12 hits with Hazardous";
+        risky.effect_type = SpellEffectType::DirectDamage;
+        risky.target_type = SpellTargetType::EnemyDirect;
+        risky.hits = 12;
+        risky.range = 18;
+        joined(unit(5, "Tough(20)", "5x CCW (A1)"), unit(1, "Hero, Tough(50), Caster(2)", "CCW (A1)"), {unit(1, "Tough(200)", "CCW (A1)")});
+        const auto hurt = [&](int part, size_t from) {
+            return about(average(3000, [&] {
+                game->resolve_spell(risky, 0, from, foe(), *mine().part(1).unit);
+                return f64((part ? 50 : 100) - ArmyBattle::wounds_left(mine(), part));
+            }), part ? 2 : 0, 0.08);
+        };
+        CHECK(hurt(1, 0) && hurt(0, 0));
 
         // Only spells that say so need line of sight.
         int seen = 0, blind = 0, marks = 0;

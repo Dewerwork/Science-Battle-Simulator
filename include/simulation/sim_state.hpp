@@ -96,6 +96,8 @@ struct UnitSimState {
     u32 single_use_events = 0;  // SingleUseEvent bits raised by the resolver since the last check
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
     std::array<u8, MAX_WEAPONS_PER_MODEL * 2> weapons_lost{};  // copies lost with the models their Hazardous rule killed
+    std::array<u8, 2> gunners_lost{};   // and those models, of a squad and of the Hero in it
+    const void* speed_from = nullptr;   // the spell last added to speed_spell
     TableState table;
 
     // Spell casting state (Caster(X) rule)
@@ -124,6 +126,8 @@ struct UnitSimState {
         defense_penalty_spent = false;
         forget_attack();
         weapons_lost = {};
+        gunners_lost = {};
+        speed_from = nullptr;
         shooting_ap = 0;
         single_use_events = 0;
         scourge = 0;
@@ -148,6 +152,8 @@ struct UnitSimState {
         ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
         weapons_lost = {};
+        gunners_lost = {};
+        speed_from = nullptr;
         forget_attack();
         // Note: caster_value is preserved from init_from, tokens reset at round start
         spell_tokens = 0;
@@ -309,9 +315,12 @@ struct UnitView {
     // on the models removed last, and nobody uses the weapons of the dead.
     u8 armed(u8 weapon, u8 alive) const {
         const Weapon& w = unit->weapons[weapon];
-        const u8 held = w.held(alive, state->table.on ? state->table.crew : unit->model_count);
-        const u8 lost = state->weapons_lost[weapon];
-        return lost ? std::min<u8>(held, static_cast<u8>(w.count - std::min(w.count, lost))) : held;
+        const u8 crew = state->table.on ? state->table.crew : unit->model_count;
+        const u8 gunners = state->gunners_lost[state->table.on && state->table.first];
+        if (!gunners || !crew) return w.held(alive, crew);
+        // A Hazardous gun killed its own bearer, so not the next in line: the others keep theirs.
+        const int held = w.held(static_cast<u8>(std::min<int>(crew, alive + gunners)), crew) - state->weapons_lost[weapon];
+        return static_cast<u8>(std::clamp(held, 0, (w.count + crew - 1) / crew * alive));
     }
     u8 bearers(RuleId id) const { return unit->bearers(id, state->alive_count); }
     // For rules of "a unit where most models have this rule".

@@ -748,38 +748,64 @@ public:
         for (const auto& r : compact_extended_results_) add(r.unit_a_id, r.unit_b_id, r.winner());
         for (const auto& r : results_) add(r.unit_a_id, r.unit_b_id, r.winner);
 
-        struct Pair { u32 a, b; f64 n; };
+        struct Pair { u32 a, b; f64 n, w; };   // w: curvature between the two
         std::vector<Pair> pairs;
         pairs.reserve(met.size());
         for (const auto& [key, n] : met)
-            pairs.push_back({static_cast<u32>(key >> 32), static_cast<u32>(key), static_cast<f64>(n)});
+            pairs.push_back({static_cast<u32>(key >> 32), static_cast<u32>(key), static_cast<f64>(n), 0});
         met.clear();
 
-        // Newton's method with the diagonal of the curvature, doubled: a step in all
-        // ratings together can't overshoot. Strengths are natural logs.
+        // Newton's method. Each step solves its linear system with conjugate gradients, which
+        // also settles groups of units that hardly met each other. Strengths are natural logs.
         const size_t n = ids.size();
-        std::vector<f64> t(n), gradient(n), curve(n);
+        std::vector<f64> t(n), gradient(n), own(n), curve(n), step(n), left(n), way(n), bent(n);
         for (size_t i = 0; i < n; ++i) t[i] = std::log((score[i] + 1) / (played[i] - score[i] + 1));
-        for (int round = 0; round < 2000; ++round) {
+        for (int round = 0; round < 100; ++round) {
             for (size_t i = 0; i < n; ++i) {
                 const f64 q = 1 / (1 + std::exp(-t[i]));
                 gradient[i] = score[i] + 1 - 2 * q;
-                curve[i] = 2 * q * (1 - q);
+                own[i] = curve[i] = 2 * q * (1 - q);
             }
-            for (const auto& p : pairs) {
+            for (auto& p : pairs) {
                 const f64 q = 1 / (1 + std::exp(t[p.b] - t[p.a]));
                 gradient[p.a] -= p.n * q;
                 gradient[p.b] -= p.n * (1 - q);
-                curve[p.a] += p.n * q * (1 - q);
-                curve[p.b] += p.n * q * (1 - q);
+                p.w = p.n * q * (1 - q);
+                curve[p.a] += p.w;
+                curve[p.b] += p.w;
+            }
+            f64 size = 0;
+            for (size_t i = 0; i < n; ++i) {
+                step[i] = 0;
+                left[i] = gradient[i];
+                way[i] = left[i] / curve[i];
+                size += left[i] * way[i];
+            }
+            const f64 enough = size * 1e-16;
+            for (int k = 0; k < 500 && size > enough && size > 1e-30; ++k) {
+                for (size_t i = 0; i < n; ++i) bent[i] = own[i] * way[i];
+                for (const auto& p : pairs) {
+                    const f64 d = p.w * (way[p.a] - way[p.b]);
+                    bent[p.a] += d;
+                    bent[p.b] -= d;
+                }
+                f64 along = 0;
+                for (size_t i = 0; i < n; ++i) along += way[i] * bent[i];
+                const f64 far = size / along;
+                f64 next = 0;
+                for (size_t i = 0; i < n; ++i) {
+                    step[i] += far * way[i];
+                    left[i] -= far * bent[i];
+                    next += left[i] * left[i] / curve[i];
+                }
+                for (size_t i = 0; i < n; ++i) way[i] = left[i] / curve[i] + next / size * way[i];
+                size = next;
             }
             f64 largest = 0;
-            for (size_t i = 0; i < n; ++i) {
-                const f64 step = std::clamp(gradient[i] / (2 * curve[i]), -1.0, 1.0);
-                t[i] += step;
-                largest = std::max(largest, std::abs(step));
-            }
-            if (largest < 1e-6) break;
+            for (f64 s : step) largest = std::max(largest, std::abs(s));
+            const f64 scale = largest > 1 ? 1 / largest : 1;      // not too far at once
+            for (size_t i = 0; i < n; ++i) t[i] += scale * step[i];
+            if (largest < 1e-7) break;
         }
         f64 mean = 0;
         for (f64 v : t) mean += v / static_cast<f64>(n);
@@ -1160,10 +1186,10 @@ public:
                         << r.total_objective_rounds << ","
                         << r.underdog_wins << ","
                         << r.underdog_matchups << ","
-                        << r.underdog_win_rate() << ","
+                        << (r.small_counts_fit() ? std::to_string(r.underdog_win_rate()) : "") << ","
                         << r.overdog_wins << ","
                         << r.overdog_matchups << ","
-                        << r.overdog_win_rate() << "\n";
+                        << (r.small_counts_fit() ? std::to_string(r.overdog_win_rate()) : "") << "\n";
                     rows_written++;
                 }
             }

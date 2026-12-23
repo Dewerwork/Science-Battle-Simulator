@@ -5,8 +5,8 @@ Reduce unit loadouts by merging loadouts the simulator plays identically.
 Two loadouts share a bucket only if they have the same faction, unit, Quality,
 Defense, model count, special rules and weapon profiles (exact range, attacks,
 AP, weapon rules and how many models carry each). Names of weapons and the
-order of rules don't matter. Rules the unit parser skips as no-ops (Transport,
-Ignores Cover, ...) are ignored here too.
+order of rules don't matter. Rules the unit parser skips as no-ops are ignored
+here too, except those the full game uses (Transport, Ignores Cover, ...).
 
 Earlier versions also merged 9" with 12" weapons (range buckets), Flying with
 Strider, Scout with Ambush, Stealth with Shrouded, and dropped Hero/Fearless/

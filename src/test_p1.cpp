@@ -314,7 +314,7 @@ struct P1Scenarios {
         b = make_unit("Scout");
         state.init(a,b);
         DeploymentProcessor::apply_deployment(state,a,b);
-        CHECK(state.pos_a == -3 && state.pos_b == 12);   // the Scout can shoot from where it is
+        CHECK(state.pos_a == -12 && state.pos_b == 12);  // both can shoot from where they are
         for (bool shot : {false,true}) {
             a = make_unit(shot ? "Ambushing Piercing Shot" : "Infiltrating Precision Strike");
             b = make_unit();

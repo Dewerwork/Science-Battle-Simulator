@@ -109,7 +109,7 @@ def read_aggregated(path: Path) -> pd.DataFrame:
         sys.exit(f"{path}: format version {version}; this suite needs the aggregated "
                  "format (batch_sim -A)")
     assert struct.calcsize(AGG_FORMAT) == 128
-    rows, both_seats = [], True
+    rows, both_seats, overflow = [], True, False
     for i in range(count):
         t = struct.unpack_from(AGG_FORMAT, data, 16 + 128 * i)
         (uid, pts, seats, n, wins, losses, draws, gwon, glost,
@@ -118,6 +118,9 @@ def read_aggregated(path: Path) -> pd.DataFrame:
             continue
         both_seats = both_seats and seats == 2
         br, dog = t[16:28], t[28:32]
+        if n > 65535:             # these 16-bit counters have started over
+            br, dog = (0,) * 12, (0,) * 4
+            overflow = True
         row = dict(unit_id=uid, points_bin=pts, matchups=n, wins=wins, losses=losses,
                    draws=draws, games_won=gwon, games_lost=glost,
                    wounds_dealt=wd / n, wounds_received=wr / n,
@@ -130,6 +133,9 @@ def read_aggregated(path: Path) -> pd.DataFrame:
         rows.append(row)
     print(f"Results: {count} units, {opponents} opponents each")
     table = pd.DataFrame(rows)
+    if overflow:
+        print("Note: some units have over 65,535 matches, more than the file's cost-bracket and underdog "
+              "counters can hold, so those figures are left blank for them.")
     if not both_seats:
         print("Note: this file counts every unit in the first seat only, which moves win rates "
               "by up to 4 points. Run batch_sim -A again to count both seats.")
@@ -687,7 +693,7 @@ def analyse(df: pd.DataFrame, out: Path, matches: int) -> dict:
     counts = all_rules.value_counts()
     common = [k for k, n in counts.items() if MIN_GROUP <= n <= len(df) - MIN_GROUP]
     dummies = pd.DataFrame({f"{kind}:{r}": (df.unit_rules if kind == "unit" else df.weapon_rules)
-                            .map(lambda rs, r=r: r in rs).astype(float) for kind, r in common})
+                            .map(lambda rs, r=r: r in rs).astype(float) for kind, r in common}, index=df.index)
     controls = pd.get_dummies(df.sim_class, drop_first=True, dtype=float)
     controls["quality"] = df.quality
     controls["defense"] = df.defense
@@ -712,7 +718,9 @@ def analyse(df: pd.DataFrame, out: Path, matches: int) -> dict:
                           adjusted_effect_pp=coef[j], adjusted_se=se[j],
                           mean_points_with=df.points[mask].mean(),
                           win_rate_with=df.win_rate[mask].mean()))
-    rules_df = pd.DataFrame(rules).sort_values("adjusted_effect_pp", ascending=False)
+    rules_df = pd.DataFrame(rules, columns=[      # none on a small roster
+        "rule", "applies_to", "units", "value_with_pp", "value_without_pp", "raw_difference_pp", "ci_low", "ci_high",
+        "adjusted_effect_pp", "adjusted_se", "mean_points_with", "win_rate_with"]).sort_values("adjusted_effect_pp", ascending=False)
     rules_df["significant"] = (rules_df.adjusted_effect_pp.abs() > 1.96 * rules_df.adjusted_se)
     rules_df.round(2).to_csv(out / "rule_effects.csv", index=False)
 

@@ -326,26 +326,28 @@ private:
                     const u32 expected = (hits * static_cast<u32>(std::clamp(enemy.defense() + (hazardous ? std::max<int>(rules.ap, 4) : rules.ap) - 1, 1, 5)) + 3) / 6;
                     const i8 target = spell.target_model ? resolver.select_model(enemy,false,deadly,expected) : i8(-1);
                     const bool far = distance * 2 > spell.range;
-                    const bool tough = RegistryCombatResolver::tough_majority(enemy);
+                    // "Resolved as if the target was a unit of [1]": its own Defense and Tough.
+                    const u8 defense = target < 0 ? enemy.defense() : RegistryCombatResolver::defense_of_model(enemy, u8(target));
+                    const bool tough = target < 0 ? RegistryCombatResolver::tough_majority(enemy) : enemy.unit->models[size_t(target)].tough >= 3;
                     const bool weakened = enemy.is_shaken() || enemy.is_fatigued();
-                    // "Resolved as if the target was a unit of [1]": half its Tough counts.
                     const bool above_half = target >= 0
                         ? 2 * enemy.model_remaining_wounds(static_cast<u8>(target)) > enemy.unit->models[size_t(target)].tough
                         : enemy.above_half_for_decimate();
                     int ap = hazardous ? std::max<int>(rules.ap, 4) : rules.ap;
                     ap += 2 * (has("Purge") && weakened);
                     ap += 2 * (has("Disintegrate") && tough);
-                    ap += 2 * (has("Puncture") && enemy.defense() <= 3);
+                    ap += 2 * (has("Puncture") && defense <= 3);
                     ap += has("Pierce") && far;
                     ap += has("Destructive") && above_half;
                     ap += has("Demolish") && enemy.state->table.on && enemy.state->table.near_terrain;
 
                     RegistryCombatResolver::AutomaticHits blow;
                     blow.spell = true;
+                    blow.defense = defense;
                     blow.ignores_bonuses = has("Pierce");
                     blow.reroll_sixes = rules.has_bane || (rules.has_smash && far) || has("Lacerate") ||
                         (has("Decimate") && above_half);
-                    if ((has("Fragment") && enemy.defense() >= 4) || (has("Obliterate") && tough) || (has("Reap") && weakened))
+                    if ((has("Fragment") && defense >= 4) || (has("Obliterate") && tough) || (has("Reap") && weakened))
                         blow.reroll_min = 4;
                     const AttackScope one_spell(*caster.state, *enemy.state);
                     blow.ap = static_cast<u8>(ap);
@@ -450,7 +452,11 @@ private:
                         enemy.state->push_pending = true;
                 } else {
                     auto* recipient = spell.targets_self() ? caster.state : enemy.state;
-                    if (spell.speed) recipient->speed_spell = spell.speed;
+                    // Adds to other effects, but the same spell doesn't stack with itself.
+                    if (spell.speed && (recipient->speed_from != &spell || !recipient->speed_spell)) {
+                        recipient->speed_spell = static_cast<i8>(recipient->speed_spell + spell.speed);
+                        recipient->speed_from = &spell;
+                    }
                     if (spell.advance) recipient->advance_spell = spell.advance;
                     if (spell.rush) recipient->rush_spell = spell.rush;
                 }

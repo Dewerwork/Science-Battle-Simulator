@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <iostream>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <functional>
@@ -78,6 +79,7 @@ struct CheckpointData {
     u32 units_b_count = 0;
     u64 fingerprint = 0;    // of the units and the result format, see run_fingerprint
     bool valid = false;
+    bool finished = false;  // this very run is already complete
 };
 
 // A resumed run must continue with the same units in the same order and the same
@@ -105,11 +107,15 @@ inline u64 run_fingerprint(const std::vector<Unit>& units_a, const std::vector<U
             text(u.name.view());
             text(u.faction.view());
             add(u.points_cost); add(u.quality); add(u.defense); add(u.model_count); add(u.total_wounds());
+            add(u.shield_count); add(u.shield_defense);
+            for (size_t i = 0; i < u.model_count; ++i) { add(u.models[i].tough); add(u.models[i].is_hero); }
+            for (const auto& c : u.carried) { add(static_cast<u64>(c.rule)); add(c.models); }
+            for (size_t i = 0; i < u.single_use_count; ++i) add(u.single_use[i]);
             rules(u);
             add(u.weapon_count);
             for (size_t i = 0; i < u.weapon_count; ++i) {
                 const auto& w = u.weapons[i];
-                add(w.range); add(w.attacks); add(w.ap);
+                add(w.count); add(w.range); add(w.attacks); add(w.ap);
                 rules(w);
             }
         }
@@ -464,6 +470,9 @@ struct AggregatedUnitResult {
         return total_matchups > 0 ? static_cast<f64>(total_models_lost) / total_matchups : 0.0;
     }
 
+    // The 16-bit counters (objectives, brackets, underdog, factions) start over at 65,536.
+    bool small_counts_fit() const { return total_matchups <= 65535; }
+
     f64 underdog_win_rate() const {
         return underdog_matchups > 0 ? 100.0 * underdog_wins / underdog_matchups : 0.0;
     }
@@ -699,16 +708,22 @@ struct AggregatedTable {
         one.merge_into(rows[row]);
     }
 
+    // Written next to the file and renamed, so a failed write leaves the previous file alone.
     static void write(const std::string& file, const std::vector<AggregatedUnitResult>& rows,
                       u32 opponents) {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        const std::string part = file + ".part";
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
         if (!out) throw std::runtime_error("Cannot open output file: " + file);
         // Version 5 = aggregated 128-byte format
         const u32 header[4] = {0x42415453, 5, static_cast<u32>(rows.size()), opponents};
         out.write(reinterpret_cast<const char*>(header), sizeof(header));
         out.write(reinterpret_cast<const char*>(rows.data()), rows.size() * sizeof(rows[0]));
-        out.flush();
-        if (!out) throw std::runtime_error("Cannot write output file: " + file);
+        out.close();
+        if (!out) {
+            std::filesystem::remove(part);
+            throw std::runtime_error("Cannot write output file: " + file);
+        }
+        std::filesystem::rename(part, file);
     }
 
 private:
@@ -817,9 +832,12 @@ public:
         if (data.total == expected_total &&
             data.units_a_count == units_a_count &&
             data.units_b_count == units_b_count &&
-            data.fingerprint == run_fingerprint(units_a, units_b, config_.format) &&
-            data.completed < data.total) {
-            data.valid = true;
+            data.fingerprint == run_fingerprint(units_a, units_b, config_.format)) {
+            data.valid = data.completed < data.total;
+            if (data.completed == data.total) {
+                std::ifstream results(config_.output_file, std::ios::binary | std::ios::ate);
+                data.finished = results && static_cast<u64>(results.tellg()) == 16 + data.total * config_.result_size();
+            }
         }
 
         return data;
@@ -861,6 +879,7 @@ public:
         // Check for resume
         if (try_resume) {
             CheckpointData checkpoint = check_checkpoint(units_a, units_b);
+            if (checkpoint.finished) return;      // don't replay over a good file
             if (checkpoint.valid) {
                 // Verify output file exists and has correct size
                 std::ifstream check_out(config_.output_file, std::ios::binary | std::ios::ate);
@@ -1000,6 +1019,7 @@ public:
                     if (current_completed - last_checkpoint >= config_.checkpoint_interval) {
                         last_checkpoint = current_completed;
                         out.flush();  // Only flush at checkpoints
+                        check_written(out);
                         write_checkpoint(current_completed, total_matchups,
                                         units_a.size(), units_b.size());
                     }
@@ -1032,8 +1052,9 @@ public:
                 default:
                     break;
             }
-            out.flush();
         }
+        out.flush();
+        check_written(out);
 
         // Final checkpoint (mark as complete)
         write_checkpoint(completed.load(), total_matchups, units_a.size(), units_b.size());
@@ -1170,6 +1191,10 @@ private:
         out.write(reinterpret_cast<const char*>(&version), sizeof(version));
         out.write(reinterpret_cast<const char*>(&a_count), sizeof(a_count));
         out.write(reinterpret_cast<const char*>(&b_count), sizeof(b_count));
+    }
+
+    void check_written(const std::ofstream& out) const {
+        if (!out) throw std::runtime_error("Cannot write output file: " + config_.output_file + " (disk full?)");
     }
 
     void write_checkpoint(u64 completed, u64 total, size_t units_a, size_t units_b) {

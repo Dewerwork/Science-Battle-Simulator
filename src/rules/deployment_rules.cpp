@@ -82,7 +82,7 @@ i8 DeploymentProcessor::calculate_starting_position(
     // Ambush: a unit that is set aside is not on the table
     // Return a special position indicating "off table"
     // The position will be set when the unit deploys from reserve
-    if (unit.has_rule(RuleId::Ambush) && unit.ai_type != AIType::Shooting) {
+    if (unit.has_rule(RuleId::Ambush) && unit.ai_type == AIType::Melee) {
         // Use a far position to indicate reserve (will be updated on deployment)
         // Unit A: -24 (far left), Unit B: +24 (far right)
         return is_unit_a ? -24 : 24;
@@ -145,15 +145,15 @@ static bool may_ambush(const Unit& u) {
     return u.has_rule(RuleId::Ambush) || u.has_rule(RuleId::RapidAmbush) || u.has_rule(RuleId::AmbushingPiercingShot);
 }
 
-// How many inches ahead of its zone a Scout is placed: a fighter as far as it goes, a shooter
-// just far enough to have the enemy in range. B, which acts second, stays out of the reach of
-// an enemy that would charge it if it can.
-static int scout_ahead(const GameState& state, bool is_unit_a) {
+// How many inches ahead a Scout, or a unit with Vanguard, is placed: a fighter as far as it
+// goes, a shooter just far enough to have the enemy in range. B, which acts second, stays out of
+// the reach of an enemy that would charge it if it can.
+static int placed_ahead(const GameState& state, bool is_unit_a) {
     const Unit& unit = *(is_unit_a ? state.unit_a_ptr : state.unit_b_ptr);
     const Unit& enemy = *(is_unit_a ? state.unit_b_ptr : state.unit_a_ptr);
     // An Immobile unit can't walk to the objective later.
     if (unit.has_rule(RuleId::Immobile) || (is_unit_a ? state.unit_b_in_reserve : state.unit_a_in_reserve)) return SCOUT_FORWARD;
-    const int gap = is_unit_a ? state.pos_b - STANDARD_DEPLOY_A : STANDARD_DEPLOY_B - state.pos_a;   // from the edge of its zone
+    const int gap = state.pos_b - state.pos_a;
     const bool shoots = unit.ai_type != AIType::Melee && unit.max_range > 0;
     int ahead = SCOUT_FORWARD;
     if (shoots) ahead = std::clamp(gap - state.get_effective_shooting_range(unit, is_unit_a), 0, int(SCOUT_FORWARD));
@@ -170,28 +170,36 @@ void DeploymentProcessor::apply_deployment(
     const Unit& unit_b)
 {
     // Setting a unit aside is optional ("may"). Fighters, and whoever may arrive over 3" away,
-    // come from reserve; shooters do better on the table from the start.
+    // come from reserve; units with guns do better on the table from the start.
     auto starts_off_table = [](const Unit& u) {
         if (u.has_rule(RuleId::Infiltrate) || u.has_rule(RuleId::SurpriseAttack) || u.has_rule(RuleId::InfiltratingPrecisionStrike)) return true;
-        return u.ai_type != AIType::Shooting && may_ambush(u);
+        return u.ai_type == AIType::Melee && may_ambush(u);
     };
     state.unit_a_in_reserve = starts_off_table(unit_a);
     state.unit_b_in_reserve = starts_off_table(unit_b);
 
-    // Calculate and apply starting positions. Scouts come last, A's before B's.
-    state.pos_a = calculate_starting_position(unit_a, true);
-    state.pos_b = calculate_starting_position(unit_b, false);
-    if (!state.unit_a_in_reserve && unit_a.has_rule(RuleId::Scout)) state.pos_a = static_cast<i8>(STANDARD_DEPLOY_A + scout_ahead(state, true));
-    if (!state.unit_b_in_reserve && unit_b.has_rule(RuleId::Scout)) state.pos_b = static_cast<i8>(STANDARD_DEPLOY_B - scout_ahead(state, false));
-    // Vanguard and Fanatic use the closest legal point toward the objective.
-    if (!state.unit_a_in_reserve && unit_a.has_rule(RuleId::Fanatic)) {
-        const int limit = state.unit_b_in_reserve || unit_b.has_rule(RuleId::Fanatic) ? 0 : state.pos_b - 10;
-        state.pos_a = std::max<int>(state.pos_a,std::min({0,limit,state.pos_a+9}));
-    }
-    if (!state.unit_b_in_reserve && unit_b.has_rule(RuleId::Fanatic)) {
-        const int limit = state.unit_a_in_reserve ? 0 : state.pos_a + (unit_a.has_rule(RuleId::Fanatic) ? 1 : 10);
-        state.pos_b = std::min<int>(state.pos_b,std::max({0,limit,state.pos_b-9}));
-    }
+    state.pos_a = state.unit_a_in_reserve ? i8(-24) : STANDARD_DEPLOY_A;
+    state.pos_b = state.unit_b_in_reserve ? i8(24) : STANDARD_DEPLOY_B;
+
+    // Up to 9" toward the objective, over 9" away from the enemy unless that has `rule`, too.
+    auto place_ahead = [&](bool a, RuleId rule) {
+        if (!(a ? unit_a : unit_b).has_rule(rule)) return;
+        int ahead = std::min(placed_ahead(state, a), std::abs(a ? state.pos_a : state.pos_b));
+        if (!(a ? state.unit_b_in_reserve : state.unit_a_in_reserve) && !(a ? unit_b : unit_a).has_rule(rule))
+            ahead = std::min(ahead, state.pos_b - state.pos_a - 10);
+        if (ahead > 0) a ? state.pos_a = static_cast<i8>(state.pos_a + ahead) : state.pos_b = static_cast<i8>(state.pos_b - ahead);
+    };
+    // A places its unit first, then B. Scouts are deployed after all other units. Vanguard and
+    // Fanatic move a unit as soon as it is deployed.
+    for (const bool scouts : {false, true})
+        for (const bool a : {true, false}) {
+            const Unit& unit = a ? unit_a : unit_b;
+            if ((a ? state.unit_a_in_reserve : state.unit_b_in_reserve) || unit.has_rule(RuleId::Scout) != scouts) continue;
+            place_ahead(a, RuleId::Scout);
+            place_ahead(a, RuleId::Fanatic);
+        }
+    // Two units may not stand on the same spot.
+    if (state.pos_a == state.pos_b) state.pos_b = static_cast<i8>(state.pos_b + 1);
 }
 
 i8 DeploymentProcessor::calculate_ambush_position(

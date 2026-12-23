@@ -1190,17 +1190,36 @@ public:
         }
     }
 
+    // AP the target takes off every attack (Fortified, Guardian and the like).
+    static int ap_reduction(UnitView target) {
+        return target.most_have(RuleId::Fortified) +
+            (target.has_rule(RuleId::Guardian) ? 1 + target.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +
+            (target.has_rule(RuleId::FortifiedGrowth) ? target.state->growth / 2 : 0);
+    }
+    // The AP a weapon ends up with against this target, `more` added to its own.
+    static int ap_against(const Weapon& w, UnitView target, int more = 0) {
+        const int ap = (w.has_rule(RuleId::Hazardous) ? std::max<int>(w.ap, 4) : w.ap) + more;
+        if (w.has_rule(RuleId::Unstoppable)) return ap;
+        return std::max(0, ap - ap_reduction(target) - target.has_rule(RuleId::PiercingDebuff));
+    }
+    // What the target's own rules already take off rolls to hit it.
+    static int hard_to_hit(const Weapon& w, UnitView target, bool melee) {
+        if (w.has_rule(RuleId::Lock_On) || w.has_rule(RuleId::Unstoppable)) return 0;
+        const TableState& ground = target.state->table;
+        return (target.has_rule(RuleId::Changebound) && (stationary_target(target) || target.has_rule_with_modifiers(RuleId::EnhancedChangebound))) +
+            (melee && target.has_rule(RuleId::Dodge) && !target.is_fatigued()) + (ground.grounded_evasion && ground.near_terrain);
+    }
+
     // "Pick one effect: AP(+1), or +1 to hit rolls": the one that does more wounds with the
     // weapons about to be used.
     static bool prefers_ap(UnitView attacker, UnitView defender, bool melee) {
         const bool tired = melee && (attacker.is_fatigued() || attacker.is_shaken());
         f64 piercing = 0, precise = 0;
         each_weapon(attacker, melee, [&](const Weapon& w, f64 attacks) {
-            const int hit = tired ? 6 : w.has_rule(RuleId::Reliable) ? 2 : attacker.quality();
-            const int save = defender.defense() + (w.has_rule(RuleId::Hazardous) ? std::max<int>(w.ap, 4) : w.ap);
+            const int hit = tired ? 6 : (w.has_rule(RuleId::Reliable) ? 2 : attacker.quality()) + hard_to_hit(w, defender, melee);
             const f64 worth = attacks * std::max<int>(1, std::min(w.get_rule_value(RuleId::Blast), defender.alive_count()));
-            piercing += worth * success(hit) * failure(save + 1);
-            precise += worth * success(tired ? hit : hit - 1) * failure(save);
+            piercing += worth * success(hit) * failure(defender.defense() + ap_against(w, defender, 1));
+            precise += worth * success(tired ? hit : hit - 1) * failure(defender.defense() + ap_against(w, defender));
         });
         return piercing > precise;
     }
@@ -1214,14 +1233,14 @@ public:
             const bool tired = melee && (attacker.is_fatigued() || attacker.is_shaken());
             f64 dodging = 0, blocking = 0;
             each_weapon(attacker, melee, [&](const Weapon& w, f64 attacks) {
-                const int hit = tired ? 6 : w.has_rule(RuleId::Reliable) ? 2 : attacker.quality();
-                const int save = defender.defense() + (w.has_rule(RuleId::Hazardous) ? std::max<int>(w.ap, 4) : w.ap);
+                const int hit = tired ? 6 : (w.has_rule(RuleId::Reliable) ? 2 : attacker.quality()) + hard_to_hit(w, defender, melee);
+                const int save = defender.defense() + ap_against(w, defender);
                 const bool sure = tired || w.has_rule(RuleId::Unstoppable) || w.has_rule(RuleId::Lock_On);
                 const f64 worth = attacks * std::max<int>(1, std::min(w.get_rule_value(RuleId::Blast), defender.alive_count()));
                 dodging += worth * success(sure ? hit : hit + 1) * failure(save);
                 blocking += worth * success(hit) * failure(w.has_rule(RuleId::Pierce) ? save : save - 1);
             });
-            pick = dodging <= blocking ? Pick::HarderToHit : Pick::BetterDefense;
+            pick = dodging < blocking ? Pick::HarderToHit : Pick::BetterDefense;
         }
         return pick == Pick::HarderToHit;
     }
@@ -1316,6 +1335,7 @@ private:
             apply_wounds(unit, rolled * per_one, false, static_cast<i8>(model));
             if (!unit.model_is_alive(model) && weapon_index < unit.weapon_count()) {   // its gun is gone too
                 auto& lost = unit.state->weapons_lost;
+                ++unit.state->gunners_lost[ground.on && ground.first];
                 const u8 main = unit.unit->main_profile(weapon_index);
                 ++lost[main];
                 if (main != weapon_index) ++lost[weapon_index];
@@ -1684,10 +1704,7 @@ private:
         // Unstoppable ignores negative modifiers that are not from the attacker's own rules,
         // including the defender's AP reductions (Fortified, Guardian, Fortified Growth).
         // Piercing Debuff: in a 1v1 the debuffed enemy only ever attacks the bearer.
-        const int reduction = weapon.has_rule(RuleId::Unstoppable) ? 0 : defender.most_have(RuleId::Fortified) +
-            defender.has_rule(RuleId::PiercingDebuff) +
-            (defender.has_rule(RuleId::Guardian) ? 1 + defender.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +
-            (defender.has_rule(RuleId::FortifiedGrowth) ? defender.state->growth/2 : 0);
+        const int reduction = weapon.has_rule(RuleId::Unstoppable) ? 0 : ap_reduction(defender) + defender.has_rule(RuleId::PiercingDebuff);
         // It comes off the AP of a natural 6 as well.
         const u8 rending_ap = static_cast<u8>(std::max(0, int(ctx.effective_ap) + six_ap - reduction));
         ctx.effective_ap = static_cast<u8>(std::max(0, int(ctx.effective_ap) - reduction));
@@ -2543,6 +2560,7 @@ public:
         bool reroll_sixes = false;
         u8 reroll_min = 0;               // successful saves from this roll on are rerolled
         bool ignores_bonuses = false;    // Pierce
+        u8 defense = 0;                  // of the picked model, 0 for the unit's
         const UnitView* attacker = nullptr;
         struct Save { u8 ap; i8 modifier; };
     };
@@ -2551,9 +2569,7 @@ public:
         auto& state = *target.state;
         const TableState& ground = state.table;
         const bool stationary = stationary_target(target);
-        const int reduction = target.most_have(RuleId::Fortified) +
-            (target.has_rule(RuleId::Guardian) ? 1 + target.has_rule_with_modifiers(RuleId::EnhancedGuardian) : 0) +
-            (target.has_rule(RuleId::FortifiedGrowth) ? state.growth / 2 : 0);
+        const int reduction = ap_reduction(target);
         int bonus = 0;
         const bool shield_buff = target.modifiers().use(RuleId::Shielded);
         bonus += shield_buff || (!h.spell && target.has_rule(RuleId::Shielded));
@@ -2579,7 +2595,7 @@ public:
         if (h.melee) hits -= parry(target, hits);
         if (!hits) return {0, 0};
         const auto save = automatic_save(target, h);
-        return dice_.roll_defense_test_with_ones(hits, target.defense(), save.ap, save.modifier, h.reroll_sixes, h.reroll_min);
+        return dice_.roll_defense_test_with_ones(hits, h.defense ? h.defense : target.defense(), save.ap, save.modifier, h.reroll_sixes, h.reroll_min);
     }
 
     static constexpr u8 NO_WEAPON = 31;    // the index of attacks that no carried weapon makes

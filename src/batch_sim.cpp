@@ -214,6 +214,11 @@ int main(int argc, char* argv[]) {
     // Check for checkpoint to resume
     if (try_resume) {
         CheckpointData checkpoint = sim.check_checkpoint(parse_result.units, parse_result.units);
+        if (checkpoint.finished) {
+            std::cout << "\nThis run is already finished: " << config.output_file << "\n"
+                      << "Leave out -r to play it again.\n";
+            return 0;
+        }
         if (checkpoint.valid) {
             f64 percent = 100.0 * checkpoint.completed / checkpoint.total;
             std::cout << "\n*** RESUMING from checkpoint ***\n";

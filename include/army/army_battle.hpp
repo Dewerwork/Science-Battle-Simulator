@@ -347,17 +347,16 @@ private:
     void arrive(size_t i, bool copy) {
         auto& f = at(i);
         if (copy) {
-            f.lost += f.points();
-            const f64 destroyed = f.destroyed;
-            const int held = f.held;
-            f.buffs = f.marks = 0;
-            f.spell_marks.clear();
+            Fighter fresh;             // nothing that lay on the lost unit stays
+            fresh.kit = f.kit;
+            fresh.side = f.side;
+            fresh.done = f.done;
+            fresh.destroyed = f.destroyed;
+            fresh.lost = f.lost + f.points();
+            fresh.held = f.held;
+            fresh.copy = fresh.reserve = true;
+            f = fresh;
             reset(f);
-            f.destroyed = destroyed;
-            f.held = held;
-            f.copy = true;
-            f.returning = false;
-            f.reserve = true;
         }
         const f64 inches = f.all(infiltrates) && !copy ? 3 : 9;
         f.at = {-100, -100};
@@ -521,6 +520,7 @@ private:
             if (foe >= 0) {
                 const int x = f.value(RuleId::SurpriseAttack);
                 inflict(i, size_t(foe), automatic_hits(i, size_t(foe), dice_.roll_d6_target(u32(x), 2), 1, false));
+                if (at(size_t(foe)).out()) planned = nullptr;      // think again
             }
         }
         f.state.first_activation = false;
@@ -554,6 +554,7 @@ private:
         if (moving) {
             travel(i, plan.to);
             f.state.speed_spell = 0;
+            f.state.speed_from = nullptr;
             (plan.kind == Plan::ADVANCE ? f.state.advance_spell : f.state.rush_spell) = 0;
             using namespace army_detail;
             const int spent = SPEED_BUFF | SWIFT_BUFF | (plan.kind == Plan::ADVANCE ? RAPID_ADVANCE_BUFF : plan.kind == Plan::RUSH ? RAPID_RUSH_BUFF : 0);
@@ -1025,19 +1026,15 @@ private:
         const Unit& body = defender_unit(j, -1);
         UnitView on(&body, &g.state);
         if (spell.targets_self()) {                    // the friend gets what a duel gives the caster
-            const i8 slowed = std::min<i8>(0, g.state.speed_spell);     // a Speed Debuff still counts
             spells_.apply_spell_effect(on, on, spell, result, true, inches);
-            if (spell.speed) g.state.speed_spell = static_cast<i8>(g.state.speed_spell + slowed);
             return;
         }
         UnitSimState shared;                           // effects for whoever attacks this enemy next
         shared.init_from(caster);
         UnitView by(&caster, &shared);
         const int before = g.left;
-        const i8 sped_up = std::max<i8>(0, g.state.speed_spell);
         g.state.table.morale_quality = static_cast<u8>(morale_quality(g));
         spells_.apply_spell_effect(by, on, spell, result, true, inches);
-        if (spell.speed) g.state.speed_spell = static_cast<i8>(g.state.speed_spell + sped_up);
         g.sync_tokens();
         shared.modifiers.for_active([&](ActiveModifier& m) { g.spell_marks.add_modifier(m); });
         if (shared.shooting_ap) g.spell_ap = shared.shooting_ap;
@@ -1046,7 +1043,11 @@ private:
         settle(int(i), j, before);
         g.wounded |= g.left < before;
         use_up(j, 0);
-        if (result.self_wounds) inflict(from, from, result.self_wounds);   // Hazardous
+        if (result.self_wounds) {                      // Hazardous: "this model takes one wound", the caster
+            const auto& kit = *at(i).kit;
+            const bool joined = kit.part_count > 1 && (&caster == kit.parts[1].unit || &caster == kit.alone[1].unit);
+            inflict(i, i, result.self_wounds, joined ? static_cast<i8>(kit.parts[1].first) : i8(-1));
+        }
         if (g.state.push_pending) {
             g.state.push_pending = false;
             if (!g.out()) shove(j);
@@ -1310,11 +1311,12 @@ private:
     }
 
     // Wounds from special rules. `by` may be the unit itself.
-    void inflict(size_t by, size_t y, u32 wounds) {
+    // `model`: the one that takes them, -1 for the usual order.
+    void inflict(size_t by, size_t y, u32 wounds, i8 model = -1) {
         auto& g = at(y);
         if (!wounds || g.out()) return;
         const int before = g.left;
-        combat_.apply_wounds(UnitView(&defender_unit(y, -1), &g.state), wounds);
+        combat_.apply_wounds(UnitView(&defender_unit(y, -1), &g.state), wounds, false, model);
         s_.refresh(g);
         use_up(y, 0);
         g.wounded |= g.left < before;
@@ -1358,6 +1360,7 @@ private:
         }
         p.at = best;
         p.carrier = -1;
+        p.arrived |= t.arrived;                      // came in with it this round
         p.state.become_shaken();
         say(name(j), " tumbles out");
         dangerous(j, by >= 0 ? size_t(by) : j);

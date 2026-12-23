@@ -478,10 +478,15 @@ private:
         for (size_t j = 0; j < s_.units.size(); ++j) {
             const auto& g = s_.units[j];
             if (g.side == f.side || !g.on_table() || f.cumbersome) continue;
-            const Point spot = ArmyState::toward(g.at, t.at, g.radius + f.radius);
-            if (distance(spot, t.at) > reach || distance(spot, t.at) < t.radius) continue;
-            const f64 v = charge_value(i, j) + position_value(i, spot);
-            if (v > best.score) best = {Plan::CHARGE, spot, int(j), v};
+            const Point in = ArmyState::toward(g.at, t.at, g.radius + f.radius);
+            for (const f64 turn : {0.0, 0.35, -0.35, 0.7, -0.7}) {
+                const f64 x = in.x - g.at.x, y = in.y - g.at.y;
+                const Point spot{g.at.x + x * std::cos(turn) - y * std::sin(turn), g.at.y + x * std::sin(turn) + y * std::cos(turn)};
+                if (distance(spot, t.at) > reach || !s_.fits(f, spot, int(j))) continue;
+                const f64 v = charge_value(i, j) + position_value(i, spot);
+                if (v > best.score) best = {Plan::CHARGE, spot, int(j), v};
+                break;
+            }
         }
         for (int k = 0; k < 16; ++k) {
             const f64 angle = k * 3.14159265358979 / 8;

@@ -116,6 +116,21 @@ else:
         weapons = [l for l in out["factions"][0]["units"] if l.startswith("Claws")]
         assert "Claws (A2, Blast(3))" in weapons and "Claws (A2, Blast(6))" in weapons, weapons
 
+        # The validator accepts the reducer's file, and sees a loadout or a price that isn't in the source.
+        subprocess.run([sys.executable, str(script), str(src)], check=True, stdout=subprocess.DEVNULL)
+        sys.path.insert(0, str(root / "scripts"))
+        import validate_merged_loadouts as validator
+        source = validator.parse_lines_to_entries(lines)
+        kept = json.loads((Path(tmp) / "all_factions_merged.reduced.json").read_text(encoding="utf-8"))["factions"][0]["units"]
+
+        def accepted(units):
+            entries = validator.parse_lines_to_entries(units)
+            return validator.validate_completeness(source, entries).passed, validator.validate_orphans(source, entries).passed
+        assert accepted(kept) == (True, True)
+        assert accepted(kept + L(9, 50, "Tough(3)", "Claws (A99)")) == (True, False)
+        assert accepted(kept + L(1, 5, "Bloodborn, Tough(3)")) == (True, False)
+        assert accepted([l.replace("| 50pts |", "| 5pts |") for l in kept]) == (True, False)
+
         # Bucket tags stay unique when the 8-hex hash collides (millions of buckets).
         import importlib.util
         spec = importlib.util.spec_from_file_location("sr_reducer", sr_script)

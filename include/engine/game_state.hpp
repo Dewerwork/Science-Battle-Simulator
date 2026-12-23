@@ -244,6 +244,7 @@ struct GameState {
         (a ? pos_a : pos_b) = static_cast<i8>(edge);
         (a ? state_a : state_b).init_from(*(a ? unit_a_ptr : unit_b_ptr));
         (a ? returned_a : returned_b) = true;
+        (a ? out_round_a : out_round_b) = 0;      // unless the copy is lost, too
         (a ? unit_a_deployed_this_round : unit_b_deployed_this_round) = true;
         in_melee = false;
     }

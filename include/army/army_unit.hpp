@@ -30,8 +30,9 @@ struct ArmyUnit {
         u8 move_buffs = 0;                // Buffs it hands out, a bit per army_detail::move_buffs
     };
     Unit body;                            // what enemies attack
-    std::array<std::unique_ptr<Unit>, 2> owned;
+    std::array<std::unique_ptr<Unit>, 4> owned;
     std::array<Part, 2> parts;
+    std::array<Part, 2> alone;            // the same once the other part is dead: without its auras
     int part_count = 1;
     int entry = 0, hero_entry = -1;       // positions in the army list
     f64 points = 0;
@@ -123,8 +124,8 @@ inline Unit parse(const LoadoutLines& lines) {
     return *u;
 }
 
-// An aura covers the model's whole unit, so a Hero and the squad it joins share theirs. So do
-// the Musician and the Banner ("this model and its unit").
+// An aura covers the model's whole unit, so a Hero and the squad it joins share theirs while
+// both live. So do the Musician and the Banner ("this model and its unit").
 inline LoadoutLines with_auras_of(LoadoutLines own, const LoadoutLines& other) {
     const auto mine = items(rules_of(own.header));
     for (const auto& r : items(rules_of(other.header)))
@@ -220,19 +221,28 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
         out.parts[1] = {&h, squad_models, lone.model_count};
         out.parts[1].move_buffs = hero_buffs;
         out.part_count = 2;
+        for (int p : {0, 1}) {
+            LoadoutLines single = p ? *hero : squad;
+            out.alone[size_t(p)] = out.parts[size_t(p)];
+            out.alone[size_t(p)].move_buffs = take_move_buffs(single);
+            out.owned[size_t(2 + p)] = std::make_unique<Unit>(parse(single));
+            out.alone[size_t(p)].unit = out.owned[size_t(2 + p)].get();
+        }
         for (auto& part : out.owned) {        // same models and weapons everywhere, so indexes always agree
             part->models = out.body.models;
             part->model_count = part->alive_count = out.body.model_count;
             part->weapons = out.body.weapons;
             part->weapon_count = out.body.weapon_count;
         }
-        for (u8 w = 0; w < out.body.weapon_count; ++w) (w < squad_weapons ? h : *out.owned[0]).weapons[w].count = 0;
+        for (u8 w = 0; w < out.body.weapon_count; ++w)
+            for (size_t of : {0, 2}) out.owned[of + (w < squad_weapons)]->weapons[w].count = 0;
         const u32 before = out.transport;
         read_table_rules(out, other, squad_weapons, false);
         out.transport = int(before);
         out.size = out.size && space(lone) ? out.size + space(lone) : 0;
     }
     for (int p = 0; p < out.part_count; ++p) set_moves(out.parts[size_t(p)]);
+    if (hero) for (auto& part : out.alone) set_moves(part);
     return out;
 }
 
