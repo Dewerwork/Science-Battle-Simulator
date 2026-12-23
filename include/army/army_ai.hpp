@@ -375,6 +375,24 @@ public:
         return v;
     }
 
+    // Unit i was charged by j, which has struck. Striking back makes i Fatigued, which costs it
+    // a better charge of its own later in the round. `behind`: wounds it took more than j.
+    bool strikes_back(size_t i, size_t j, int behind) const {
+        const auto& f = s_.units[i];
+        if (simple || f.done || f.state.is_fatigued || f.state.is_shaken() || f.immobile || f.cumbersome) return true;
+        const f64 blow = odds(i, j).strike * strength(f);
+        const f64 fail = std::clamp((f.target_unit().quality - 1) / 6.0, 0.1, 0.9) * 0.45 * f.points();
+        const f64 now = hurt_value(j, blow) + (behind > 0 ? fail * std::min(1.0, blow / behind) : 0);
+        f64 later = 0;
+        for (size_t k = 0; k < s_.units.size(); ++k) {
+            const auto& g = s_.units[k];
+            if (g.side == f.side || !g.on_table() || ArmyState::gap(f, g) > ArmyState::charge_of(f, g)) continue;
+            const f64 dealt = odds(i, k).charge * strength(f);
+            later = std::max(later, hurt_value(k, dealt) - hurt_value(k, dealt * 0.3));
+        }
+        return now >= 0.7 * later;
+    }
+
     // ---- choosing --------------------------------------------------------------------
     // `extra`: inches it can be placed or moved besides its action.
     Plan best_plan(size_t i, const std::array<f64, 3>& extra) const {

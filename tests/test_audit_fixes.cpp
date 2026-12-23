@@ -619,6 +619,38 @@ struct P2Scenarios {
         s.next_round();
         s.reinforce(true);
         check("Reinforcement also follows a rout", s.present(true) && s.returned_a);
+        // A destroyed unit counts as the loser of a melee: the other one doesn't test.
+        // Wounds from before the melee count, too, and Scourge's extra ones.
+        Unit guard = one("Tough(12)", "Blade (A1)", "Q6+ D6+");
+        const Unit pike = one("Fearless", "Pike (A2, Counter)", "Q2+ D6+");
+        const Unit axe = one("Tough(12)", "Axe (A60, AP(4))", "Q2+ D6+");
+        int tested = 0, lost = 0;
+        for (int t = 0; t < 500; ++t) {
+            s.init(axe, pike);
+            s.pos_a = -2; s.pos_b = 2;
+            game.wounds_at_start_[0] = 12; game.wounds_at_start_[1] = 1;
+            game.execute_charge(true);
+            tested += s.view(true).is_shaken();
+            s.init(guard, guard);
+            s.pos_a = -2; s.pos_b = 2;
+            s.state_a.is_fatigued = s.state_b.is_fatigued = true;
+            game.wounds_at_start_[0] = 12; game.wounds_at_start_[1] = 12;
+            for (int k = 0; k < 4; ++k) s.view(false).apply_wound_to_model(0);
+            game.execute_charge(true);
+            lost += s.view(false).is_shaken();
+        }
+        game.wounds_at_start_[0] = game.wounds_at_start_[1] = 0;
+        check("whoever wipes out the enemy doesn't test", tested == 0, std::to_string(tested));
+        check("wounds from before the melee count", lost > 350, std::to_string(lost));
+        // Courage is worth +1, not +2.
+        Unit brave = one("Courage", "Blade (A1)");
+        int passes = 0;
+        for (int t = 0; t < 6000; ++t) {
+            s.init(brave, guard);
+            game.aura_processor_.process_auras_1v1(brave, guard, s.state_a.modifiers, s.state_b.modifiers, 0, 12, false, true, true);
+            passes += game.morale_test_passes(s.view(true));
+        }
+        expect("Courage counts once", passes / 6000., 4 / 6.);
         s.init(fighter, post);
         s.pos_a = 0; s.pos_b = 1;
         s.state_a.moved = true;

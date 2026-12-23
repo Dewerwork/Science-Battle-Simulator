@@ -10,7 +10,7 @@
 namespace battle {
 
 // Rolls one Morale Test with every bonus the unit has and says whether it passed.
-// `forced`: made because of a special rule or spell, not because of shooting or melee.
+// `forced`: caused by a special rule, a spell or terrain, not by shooting or melee.
 inline bool roll_morale_test(UnitView unit, DiceRoller& dice, MatchLogger* logger, bool forced = false) {
     UnitSimState& state = *unit.state;
     state.single_use_events |= USE_MORALE;
@@ -27,7 +27,9 @@ inline bool roll_morale_test(UnitView unit, DiceRoller& dice, MatchLogger* logge
         state.morale_penalty = false;
         --roll;
     }
-    if (unit.modifiers().use(RuleId::MoraleBoost) || unit.has_rule(RuleId::MoraleBoost)) {
+    // Bravery and a spell's "+1 to Morale Test rolls" are different rules, so they add up.
+    for (const bool from_spell : {false, true}) {
+        if (from_spell ? !unit.modifiers().use(RuleId::MoraleBoost) : !unit.has_rule(RuleId::MoraleBoost)) continue;
         ++roll;
         note("MoraleBoost", "morale_bonus", 1);
     }

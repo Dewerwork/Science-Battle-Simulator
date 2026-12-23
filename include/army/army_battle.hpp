@@ -521,7 +521,7 @@ private:
 
     void coordinate(size_t i) {
         const auto& f = at(i);
-        if (!f.on_table() || !f.has(RuleId::Coordinate)) return;
+        if (!f.on_table() || f.idle || !f.has(RuleId::Coordinate)) return;
         int next = -1;
         f64 top = -1e18;
         for (size_t j = 0; j < units().size(); ++j) {
@@ -552,19 +552,27 @@ private:
         auto& f = at(i);
         f.done = true;
         acting_ = int(i);
-        for (auto& unit : units()) unit.state.scourge = 0;
+        for (auto& unit : units()) {
+            unit.state.scourge = 0;
+            unit.state.shot = unit.fought = false;
+            unit.taken = 0;
+        }
         f.state.reset_activation_state();
         f.state.activated = true;
         f.state.spells_attempted = 0;
         if (f.all_have(RuleId::ReanimationAura)) reanimate(f);
-        if (f.state.is_shaken()) {            // stays idle and recovers
-            f.state.rally();
-            say(name(i), " recovers from being Shaken");
+        const bool first = std::exchange(f.state.first_activation, false);
+        f.idle = f.state.is_shaken();
+        if (f.idle) {                         // stays idle, and recovers at the end
             stay(i);
             finish(i);
+            if (!f.out()) {
+                f.state.rally();
+                say(name(i), " recovers from being Shaken");
+            }
             return;
         }
-        if (f.on_table() && f.state.first_activation && f.has(RuleId::SurpriseAttack)) {
+        if (f.on_table() && first && f.has(RuleId::SurpriseAttack)) {
             const int foe = pick_enemy(i, 6, [](const Fighter&) { return true; });
             if (foe >= 0) {
                 const int x = f.value(RuleId::SurpriseAttack);
@@ -572,7 +580,6 @@ private:
                 if (at(size_t(foe)).out()) planned = nullptr;      // think again
             }
         }
-        f.state.first_activation = false;
         int roll = 0;
         if (free_steps(f)) {
             roll = d3();
@@ -705,7 +712,8 @@ private:
         for (size_t j = 0; j < units().size(); ++j) {
             if (!at(j).wounded) continue;
             at(j).wounded = false;
-            if (!at(j).out()) morale(j, i, false);
+            // Units that were in melee don't test for wounds at the end of the activation.
+            if (!at(j).out() && !at(j).fought) morale(j, i, false);
         }
         after_attacks(i);
         if (watch) watch(s_, i);
@@ -725,12 +733,16 @@ private:
             f.reserve = true;
             say(name(i), " leaves the table to Ambush");
         }
-        // Reinforcement: a broken unit is worth more as a fresh copy.
-        if (f.state.is_shaken() && f.kit->every_part_has(RuleId::Reinforcement) && !f.copy && s_.round < MAX_ROUNDS && !mind(i).simple) {
-            f.state.rout();
-            f.returning = true;
-            say(name(i), " is withdrawn");
-        }
+    }
+
+    // Reinforcement: a unit that just became Shaken is worth more as a fresh copy.
+    void withdraw(size_t i) {
+        auto& f = at(i);
+        if (f.out() || !f.on_table() || !f.state.is_shaken() || !f.kit->every_part_has(RuleId::Reinforcement) || f.copy || s_.round >= MAX_ROUNDS || mind(i).simple) return;
+        const int before = f.left;
+        f.state.rout();
+        say(name(i), " is withdrawn");
+        settle(-1, i, before);
     }
 
     // Moves, and rolls for dangerous terrain on the way.
@@ -770,6 +782,7 @@ private:
                 attack(i, size_t(foe), p, [&](UnitView a, UnitView d) { return combat_.resolve_shooting_phased(a, d, 1, true, true); });
             settle(int(i), size_t(foe), before);
             at(size_t(foe)).wounded |= at(size_t(foe)).left < before;
+            at(size_t(foe)).state.shot |= at(size_t(foe)).left < before;
         }
     }
 
@@ -1426,6 +1439,8 @@ private:
         settle(-1, i, own_before);                   // Hazardous, nobody else's doing
         g.wounded |= g.left < before;
         f.wounded |= f.left < own_before;
+        g.state.shot |= g.left < before;
+        f.state.shot |= f.left < own_before;
     }
 
     static u32 weapons_of(const Fighter& f, int p) {
@@ -1463,6 +1478,7 @@ private:
         auto& g = at(y);
         const int left = g.state.is_routed() ? 0 : g.left;
         if (left >= before) return;
+        g.taken += before - left;
         if (x >= 0 && at(size_t(x)).side != g.side) at(size_t(x)).destroyed += (before - left) * g.per_wound();
         if (!g.out()) return;
         say(name(y), g.state.is_routed() ? " routs" : " is destroyed");
@@ -1512,6 +1528,7 @@ private:
         use_up(i, 0);
         if (!shaken && f.state.is_shaken()) say(name(i), " is Shaken");
         settle(int(by), i, before);
+        if (!shaken) withdraw(i);
     }
 
     // ---- melee -----------------------------------------------------------------------
@@ -1530,9 +1547,16 @@ private:
         std::array<int, 2> whole{};
         for (int p = 0; p < at(x).kit->part_count; ++p) whole[size_t(p)] = wounds_left(at(x), p);
         // The squad and its Hero strike as one unit: Takedown, then Deadly, then the rest.
-        for (const u8 step : {RegistryCombatResolver::TAKEDOWN_STEP, RegistryCombatResolver::DEADLY_STEP, RegistryCombatResolver::LAST_STEP})
+        // Takedown wounds go on at once, all others together when both have rolled.
+        RegistryCombatResolver::Volley volley;
+        for (const u8 step : {u8(RegistryCombatResolver::TAKEDOWN_STEP), u8(RegistryCombatResolver::DEADLY_STEP | RegistryCombatResolver::LAST_STEP)})
             for (int p = 0; p < at(x).kit->part_count; ++p)
-                attack(x, y, p, [&](UnitView a, UnitView d) { return resolve(a, d, step); }, alive[size_t(p)], true);
+                attack(x, y, p, [&](UnitView a, UnitView d) { return resolve(a, d, step, volley); }, alive[size_t(p)], true);
+        if (volley.count && !at(y).out()) {
+            CombatResult total;
+            combat_.apply_volley(UnitView(&attacker_unit(x, 0, y), &at(x).state), UnitView(&defender_unit(y, int(x)), &at(y).state), volley, total);
+            s_.refresh(at(y));
+        }
         if (own_hurt) for (int p = 0; p < at(x).kit->part_count; ++p) (*own_hurt)[size_t(p)] += whole[size_t(p)] - wounds_left(at(x), p);
         settle(int(x), y, before);
         settle(-1, x, own);
@@ -1561,8 +1585,7 @@ private:
         read_ground(g);
         f.state.instinct = f.has(RuleId::Instinctive);
         f.state.table.far_target = !nearest;
-        f.state.scourge = g.state.scourge = 0;
-        const int own_start = f.left, foe_start = g.left;
+        f.fought = g.fought = true;
         const u8 inches = static_cast<u8>(std::ceil(distance_charged));
 
         const Unit& body = g.target_unit();
@@ -1597,8 +1620,8 @@ private:
             own |= USE_ATTACK | USE_MELEE | USE_CHARGE | slay;
             theirs |= USE_ATTACKED | USE_TARGETED | guarded_d;
             mine.struck = true;
-            strikes(a, d, [&](UnitView x, UnitView y, u8 step) {
-                const CombatResult r = combat_.resolve_melee_phased(x, y, true, brace, filter, inches, impact_done, step);
+            strikes(a, d, [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) {
+                const CombatResult r = combat_.resolve_melee_phased(x, y, true, brace, filter, inches, impact_done, step, &volley);
                 brace = r.brace_left;
                 return r;
             }, &mine.own);
@@ -1609,7 +1632,7 @@ private:
             back_theirs |= USE_ATTACKED | guarded_a;
             if (!foes.struck) take_spell_marks(d, a, true);       // a marked charger is easier to hit, too
             foes.struck = true;
-            strikes(d, a, [&](UnitView x, UnitView y, u8 step) { return combat_.resolve_melee_phased(x, y, false, 0, filter, 0, false, step); }, &foes.own);
+            strikes(d, a, [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) { return combat_.resolve_melee_phased(x, y, false, 0, filter, 0, false, step, &volley); }, &foes.own);
         };
         const WeaponFilter main = unwieldy ? WeaponFilter::SKIP_UNWIELDY : WeaponFilter::ALL;
         if (f.has(RuleId::Impact) || f.has(RuleId::HeavyImpact)) {    // before either unit attacks
@@ -1622,7 +1645,9 @@ private:
         } else {
             if (counter) strike_back(WeaponFilter::COUNTER_ONLY);
             charge(main);
-            strike_back(counter ? WeaponFilter::SKIP_COUNTER : WeaponFilter::ALL);
+            // It may choose not to strike back, and not be Fatigued.
+            if (counter || players[size_t(g.side)] || mind(d).strikes_back(d, a, g.taken - f.taken))
+                strike_back(counter ? WeaponFilter::SKIP_COUNTER : WeaponFilter::ALL);
         }
         if (unwieldy) charge(WeaponFilter::UNWIELDY_ONLY);
         // Striking makes a unit Fatigued for the next melee, not for the rest of this one.
@@ -1679,16 +1704,17 @@ private:
         use_up(a, 0);
         use_up(d, 0);
 
-        const int f_lost = own_start - f.left, g_lost = foe_start - g.left;
+        // Everything they took in this activation, also before the melee.
+        const int f_lost = f.taken, g_lost = g.taken;
         say(name(a), " fights ", name(d), ": deals ", g_lost, ", takes ", f_lost);
         const int f_total = f_lost + g.value(RuleId::Fear) + f.state.scourge, g_total = g_lost + f.value(RuleId::Fear) + g.state.scourge;
         f.state.scourge = g.state.scourge = 0;
-        const bool pending = g.wounded, own_pending = f.wounded;
-        f.wounded = g.wounded = false;                // units in melee test for the melee only
-        // The unit that took more wounds tests, even if it wiped out the other.
-        if (g_total > f_total && !g.out()) morale(d, a, true, u32(g_lost), u32(f_lost));
-        else if (f_total > g_total && !f.out()) morale(a, d, true, u32(f_lost), u32(g_lost));
-        else { g.wounded = pending && !g.out(); f.wounded = own_pending && !f.out(); }
+        // The unit that took more wounds tests. A destroyed unit always counts as the loser,
+        // so the other one doesn't test then.
+        if (!f.out() && !g.out()) {
+            if (g_total > f_total) morale(d, a, true, u32(g_lost), u32(f_lost));
+            else if (f_total > g_total) morale(a, d, true, u32(f_lost), u32(g_lost));
+        }
 
         if (f.out() != g.out()) {
             const size_t winner = f.out() ? d : a;    // consolidates up to 3"

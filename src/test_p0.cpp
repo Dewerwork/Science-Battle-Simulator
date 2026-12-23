@@ -545,7 +545,7 @@ void scope_checks() {
     CHECK(!resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt);
     CHECK(resolver.resolve_shooting_phased(attacker,defender,6,false).wounds_dealt == 1);
     auto high = fixture("Fear(1), Fear(3), Fear(2)");
-    CHECK(high.get_rule_value(RuleId::Fear) == 6);   // ratings from several sources add up
+    CHECK(high.get_rule_value(RuleId::Fear) == 3);   // of several sources the highest counts
 
     // Same-faction opponents never receive the other's friendly aura.
     AuraProcessor processor;

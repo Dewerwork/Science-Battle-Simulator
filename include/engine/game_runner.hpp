@@ -205,6 +205,8 @@ private:
         if (RegistryCombatResolver::stationary_target(enemy)) theirs |= distance > 12 ? USE_GUARDED | USE_ENTRENCHED : USE_GUARDED;
         auto result = combat_.resolve_shooting_phased(unit, enemy, distance, moved, crossing);
         unit.state->pending_morale |= unit.total_wounds_remaining() < before;   // Hazardous
+        unit.state->shot |= unit.total_wounds_remaining() < before;
+        enemy.state->shot |= result.wounds_dealt > 0;
         use_up(a, own);
         use_up(!a, theirs);
         return result;
@@ -212,6 +214,8 @@ private:
 
     int approach = -1;
     bool a_goes_first_ = true;
+    int wounds_at_start_[2] = {0, 0};      // of a and b, when this activation began
+    bool fought_ = false;                  // there was a melee in this activation
     bool acting_a_ = true;                 // whose activation it is
     bool reach_effects_done_ = false;      // 18" debuffs already applied in this activation
     bool spotted_this_activation_ = false; // Spotter token roll already made in this activation
@@ -580,6 +584,10 @@ private:
         unit.reset_activation_state();
         unit.state->activated = true;
         enemy.state->pending_morale = unit.state->pending_morale = false;
+        enemy.state->shot = unit.state->shot = false;
+        wounds_at_start_[0] = state_.view(true).total_wounds_remaining();
+        wounds_at_start_[1] = state_.view(false).total_wounds_remaining();
+        fought_ = false;
         acting_a_ = is_unit_a;
         unit.state->scourge = enemy.state->scourge = 0;
 
@@ -737,14 +745,16 @@ private:
                 break;
         }
 
-        if (enemy.state->pending_morale && !enemy.is_out_of_action())
+        // Units that were in melee don't test for wounds at the end of the activation.
+        if (!fought_ && enemy.state->pending_morale && !enemy.is_out_of_action())
             combat_.check_morale(enemy,false,0,0,!is_unit_a);
-        if (unit.state->pending_morale && !unit.is_out_of_action())
+        if (!fought_ && unit.state->pending_morale && !unit.is_out_of_action())
             combat_.check_morale(unit,false,0,0,is_unit_a);
         use_up(is_unit_a);
         use_up(!is_unit_a);
         enemy.state->pending_morale = unit.state->pending_morale = false;
         unit.state->instinct = false;
+        wounds_at_start_[0] = wounds_at_start_[1] = 0;
         if (had_enemy && enemy.is_destroyed()) record_kill(unit,enemy);
         if (unit.is_destroyed() && had_enemy) record_kill(enemy,unit);
         if (had_enemy && enemy.is_destroyed() && unit.has_rule(RuleId::DefensiveFrenzy))
@@ -1033,7 +1043,7 @@ private:
         u16 attacker_wounds = 0;
         u16 defender_wounds = 0;
 
-        attacker.state->scourge = defender.state->scourge = 0;
+        fought_ = true;
         // Striking makes a unit Fatigued for the next melee, not for the rest of this one.
         bool attacker_struck = false, defender_struck = false;
         // Unwieldy: those weapons strike last when charging.
@@ -1217,6 +1227,13 @@ private:
                                   attacker.is_out_of_action(), defender.is_out_of_action());
         }
 
+        // Wounds from earlier in the activation (spells, Breath Attack...) count, too.
+        const auto in_activation = [&](UnitView u, bool a, u16 in_melee) {
+            return static_cast<u16>(std::max<int>(in_melee, wounds_at_start_[a ? 0 : 1] - u.total_wounds_remaining()));
+        };
+        attacker_wounds = in_activation(attacker, is_unit_a, attacker_wounds);
+        defender_wounds = in_activation(defender, !is_unit_a, defender_wounds);
+
         // Apply Fear(X) to wound totals for morale comparison
         // Fear(X) counts as dealing X extra wounds (added to wounds dealt TO opponent)
         // attacker_wounds = wounds attacker received = wounds defender dealt
@@ -1226,21 +1243,18 @@ private:
         u16 defender_effective_wounds = defender_wounds + attacker.get_rule_value(RuleId::Fear) + defender.state->scourge;
         attacker.state->scourge = defender.state->scourge = 0;
 
-        // Morale checks for melee loser (compare effective wounds with Fear)
-        // The unit that took more effective damage is the LOSER and must take morale
-        if (defender_effective_wounds > attacker_effective_wounds && !defender.is_out_of_action()) {
+        // The unit that took more wounds in this activation lost and tests. A destroyed unit
+        // always counts as the loser, so the other one doesn't test then.
+        const bool both_left = !attacker.is_out_of_action() && !defender.is_out_of_action();
+        if (both_left && defender_effective_wounds > attacker_effective_wounds) {
             // Defender took more damage = defender lost = defender takes morale
             melee_morale(defender,!is_unit_a,defender_wounds,attacker_wounds);
-        } else if (attacker_effective_wounds > defender_effective_wounds && !attacker.is_out_of_action()) {
+        } else if (both_left && attacker_effective_wounds > defender_effective_wounds) {
             // Attacker took more damage = attacker lost = attacker takes morale
             melee_morale(attacker,is_unit_a,attacker_wounds,defender_wounds);
         }
 
-        if (defender.state->pending_morale && !defender.is_out_of_action()) {
-            combat_.check_morale(defender,false,0,0,!is_unit_a);
-            use_up(!is_unit_a);
-            defender.state->pending_morale = false;
-        }
+        attacker.state->pending_morale = defender.state->pending_morale = false;
 
         // Consolidation moves (after morale resolution)
         bool attacker_destroyed = attacker.is_out_of_action();

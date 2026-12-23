@@ -48,6 +48,7 @@ struct UnitSimState {
     u8 alive_count = 0;
     bool is_fatigued = false;
     bool pending_morale = false;
+    bool shot = false;          // took wounds from shooting in this activation
     bool activated = false;
     bool moved = false;         // in its latest activation
     bool moved_before = false;  // earlier in the round, or outside its own activation
@@ -115,7 +116,7 @@ struct UnitSimState {
         alive_count = unit.model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
-        pending_morale = activated = moved = moved_before = false;
+        pending_morale = shot = activated = moved = moved_before = false;
         ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
         extra_used = redeployed = takedown_used = false;
@@ -148,7 +149,7 @@ struct UnitSimState {
         alive_count = model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
-        pending_morale = activated = moved = moved_before = false;
+        pending_morale = shot = activated = moved = moved_before = false;
         ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
         weapons_lost = {};
@@ -248,7 +249,7 @@ struct UnitSimState {
     void reset_round_state() {
         modifiers.expire_modifiers(true,true);
         is_fatigued = false;
-        pending_morale = activated = moved = moved_before = false;
+        pending_morale = shot = activated = moved = moved_before = false;
         ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         reset_spell_attempts();  // Spells can be attempted again each round
     }

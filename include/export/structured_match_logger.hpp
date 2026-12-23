@@ -484,6 +484,10 @@ public:
         shooting_first_attack_ = current_activation_ ? current_activation_->attack_sequences.size() : 0;
     }
 
+    void on_strike_start() override {
+        shooting_first_attack_ = current_activation_ ? current_activation_->attack_sequences.size() : 0;
+    }
+
     void on_deferred_wounds_start(u32 attack_index_in_shooting) override {
         const size_t idx = shooting_first_attack_ + attack_index_in_shooting;
         current_attack_ = current_activation_ && idx < current_activation_->attack_sequences.size()
