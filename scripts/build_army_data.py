@@ -25,6 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
+import army_games as ag
+
 ROOT = Path(__file__).resolve().parents[1]
 TYPES = ["Hordes", "Infantry", "Elites & cavalry", "Light vehicles & beasts", "Monsters & walkers", "Tanks & titans"]
 HEAD = re.compile(r"^(.*?) \[(\d+)\] (Q\d\+ D(\d)\+) \| (\d+)pts \| (.*)$")
@@ -390,11 +392,8 @@ def main():
     ap.add_argument("--resume", action="store_true", help="reuse finished duels and games in the --work folder (same input only)")
     ap.add_argument("--points", type=int, nargs="+", default=[2000, 4000])
     args = ap.parse_args()
-    work, args.bin = args.work, args.bin.resolve()
-    if not any((args.bin / n).exists() for n in ("army_battles", "army_battles.exe")):
-        if not any((args.bin / "Release" / n).exists() for n in ("army_battles", "army_battles.exe")):
-            sys.exit(f"army_battles was not found in {args.bin}. Build the project, or point --bin at its folder.")
-        args.bin = args.bin / "Release"                 # where Visual Studio puts it
+    work = args.work
+    args.bin = ag.find_program(args.bin).resolve().parent
     (work / "books").mkdir(parents=True, exist_ok=True)
 
     books = read_books(args.loadouts)

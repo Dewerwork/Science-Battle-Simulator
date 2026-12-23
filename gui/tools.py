@@ -298,7 +298,7 @@ TOOLS: List[Tool] = [
              Field("out", "Data folder", DIR, "-o", help="Blank: web/army-builder/data"),
              Field("work", "Folder for in-between files", DIR, "--work", default="army_data_work"),
              Field("bin", "Build folder", DIR, "--bin",
-                   help="Blank: build (or build/Release) in the repository"),
+                   help="Blank: found by itself in build, or in the repository"),
              Field("armies", "Random armies per faction and size", INT, "--armies",
                    help="Default 4000"),
              Field("resume", "Reuse finished duels and games (same input only)", FLAG, "--resume"),
@@ -456,7 +456,7 @@ TOOLS: List[Tool] = [
              Field("fresh", "Start over", FLAG, "--fresh",
                    help="A stopped run otherwise goes on after its last finished round"),
              Field("bin", "Build folder", DIR, "--bin",
-                   help="Blank: build (or build/Release) in the repository"),
+                   help="Blank: found by itself in build, or in the repository"),
          ]),
     Tool("survey_armies", SIM, "Survey army lists", "scripts/survey_armies.py", SCRIPT,
          "Builds many legal army lists around every loadout and lets all of them play equally "
@@ -479,7 +479,7 @@ TOOLS: List[Tool] = [
              Field("fresh", "Start over", FLAG, "--fresh"),
              Field("seed", "Seed", INT, "--seed", help="Default 1"),
              Field("bin", "Build folder", DIR, "--bin",
-                   help="Blank: build (or build/Release) in the repository"),
+                   help="Blank: found by itself in build, or in the repository"),
          ]),
     Tool("army_games", SIM, "Full games between army lists", "scripts/army_games.py", SCRIPT,
          "Whole armies by the full rules: terrain, 3 to 5 objectives, transports, spells and "
@@ -494,7 +494,7 @@ TOOLS: List[Tool] = [
              Field("games", "Games per pair of lists", INT, "-n", help="Default 200"),
              Field("seed", "Dice seed", INT, "--seed", help="Default 1"),
              Field("bin", "Build folder", DIR, "--bin",
-                   help="Blank: build (or build/Release) in the repository"),
+                   help="Blank: found by itself in build, or in the repository"),
          ]),
     Tool("screen_sim", SIM, "Screening round (screen_sim)", "screen_sim", EXE,
          "For loadout sets too big for all-vs-all. Every loadout plays a panel (each "
