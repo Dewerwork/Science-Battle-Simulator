@@ -1,0 +1,237 @@
+--[[ Runs tts/battle_sim_table.lua outside Tabletop Simulator, with stand-ins for the parts
+of its scripting API the script uses and a scripted player, against a running tts_bridge.py.
+
+    lua tts_mock.lua <battle_sim_table.lua> <port>
+
+Prints "mock ok" and exits 0 when the game was played to its end. ]]
+
+local script_path, port = arg[1], arg[2]
+
+-- ---------------------------------------------------------------- JSON
+local function decode(text)
+    local at = 1
+    local value
+    local function space() at = text:find("%S", at) or #text + 1 end
+    local function fail(what) error("bad JSON at " .. at .. ": " .. what) end
+    local function string_()
+        local out = {}
+        at = at + 1
+        while true do
+            local c = text:sub(at, at)
+            if c == "" then fail("string") end
+            if c == '"' then at = at + 1 return table.concat(out) end
+            if c == "\\" then
+                local e = text:sub(at + 1, at + 1)
+                if e == "u" then
+                    table.insert(out, utf8.char(tonumber(text:sub(at + 2, at + 5), 16)))
+                    at = at + 6
+                else
+                    table.insert(out, ({n = "\n", t = "\t", r = "\r", b = "\b", f = "\f"})[e] or e)
+                    at = at + 2
+                end
+            else
+                table.insert(out, c)
+                at = at + 1
+            end
+        end
+    end
+    function value()
+        space()
+        local c = text:sub(at, at)
+        if c == "{" then
+            local out = {}
+            at = at + 1
+            space()
+            if text:sub(at, at) == "}" then at = at + 1 return out end
+            while true do
+                space()
+                local key = string_()
+                space()
+                at = at + 1                    -- :
+                out[key] = value()
+                space()
+                local sep = text:sub(at, at)
+                at = at + 1
+                if sep == "}" then return out end
+                if sep ~= "," then fail("object") end
+            end
+        elseif c == "[" then
+            local out = {}
+            at = at + 1
+            space()
+            if text:sub(at, at) == "]" then at = at + 1 return out end
+            while true do
+                table.insert(out, value())
+                space()
+                local sep = text:sub(at, at)
+                at = at + 1
+                if sep == "]" then return out end
+                if sep ~= "," then fail("array") end
+            end
+        elseif c == '"' then return string_()
+        elseif text:sub(at, at + 3) == "true" then at = at + 4 return true
+        elseif text:sub(at, at + 4) == "false" then at = at + 5 return false
+        elseif text:sub(at, at + 3) == "null" then at = at + 4 return nil
+        else
+            local number = text:match("^-?%d+%.?%d*[eE]?[-+]?%d*", at)
+            if not number or number == "" then fail("value") end
+            at = at + #number
+            return tonumber(number)
+        end
+    end
+    return value()
+end
+JSON = {decode = decode}
+
+-- ---------------------------------------------------------------- the API stand-ins
+local now, waits, printed, ui = 0, {}, {}, {}
+local objects, guid = {}, 0
+
+WebRequest = {get = function(url, callback)
+    local pipe = io.popen("curl -s --noproxy '*' --max-time 20 '" .. url .. "'")
+    local text = pipe:read("a")
+    local ok = pipe:close()
+    callback({is_error = not ok or text == "", error = "no answer", text = text, response_code = 200})
+end}
+Wait = {
+    time = function(fn, seconds, repetitions) table.insert(waits, {at = now + seconds, fn = fn, every = seconds, left = repetitions or 1}) end,
+    condition = function(fn, condition, timeout, on_timeout)
+        table.insert(waits, {condition = condition, fn = fn, until_ = now + (timeout or 1e9), on_timeout = on_timeout})
+    end,
+}
+UI = {
+    setXml = function(xml) ui.xml = xml end,
+    setValue = function(id, text) ui[id] = text end,
+    setAttribute = function(id, name, text) ui[id .. "." .. name] = text end,
+}
+Global = {setVectorLines = function(lines) ui.lines = #lines end}
+function printToAll(text) table.insert(printed, text) end
+
+local function object(name, tags, memo, x, z)
+    guid = guid + 1
+    local o = {guid = "g" .. guid, name = name, tags = tags or {}, memo = memo, pos = {x = x, y = 1, z = z}, moves = 0, resting = true}
+    function o.getTags() return o.tags end
+    function o.getName() return o.name end
+    function o.setName(text) o.name = text end
+    function o.getGUID() return o.guid end
+    function o.getPosition() return o.pos end
+    function o.setPositionSmooth(p) o.pos = {x = p.x, y = p.y, z = p.z} o.moves = o.moves + 1 end
+    function o.setRotationSmooth() end
+    function o.getBoundsNormalized() return {size = {x = 1, y = 1, z = 1}} end
+    function o.highlightOn() end
+    function o.isDestroyed() return o.destroyed == true end
+    function o.destruct() o.destroyed = true end
+    function o.randomize() o.value = math.random(1, 6) end
+    function o.getValue() return o.value end
+    return o
+end
+function getObjects() return objects end
+function spawnObject(spec)
+    local die = object("die", {}, "", spec.position.x, spec.position.z)
+    spec.callback_function(die)
+    return die
+end
+
+-- ---------------------------------------------------------------- the armies, as the importer leaves them
+local function fetch(path)
+    local pipe = io.popen("curl -s --noproxy '*' --max-time 20 'http://127.0.0.1:" .. port .. path .. "'")
+    local text = pipe:read("a")
+    pipe:close()
+    return decode(text)
+end
+local setup = fetch("/poll?after=0&wait=5").messages[1]
+assert(setup.t == "setup", "no setup")
+local tags = 0
+local function import(name, count, side)
+    tags = tags + 1
+    for k = 1, count do
+        local memo = '{"unitName":"' .. name .. ' w/ Something, Other","unitId":"u' .. tags .. '"}'
+        table.insert(objects, object("[b]" .. name .. "[/b]\r\n[ef4444][b]Q5[/b]+[-]", {"OPRAFTTS_army_id_a" .. side, "OPRAFTTS_unit_id_u" .. tags},
+            memo, 50 + k, side == 0 and -40 - tags or 40 + tags))
+    end
+end
+for _, u in ipairs(setup.units) do
+    import(u.name, u.models - (u.hero and 1 or 0), u.side)
+    if u.hero then import(u.hero, 1, u.side) end
+end
+table.insert(objects, object("a rock", {}, "", 0, 0))
+
+-- ---------------------------------------------------------------- the script and a player
+math.randomseed(7)
+dofile(script_path)
+onLoad()
+
+local tries, last, asked, over = 0, nil, 0, false
+local function ping_unit(id)
+    local entry = bs_units()[id]
+    assert(entry and #entry.models > 0, "no models for unit " .. tostring(id))
+    onPlayerPing(nil, entry.models[1].getPosition(), entry.models[1])
+end
+local function player()
+    local q = bs_question()
+    if not q then return end
+    if q ~= last then
+        local refused = false
+        for k = (ui.mark or 0) + 1, #printed do refused = refused or printed[k]:find("Not allowed", 1, true) ~= nil end
+        if not refused then tries = 0 end
+        last, asked = q, asked + 1
+    end
+    tries = tries + 1
+    ui.mark = #printed
+    if q.what == "deploy_unit" or q.what == "activate_unit" then
+        ping_unit(q.units[1])
+    elseif q.what == "deploy_spot" then
+        local x, y = 6 + 9 * ((tries - 1) % 8), 4 + 3 * ((tries - 1) // 8)
+        onPlayerPing(nil, world(x, y), nil)
+    elseif q.what == "order" then
+        if q.carried then bs_action(nil, nil, "bs_stay") bs_apply_clicked()
+        elseif tries == 1 then
+            bs_action(nil, nil, "bs_advance")
+            local o = setup.objectives[1 + q.unit % #setup.objectives]
+            onPlayerPing(nil, world(o[1], o[2]), nil)
+            bs_apply_clicked()
+        else
+            bs_action(nil, nil, "bs_hold")
+            bs_apply_clicked()
+        end
+    elseif q.what == "targets" then
+        ping_unit(q.units[1])
+        bs_apply_clicked()
+    end
+end
+
+for step = 1, 200000 do
+    now = now + 0.1
+    local due = waits
+    waits = {}
+    for _, w in ipairs(due) do
+        if w.condition then
+            if w.condition() then w.fn()
+            elseif now >= w.until_ then (w.on_timeout or w.fn)()
+            else table.insert(waits, w) end
+        elseif now >= w.at then
+            w.fn()
+            if w.left < 0 or w.left > 1 then
+                w.left = w.left < 0 and w.left or w.left - 1
+                w.at = now + w.every
+                table.insert(waits, w)
+            end
+        else table.insert(waits, w) end
+    end
+    if (ui.bs_prompt or ""):find("Game over", 1, true) then over = true break end
+    player()
+end
+
+local text = table.concat(printed, "\n")
+assert(not text:find("script error", 1, true), text)
+assert(over, "the game did not end:\n" .. table.concat(printed, "\n", math.max(1, #printed - 15)))
+assert(text:find("units matched", 1, true), "armies were not matched")
+assert(text:find("Rolling", 1, true) and text:find("to hit", 1, true), "no dice were rolled")
+assert(ui["bs_status"] == "Connected" and (ui.bs_banner or ""):find("Round 4 of 4", 1, true), tostring(ui.bs_banner))
+local moved, away = 0, 0
+for _, o in ipairs(objects) do
+    if o.moves > 0 then moved = moved + 1 end
+    if o.pos.x > 40 and o.moves > 0 then away = away + 1 end
+end
+assert(moved > 10 and away > 0, "models moved: " .. moved .. ", removed: " .. away)
+print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")
