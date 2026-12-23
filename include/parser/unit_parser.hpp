@@ -1196,7 +1196,17 @@ inline bool UnitParser::some_models_rule(std::string_view token, Unit& unit) {
     return true;
 }
 
+// Rules with one RuleId for several names, where units can have two of them.
+inline bool shares_its_id(RuleId id) {
+    switch (id) {
+        case RuleId::Changebound: case RuleId::Fortified: case RuleId::GoodShot: case RuleId::Plaguebound:
+        case RuleId::Steadfast: case RuleId::Watchborn: case RuleId::Bloodborn: case RuleId::Warbound: return true;
+        default: return false;
+    }
+}
+
 inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
+    std::vector<std::pair<RuleId, std::string>> named;
     auto rules = split_respecting_parens(rules_str, ',');
     for (auto rule_sv : rules) {
         if (trim(rule_sv).empty() || trim(rule_sv) == "-") continue;
@@ -1273,6 +1283,17 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
                     added = true;
                 }
             if (added) continue;
+        }
+        if (shares_its_id(rule->id) && token.find("boost") == token.npos) {
+            // An aura gives the rule it is named after.
+            std::string plain = token.ends_with("aura") ? token.substr(0, token.size() - 4) : token;
+            std::erase(plain, '-');
+            const std::pair<RuleId, std::string> me{rule->id, plain};
+            if (std::find(named.begin(), named.end(), me) == named.end()) {
+                if (std::any_of(named.begin(), named.end(), [&](const auto& n) { return n.first == me.first; }))
+                    for (RuleId& slot : unit.twice) if (slot == RuleId::None) { slot = me.first; break; }
+                named.push_back(me);
+            }
         }
         {
             unit.add_rule(rule->id, rule->value);

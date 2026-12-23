@@ -142,6 +142,9 @@ private:
                 !spell->hit_modifier && !spell->defense_modifier &&
                 spell->effect_type != SpellEffectType::Morale) continue;
 
+            // Without a table there is no terrain to be near and nothing to shoot around.
+            if (spell->grants_rule == RuleId::GroundedDefense || spell->grants_rule == RuleId::Indirect) continue;
+
             // Skip if already attempted
             if (caster.is_spell_attempted(i)) continue;
 
@@ -333,6 +336,7 @@ private:
                     const bool above_half = target >= 0
                         ? 2 * enemy.model_remaining_wounds(static_cast<u8>(target)) > enemy.unit->models[size_t(target)].tough
                         : enemy.above_half_for_decimate();
+                    const UnitView on = RegistryCombatResolver::as_picked(enemy, target);
                     int ap = hazardous ? std::max<int>(rules.ap, 4) : rules.ap;
                     ap += 2 * (has("Purge") && weakened);
                     ap += 2 * (has("Disintegrate") && tough);
@@ -351,15 +355,15 @@ private:
                         blow.reroll_min = 4;
                     const AttackScope one_spell(*caster.state, *enemy.state);
                     blow.ap = static_cast<u8>(ap);
-                    auto saves = resolver.roll_automatic_hits(enemy, hits - six_hits, blow);
+                    auto saves = resolver.roll_automatic_hits(on, hits - six_hits, blow);
                     blow.ap = static_cast<u8>(ap + six_ap);
-                    const auto six_saves = resolver.roll_automatic_hits(enemy, six_hits, blow);
+                    const auto six_saves = resolver.roll_automatic_hits(on, six_hits, blow);
                     saves.wounds += six_saves.wounds;
                     saves.ones += six_saves.ones;
                     if (has("Scourge")) enemy.state->scourge = static_cast<u16>(enemy.state->scourge + 2 * saves.ones);
 
                     const bool no_regeneration = rules.has_bane || has("Disintegrate") || has("Puncture") || has("Obliterate");
-                    const auto outcome = resolver.apply_wounds(enemy,
+                    const auto outcome = resolver.apply_wounds(on,
                         saves.wounds + (rules.has_shred ? saves.ones : 0),no_regeneration,target,
                         deadly,true,rules.has_rupture);
                     if (hazardous) result.self_wounds = ones;

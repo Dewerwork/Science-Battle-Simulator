@@ -30,9 +30,11 @@ struct ArmyUnit {
         u8 move_buffs = 0;                // Buffs it hands out, a bit per army_detail::move_buffs
     };
     Unit body;                            // what enemies attack
-    std::array<std::unique_ptr<Unit>, 4> owned;
+    std::array<std::unique_ptr<Unit>, 5> owned;
     std::array<Part, 2> parts;
     std::array<Part, 2> alone;            // the same once the other part is dead: without its auras
+    const Unit* even = nullptr;           // the body when the Hero is half of what is left, see army_detail::most_models
+    std::array<u32, MAX_WEAPONS_PER_MODEL * 2> same{};   // weapons of one type, a bit per index: they shoot at one target
     int part_count = 1;
     int entry = 0, hero_entry = -1;       // positions in the army list
     f64 points = 0;
@@ -104,6 +106,29 @@ inline u8 take_move_buffs(LoadoutLines& lines) {
     }
     if (found) lines.header = lines.header.substr(0, lines.header.rfind('|') + 1) + " " + rest;
     return found;
+}
+
+// Rules that work for units "where most models have this rule".
+inline constexpr RuleId most_models[] = {
+    RuleId::Artillery, RuleId::Changebound, RuleId::Darkborn, RuleId::Shadowborn, RuleId::DefensiveGrowthAura, RuleId::Dodge,
+    RuleId::Evasive, RuleId::MeleeEvasion, RuleId::Fearless, RuleId::Fortified, RuleId::FortifiedGrowth, RuleId::Guardian,
+    RuleId::HiveBond, RuleId::HoldTheLine, RuleId::Knightborn, RuleId::NoRetreat, RuleId::Plaguebound, RuleId::Protected,
+    RuleId::MeleeShrouding, RuleId::RangedShrouding, RuleId::Regeneration, RuleId::Shielded, RuleId::SpellResistance,
+    RuleId::Stealth, RuleId::Sturdy, RuleId::VersatileDefenseAura};
+
+inline void drop_rule(Unit& u, RuleId id) {
+    u8 kept = 0;
+    u.rule_mask = 0;
+    for (u8 i = 0; i < u.rule_count; ++i)
+        if (u.rules[i].id != id) { u.rules[kept++] = u.rules[i]; u.rule_mask |= rule_bit(u.rules[kept - 1].id); }
+    u.rule_count = kept;
+}
+
+inline bool same_type(const Weapon& a, const Weapon& b) {
+    if (a.name.view() != b.name.view() || a.range != b.range || a.attacks != b.attacks || a.ap != b.ap || a.rule_count != b.rule_count) return false;
+    for (u8 k = 0; k < a.rule_count; ++k)
+        if (!b.has_rule(a.rules[k].id) || b.get_rule_value(a.rules[k].id) != a.get_rule_value(a.rules[k].id)) return false;
+    return true;
 }
 
 inline u64 hash(const LoadoutLines& lines, u64 h) {   // FNV-1a
@@ -228,6 +253,9 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
             out.owned[size_t(2 + p)] = std::make_unique<Unit>(parse(single));
             out.alone[size_t(p)].unit = out.owned[size_t(2 + p)].get();
         }
+        out.owned[4] = std::make_unique<Unit>(out.body);
+        for (const RuleId id : most_models) if (!h.has_rule(id)) drop_rule(*out.owned[4], id);
+        out.even = out.owned[4].get();
         for (auto& part : out.owned) {        // same models and weapons everywhere, so indexes always agree
             part->models = out.body.models;
             part->model_count = part->alive_count = out.body.model_count;
@@ -242,6 +270,8 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
         out.size = out.size && space(lone) ? out.size + space(lone) : 0;
     }
     for (int p = 0; p < out.part_count; ++p) set_moves(out.parts[size_t(p)]);
+    for (u8 w = 0; w < out.body.weapon_count; ++w)
+        for (u8 v = 0; v < out.body.weapon_count; ++v) out.same[w] |= u32(same_type(out.body.weapons[w], out.body.weapons[v])) << v;
     if (hero) for (auto& part : out.alone) set_moves(part);
     return out;
 }

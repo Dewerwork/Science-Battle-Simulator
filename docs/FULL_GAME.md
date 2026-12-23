@@ -96,7 +96,10 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   enemies. Difficult terrain limits a move to 6", Dangerous terrain rolls dice
   for units that cross it or are activated in it.
 - **Shooting.** Range, line of sight and Cover from where the units are, and up to two targets
-  with different weapon types. Every model uses all its weapons.
+  with different weapon types; a squad's guns and the same gun of its Hero have one target.
+  Every model uses all its weapons. A model picked by Takedown or by a spell counts as a unit
+  of one: only its own rules and shared auras protect it, with the unit's Defense. Takedown
+  picks the Hero first, then the model with the best special weapon.
 - **Melee, morale, fatigue, Shaken, spells.** As in the rules; half strength counts models.
   A melee is lost by the unit that took more wounds in the whole activation, spells and
   dangerous terrain included. Nobody tests after a tie, nor against a unit that was
@@ -104,6 +107,9 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   not to strike back, to stay fresh for a better charge of its own; the AI does so rarely.
   Of several Fear(X) or Brace(X) the highest counts, and Shaken units fail every test, even
   with Fearless.
+- **Rules that add up.** The same rule from two places counts once. Rules with different names
+  add up even when they do the same, such as Good Shot and Precision Shooter Aura. A rule for
+  units "where most models have it" stops when the Hero without it is half of what is left.
 - **Heroes** join a unit and share its auras, Musician and Banner. Everything else is each
   part's own: a rule that decides how a unit deploys or moves (Ambush, Scout, Teleport, Hit &
   Run...) needs the squad and its Hero to have it, and only models with Quick Shot shoot after a
@@ -140,7 +146,7 @@ between the same random armies the real AI won 78% against it and lost 11%.
   (monsters, vehicles), and big models see over small ones.
 - Units may walk through friendly units.
 - Passengers get out once and don't get back in.
-- Indirect Mark is not used. Spells that speed a unit up are not cast before its own move.
+- Spells that speed a unit up are not cast before its own move.
 - Aircraft, Spawn and Split units are left out, as in the duels.
 
 ## army_battles

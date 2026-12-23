@@ -193,7 +193,8 @@ struct P1Scenarios {
                     a.add_rule(spell.prerequisite);
                 }
                 if (caster.select_spell_ai(self,one,spell.range) < 0) {
-                    if (std::string_view(spell.wording).find("Grounded Defense") == std::string_view::npos)
+                    // Without a table nothing is near terrain or out of sight.
+                    if (spell.grants_rule != RuleId::GroundedDefense && spell.grants_rule != RuleId::Indirect)
                         throw std::runtime_error(spell.wording);
                     ++disabled;
                     continue;
@@ -222,7 +223,7 @@ struct P1Scenarios {
                 }
             }
         }
-        CHECK(damage == 144 && utility == 143 && disabled == 1);
+        CHECK(damage == 144 && utility == 142 && disabled == 2);
         std::cout << damage << " damage, " << utility << " utility, " << disabled << " terrain-only\n";
         a = make_unit("Casting(1)");
         b = make_unit();

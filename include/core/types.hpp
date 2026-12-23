@@ -486,6 +486,10 @@ enum class RuleId : u16 {
     PiercingDebuff, IgnoresRegeneration, Obliterate, Sergeant, SpellAmplifier, RapidAdvance,
     Assault, Pierce, Scourge, Unwieldy, Parry, Artillery, Musician,
     Banner,                   // +1 to Morale Tests triggered by shooting or melee
+    // What a spell gives that no unit rule is called: "+1 to Defense rolls", and "+1 to hit
+    // rolls when shooting". They add to the rules that do the same.
+    DefenseBonus, ShootingBonus,
+    GroundedDefense,          // +1 Defense near terrain; units have TableState::grounded_defense
     COUNT // Total number of rules
 };
 

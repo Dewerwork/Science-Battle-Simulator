@@ -27,6 +27,8 @@ struct ModelSimState {
     bool is_dead() const { return state == ModelState::Dead; }
 };
 
+struct Unit;
+
 // What a unit's place on a real table changes. Only the full army games
 // (army/army_battle.hpp) set this; the duels have no table and leave it as it is.
 struct TableState {
@@ -38,6 +40,7 @@ struct TableState {
     u8 morale_quality = 0;      // a Hero's Quality used for morale, 0 for the unit's own
     u32 ignores_cover = 0;      // bit per weapon index
     u8 heroes = 0;              // joined Heroes among the living, who use their unit's Defense
+    std::array<const Unit*, 2> picked{};   // the squad and its joined Hero on their own, for attacks on one picked model
     u8 first = 0, crew = 0;     // models the attacking part started with (a joined Hero is its own part)
 };
 
