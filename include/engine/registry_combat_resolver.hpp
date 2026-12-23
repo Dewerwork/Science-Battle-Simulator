@@ -1267,8 +1267,8 @@ private:
         bool logged = false;
     };
 public:
-    // Everything one unit shot at a target, before the wounds go on. A squad and its joined
-    // Hero share one.
+    // Everything one unit shot or struck at a target, before the wounds go on. A squad and its
+    // joined Hero share one.
     struct Volley {
         std::array<DamagePacket, (MAX_WEAPONS_PER_MODEL * 2 + 1) * 2> packets;
         size_t count = 0;
@@ -2805,10 +2805,11 @@ public:
     // charge_distance: distance the attacker charged from (for Reinforced/Guardian rule)
     // steps: which AttackSteps to resolve, for a squad and its Hero that strike as one unit.
     // Impact and the once-per-game strikes belong to the first.
+    // shared: collects the wounds, except of Takedown, for apply_volley.
     CombatResult resolve_melee_phased(UnitView attacker, UnitView defender, bool is_charging,
                                       u8 brace_dice = 0, WeaponFilter weapon_filter = WeaponFilter::ALL,
                                       u8 charge_distance = 0, bool impact_done = false,
-                                      u8 steps = ALL_STEPS) {
+                                      u8 steps = ALL_STEPS, Volley* shared = nullptr) {
         CombatResult result;
 
         u8 models_fighting = attacker.alive_count();
@@ -2897,9 +2898,15 @@ public:
             return result;
         }
 
-        if (!defender.is_out_of_action() && (steps & TAKEDOWN_STEP) && weapon_filter != WeaponFilter::UNWIELDY_ONLY)
+        // The models with Counter strike first; for the others it isn't their turn yet.
+        if (!defender.is_out_of_action() && (steps & TAKEDOWN_STEP) && weapon_filter != WeaponFilter::UNWIELDY_ONLY &&
+            (weapon_filter != WeaponFilter::COUNTER_ONLY || has_counter_weapon(attacker)))
             special_strike(attacker,defender,false,result,charge_distance,is_charging);
-        // Process each melee weapon using phased resolution
+        // Everything rolls against the unit as it stands after Takedown; casualties come off once.
+        Volley own;
+        Volley& volley = shared ? *shared : own;
+        attack_log_seq_ = 0;
+        if (logger_) logger_->on_strike_start();
         for (const u8 step : {TAKEDOWN_STEP, DEADLY_STEP, LAST_STEP})
         for (u8 i = 0; i < attacker.weapon_count() && (steps & step); ++i) {
             const Weapon& w = attacker.get_weapon(i);
@@ -2946,29 +2953,23 @@ public:
             }
             const u8 special = slayers ? slayers : u8(sergeant);
             if (special && models_with_weapon > special) {
-                auto rest = resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::MELEE,
-                    charge_distance, is_charging, static_cast<u8>(models_with_weapon - special));
-                result.wounds_dealt = static_cast<u16>(result.wounds_dealt + rest.wounds_dealt);
-                result.models_killed = static_cast<u8>(result.models_killed + rest.models_killed);
-                result.self_destruct_hits += rest.self_destruct_hits;
+                resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::MELEE,
+                    charge_distance, is_charging, static_cast<u8>(models_with_weapon - special), false, volley.add());
                 models_with_weapon = special;
             }
             sergeant_attack_ = sergeant && !slayers;
             slayer_attack_ = slayers > 0;
             // Use phased weapon attack resolution
             // For charging attacks, use charge_distance for rules like Reinforced/Guardian
-            auto weapon_result = resolve_weapon_attack_phased(
+            resolve_weapon_attack_phased(
                 attacker, defender, w, i,
                 CombatType::MELEE, charge_distance,
                 is_charging,
-                models_with_weapon
+                models_with_weapon, false, volley.add()
             );
             sergeant_attack_ = slayer_attack_ = false;
-
-            result.wounds_dealt = static_cast<u16>(result.wounds_dealt + weapon_result.wounds_dealt);
-            result.models_killed = static_cast<u8>(result.models_killed + weapon_result.models_killed);
-            result.self_destruct_hits += weapon_result.self_destruct_hits;
         }
+        if (!shared) apply_volley(attacker, defender, volley, result);
 
         result.target_destroyed = defender.is_destroyed();
         result.target_shaken = defender.is_shaken();
@@ -3212,7 +3213,7 @@ public:
                                            static_cast<u16>(melee_wounds_taken), static_cast<u16>(melee_wounds_dealt));
         }
 
-        const bool passed = roll_morale_test(unit, dice_, logger_);
+        const bool passed = roll_morale_test(unit, dice_, logger_, !is_from_melee && !unit.state->shot);
         if (passed) {
             if (logger_) logger_->on_morale_check_end(true, old_status, old_status, "passed");
             return true;

@@ -1263,12 +1263,13 @@ inline void UnitParser::parse_rules(std::string_view rules_str, Unit& unit) {
             unit.reject_input(rule_sv);
             continue;
         }
-        // The same rule from two places: ratings add up.
+        // The same rule from two places: Caster ratings add up, of Fear the highest counts.
         if (rule->id == RuleId::Casting || rule->id == RuleId::Fear) {
             bool added = false;
             for (u8 i = 0; i < unit.rule_count; ++i)
                 if (unit.rules[i].id == rule->id) {
-                    unit.rules[i].value = static_cast<u8>(std::min(255, unit.rules[i].value + rule->value));
+                    unit.rules[i].value = rule->id == RuleId::Fear ? std::max(unit.rules[i].value, rule->value)
+                        : static_cast<u8>(std::min(255, unit.rules[i].value + rule->value));
                     added = true;
                 }
             if (added) continue;

@@ -185,19 +185,6 @@ inline AuraDefinition fear_aura() {
     return aura;
 }
 
-// MoraleBoost aura - grants morale bonus to nearby friendlies
-inline AuraDefinition morale_boost_aura(u8 value = 1, u8 range = 12) {
-    AuraDefinition aura;
-    aura.source_rule = RuleId::MoraleBoost;
-    aura.grants_rule = RuleId::MoraleBoost;
-    aura.grants_value = value;
-    aura.range = range;
-    aura.affects_friendly = true;
-    aura.affects_enemy = false;
-    aura.affects_self = true;
-    return aura;
-}
-
 // HoldTheLine aura - grants a conditional morale bonus to nearby friendlies
 inline AuraDefinition hold_the_line_aura(u8 range = 12) {
     AuraDefinition aura;
@@ -218,7 +205,6 @@ inline AuraDefinition hold_the_line_aura(u8 range = 12) {
 
 inline void register_default_auras(AuraProcessor& processor) {
     processor.register_aura(default_auras::fear_aura());
-    processor.register_aura(default_auras::morale_boost_aura());
     processor.register_aura(default_auras::hold_the_line_aura());
 }
 

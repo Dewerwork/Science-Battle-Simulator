@@ -44,6 +44,9 @@ struct Fighter {
     bool arrived = false;          // deployed this round, so it can't seize or contest
     bool delayed = false;          // passed with Delayed Action this round
     bool wounded = false;          // took wounds outside melee in this activation
+    int taken = 0;                 // wounds it took in this activation
+    bool fought = false;           // was in a melee in this activation
+    bool idle = false;             // its latest activation was spent recovering from being Shaken
     bool returning = false, copy = false;   // Reinforcement
 
     // Depends on who is alive, see ArmyState::refresh.

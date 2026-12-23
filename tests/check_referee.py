@@ -53,7 +53,7 @@ class StandIn:
         self.tries = {}               # question -> answers tried, until one is accepted
         self.asks = 0
         self.refused = False
-        self.on_ask = None            # called with the question; may return a line to send instead
+        self.on_ask = None            # called with the question; may return a line to send instead ("": nothing)
 
     def read(self):
         line = self.proc.stdout.readline()
@@ -118,7 +118,7 @@ class StandIn:
                     self.tries.clear()                  # a new question
                 self.refused = False
                 line = self.on_ask(m) if self.on_ask else None
-                self.send(line or self.answer(m))
+                self.send(self.answer(m) if line is None else line)
             elif m["t"] == "end":
                 self.proc.stdin.close()
                 assert self.proc.wait(timeout=30) == 0

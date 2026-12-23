@@ -265,7 +265,7 @@ struct ArmyScenarios {
             game->s_.units = start;
             mine().state.is_fatigued = true;
             const int before = theirs().left;
-            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, true, 0, WeaponFilter::ALL, 0, false, step); });
+            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) { return game->combat_.resolve_melee_phased(x, y, true, 0, WeaponFilter::ALL, 0, false, step, &volley); });
             tired += before - theirs().left;
         }
         CHECK(about(tired / 4000, 10. / 6 / 2, 0.06));
@@ -375,7 +375,7 @@ struct ArmyScenarios {
                 const auto start = game->s_.units;
                 for (int t = 0; t < 8000; ++t) {
                     game->s_.units = start;
-                    if (melee) game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step); });
+                    if (melee) game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step, &volley); });
                     else game->shoot(0, false, false);
                     killed[joined] += (10 - int(theirs().state.alive_count)) / 8000.;
                 }
@@ -391,7 +391,7 @@ struct ArmyScenarios {
         const auto start = game->s_.units;
         for (int t = 0; t < 8000; ++t) {
             game->s_.units = start;
-            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step); });
+            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step, &volley); });
             dealt += (200 - theirs().left) / 8000.;
         }
         CHECK(about(dealt, 30 * 0.25 + 3 * 0.5 * 5 / 6 * 3, 0.2));
@@ -548,7 +548,7 @@ struct ArmyScenarios {
         // Ravage, Takedown Strike and Hazardous belong to the models that have them.
         joined(unit(4, "Ravage(3)", "4x CCW (A1)"), unit(1, "Hero, Ravage(6)", "CCW (A1)"), wall);
         const auto hit = [&] {
-            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step); });
+            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step, &volley); });
             return 200. - theirs().left;
         };
         CHECK(about(average(6000, hit), 18 / 6. + 5 * 0.25, 0.08));
@@ -602,10 +602,161 @@ struct ArmyScenarios {
         // What is left of Brace counts against the Hero's Impact, too.
         joined(unit(1, "Impact(2), Tough(50)", "CCW (A1)", "Q6+ D2+"), unit(1, "Hero, Impact(6), Tough(6)", "CCW (A1)", "Q6+ D2+"), {unit(1, "Tough(200), Brace(5)", "CCW (A1)", "Q6+ D6+")});
         CHECK(about(average(6000, [&] { game->fight(0, foe(), 5); return 200. - theirs().left; }), 3 * 25. / 36 + 2 * 5. / 36, 0.08));
-        // The unit that took more wounds tests, even when nobody is left on the other side.
+        // A destroyed unit always counts as the loser: whoever wiped it out doesn't test.
         set(army({unit(10, "Tough(3)", "10x Sword (A6, AP(4))")}), army({unit(1, "Deathstrike(6)", "CCW (A1)")}));
         const f64 shaken = average(4000, [&] { game->fight(0, foe(), 5); CHECK(theirs().out()); return f64(mine().state.is_shaken()); });
-        CHECK(shaken > 0.3 && shaken < 0.5);                              // 3 wounds against 1, and a failed 4+
+        CHECK(shaken == 0);
+    }
+
+    static void grant(Fighter& f, RuleId id, ModifierDuration lasts = ModifierDuration::ONE_USE) {
+        ActiveModifier mod(id, 1);
+        mod.source = ModifierSource::BUFF;
+        mod.duration = lasts;
+        f.state.modifiers.add_modifier(mod);
+    }
+
+    void who_won() {
+        const std::string none = "CCW (A1)";
+        const auto big = unit(1, "Tough(100)", none, "Q6+ D2+");
+        // Every wound taken in the activation counts, also from before the melee, and so do
+        // the extra ones of Scourge.
+        for (const std::string before : {"wounds", "scourge", "nothing"}) {
+            set(army({big}), army({big}));
+            mine().state.is_fatigued = theirs().state.is_fatigued = true;
+            int tests = 0, blows = 0;
+            const auto start = game->s_.units;
+            for (int t = 0; t < 400; ++t) {
+                game->s_.units = start;
+                if (before == "wounds") game->inflict(0, foe(), 10);
+                if (before == "scourge") theirs().state.scourge = 10;
+                const int left = theirs().left, own = mine().left;
+                game->fight(0, foe(), 5);
+                blows += left != theirs().left || own != mine().left;
+                tests += theirs().state.is_shaken();
+                CHECK(before == "nothing" || !mine().state.is_shaken());
+                CHECK(!theirs().wounded || theirs().fought);
+            }
+            CHECK(blows < 80 && (before == "nothing" ? tests < 40 : tests > 250));     // Q6+
+        }
+        // A tie: nobody tests, and there is no test for the wounds before it either.
+        set(army({unit(4, "Fearless", "4x CCW (A1)", "Q6+ D2+")}), army({unit(4, "", "4x CCW (A1)", "Q6+ D2+")}));
+        for (int t = 0; t < 200; ++t) {
+            clear();
+            mine().state.is_fatigued = theirs().state.is_fatigued = true;
+            theirs().at = {10, 14};
+            game->inflict(foe(), foe(), 2);
+            mine().taken = theirs().taken;
+            const int own = mine().left, left = theirs().left;
+            game->fight(0, foe(), 5);
+            const bool even = own - mine().left == left - theirs().left;
+            game->finish(0);
+            CHECK(!even || (!mine().state.is_shaken() && !theirs().state.is_shaken() && !theirs().out()));
+        }
+        // Fear and Brace: the highest rating counts, they never add up.
+        joined(unit(5, "Fear(1), Brace(2)", "5x CCW (A1)"), unit(1, "Hero, Fear(2), Brace(3)", none), {big});
+        CHECK(mine().value(RuleId::Fear) == 2 && RegistryCombatResolver::brace_of(UnitView(&game->defender_unit(0, -1), &mine().state)) <= 3);
+        // A squad and its Hero strike at the same time: their target is as it was for both.
+        f64 dealt[2];
+        for (const bool tough_hero : {false, true}) {
+            std::vector<ArmyUnit> own, enemy;
+            const auto squad = unit(10, "Fearless", "10x CCW (A1)", "Q2+ D4+"), hero = unit(1, "Hero", "Blade (A6)", "Q2+ D4+");
+            const auto few = unit(2, "Fearless", "2x CCW (A1)", "Q6+ D5+"), lord = unit(1, "Hero, Tough(30)", none, tough_hero ? "Q6+ D2+" : "Q6+ D5+");
+            own.push_back(make_army_unit(squad, &hero));
+            enemy.push_back(make_army_unit(few, &lord));
+            set(std::move(own), std::move(enemy));
+            dealt[tough_hero] = average(6000, [&] { game->fight(0, foe(), 5); return 32. - theirs().left; });
+        }
+        CHECK(about(dealt[0], dealt[1], 0.15));
+        // Takedown Strike belongs to the unit's own blows, not to an enemy's Counter.
+        set(army({unit(1, "Tough(30), Takedown Strike(1)", none)}), army({unit(1, "Tough(3)", "Spear (A30, AP(4), Counter)")}));
+        CHECK(!RegistryCombatResolver::has_counter_weapon(UnitView(&game->attacker_unit(0, 0, foe()), &mine().state)));
+        game->combat_.resolve_melee_phased(UnitView(&game->attacker_unit(0, 0, foe()), &mine().state), UnitView(&game->defender_unit(foe(), 0), &theirs().state),
+            true, 0, WeaponFilter::COUNTER_ONLY);
+        CHECK(!mine().state.takedown_used);
+    }
+
+    void strike_back_or_not() {
+        // Something harmless charges a strong melee unit that has a juicy target in reach.
+        const auto brute = unit(1, "Tough(12)", "Axe (A12, AP(4), Deadly(3))", "Q2+ D2+", 300);
+        const auto prey = unit(3, "Tough(6)", "3x 24\" Cannon (A4, AP(3))", "Q4+ D4+", 600);
+        const auto gnat = unit(1, "Fearless", "CCW (A1)", "Q6+ D6+", 10);
+        set(army({gnat, prey}), army({brute}));
+        mine(1).at = {10, 28};
+        mine(0).at = {12, 33};
+        CHECK(!game->mind(foe()).strikes_back(foe(), 0, 0));
+        game->fight(0, foe(), 5);
+        CHECK(!theirs().state.is_fatigued && !mine(0).out());
+        // Nothing to save its strength for: it hits back.
+        for (const std::string why : {"alone", "activated", "simple"}) {
+            set(army({gnat, prey}), army({brute}));
+            mine(0).at = {12, 33};
+            mine(1).at = why == "alone" ? Point{60, 4} : Point{10, 28};
+            theirs().done = why == "activated";
+            game->ai(1).simple = why == "simple";
+            CHECK(game->mind(foe()).strikes_back(foe(), 0, 0));
+        }
+        // It matters that the charger itself is worth killing.
+        set(army({prey}), army({brute}));
+        mine().at = {10, 31};
+        CHECK(game->mind(foe()).strikes_back(foe(), 0, 0));
+    }
+
+    void recovering() {
+        // Shaken units stay idle and recover at the end: no Coordinate, no Dash, and their
+        // first activation is gone.
+        set(army({unit(1, "Tough(6), Coordinate, Dash, Surprise Attack(60)", "CCW (A1)"), unit(5, "Fearless", "5x CCW (A1)")}), army({unit(1, "Tough(6)", "CCW (A1)")}));
+        for (const bool shaken : {true, false}) {
+            clear();
+            theirs().at = {60, 40};
+            if (shaken) mine().state.become_shaken();
+            const Point from = mine().at;
+            game->activate(0);
+            game->coordinate(0);
+            CHECK(!mine().state.is_shaken() && !mine().state.first_activation && mine().idle == shaken);
+            CHECK(mine(1).done == !shaken && (distance(mine().at, from) < 1e-9 || !shaken));
+        }
+        // Dangerous terrain can still hurt them, and they fail the test for it as Shaken units.
+        set(army({unit(1, "Tough(30), Fearless", "CCW (A1)", "Q2+ D2+")}), army({unit(1, "Tough(6)", "CCW (A1)")}));
+        int shaken = 0;
+        const auto start = game->s_.units;
+        for (int t = 0; t < 300; ++t) {
+            game->s_.units = start;
+            mine().state.become_shaken();
+            shaken += !game->passes_test(0);
+        }
+        CHECK(shaken == 300);                                            // Fearless doesn't help
+        // Reinforcement: withdrawn as soon as it becomes Shaken, unless it is the last round.
+        for (const int round : {2, int(MAX_ROUNDS)}) {
+            set(army({unit(6, "Reinforcement", "6x CCW (A1)", "Q6+ D6+")}), army({unit(1, "Tough(6)", "CCW (A1)")}));
+            const f64 back = average(400, [&] {
+                game->s_.round = round;
+                game->inflict(foe(), 0, 4);
+                mine().state.shot = true;
+                game->finish(foe());
+                CHECK(!mine().state.is_shaken() || round == MAX_ROUNDS);
+                return f64(mine().returning);
+            });
+            CHECK(round == MAX_ROUNDS ? back == 0 : about(back, 5 / 6., 0.08));
+        }
+    }
+
+    void bonuses_to_morale() {
+        // Banner helps in tests after shooting or melee only.
+        set(army({unit(10, "Banner", "10x CCW (A1)")}), army({unit(1, "Tough(6)", "CCW (A1)")}));
+        for (const bool shot : {true, false}) CHECK(about(average(8000, [&] {
+            game->inflict(foe(), 0, 6);
+            mine().state.shot = shot;
+            game->finish(foe());
+            return f64(mine().state.is_shaken());
+        }), shot ? 2 / 6. : 3 / 6., 0.03));
+        // Courage and a spell's +1 add up, each once.
+        for (const int bonus : {0, 1, 2}) {
+            set(army({unit(10, bonus ? "Courage" : "", "10x CCW (A1)")}), army({unit(1, "Tough(6)", "CCW (A1)")}));
+            CHECK(about(average(8000, [&] {
+                if (bonus > 1) grant(mine(), RuleId::MoraleBoost);
+                return f64(game->passes_test(0));
+            }), (3 + bonus) / 6., 0.03));
+        }
     }
 
     void tests_and_debuffs() {
@@ -891,6 +1042,10 @@ int main() {
     run("rules of the squad or its Hero", &ArmyScenarios::hero_rules);
     run("squad and Hero each on their own", &ArmyScenarios::each_part);
     run("order in melee", &ArmyScenarios::order_in_melee);
+    run("who won a melee", &ArmyScenarios::who_won);
+    run("striking back or not", &ArmyScenarios::strike_back_or_not);
+    run("recovering and withdrawing", &ArmyScenarios::recovering);
+    run("bonuses to Morale", &ArmyScenarios::bonuses_to_morale);
     run("tests and debuffs", &ArmyScenarios::tests_and_debuffs);
     run("Buffs for friends", &ArmyScenarios::move_buffs);
     run("casters", &ArmyScenarios::casters);
