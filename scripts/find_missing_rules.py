@@ -39,7 +39,7 @@ _DOCS = ROOT / 'docs'
 DEFAULT_UNITS = _DOCS / 'MERGED_ALL_TXT.txt'
 DEFAULT_OUTPUT = _DOCS / 'missing_rules_report.txt'
 
-SCRIPT_VERSION = "2.1"
+SCRIPT_VERSION = "2.2"
 
 HEADER_RE = re.compile(r'\bQ\d\+\s+D\d\+\s*\|')
 WEAPON_RE = re.compile(r'^\s*(?:\d+x\s+)?(?:(\d+)"\s+)?(.*?)\s*\((.*)\)\s*$', re.S)
@@ -156,19 +156,42 @@ def extract_rules(path):
     return counts, samples, units
 
 
+def supports_check_rules(exe):
+    """True if this batch_sim is new enough to have --check-rules (an older one
+    ignores the flag and runs a full simulation on the probe file instead)."""
+    try:
+        r = subprocess.run([str(exe), '-h'], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return '--check-rules' in (r.stdout + r.stderr)
+
+
 def find_batch_sim(explicit=None):
-    """Find batch_sim in build/ or, for builds configured in the repository
-    folder itself (cmake -S . -B .), next to the sources."""
+    """Find a batch_sim that has --check-rules: in build/ or, for builds configured
+    in the repository folder itself (cmake -S . -B .), next to the sources.
+    Several copies can exist after rebuilding into another folder; the newest
+    one that supports --check-rules wins."""
     if explicit:
+        if not supports_check_rules(explicit):
+            sys.exit(f"{explicit} has no --check-rules option: it was built from older "
+                     "code. Rebuild the simulator.")
         return Path(explicit)
+    found = []
     for base in (ROOT / 'build', ROOT):
         for sub in ('', 'Release', 'RelWithDebInfo', 'Debug', 'MinSizeRel'):
             for name in ('batch_sim.exe', 'batch_sim'):
                 p = base / sub / name if sub else base / name
-                if p.is_file():
-                    return p
-    sys.exit("batch_sim not found in build/ or the repository folder. "
-             "Build the simulator first or pass --batch-sim.")
+                if p.is_file() and p not in found:
+                    found.append(p)
+    if not found:
+        sys.exit("batch_sim not found in build/ or the repository folder. "
+                 "Build the simulator first or pass --batch-sim.")
+    usable = [p for p in found if supports_check_rules(p)]
+    if not usable:
+        sys.exit("batch_sim was found but every copy is older than this script (no "
+                 "--check-rules option):\n  " + "\n  ".join(map(str, found)) +
+                 "\nRebuild the simulator ('Configure build', then 'Build simulator').")
+    return max(usable, key=lambda p: p.stat().st_mtime)
 
 
 def check(batch_sim, units_file, out_prefix):
@@ -221,6 +244,7 @@ def main(argv=None):
     if out_path.suffix.lower() not in ('.txt', '.md', '.log', ''):
         sys.exit(f"ERROR: the report would overwrite {out_path}. Pick a .txt file for the report.")
     batch_sim = find_batch_sim(args.batch_sim)
+    print(f"Using {batch_sim}", flush=True)
 
     # Only the distinct rules go through batch_sim (one tiny probe unit each), so
     # files with millions of loadouts need no more memory than a small one.
