@@ -41,6 +41,8 @@ struct TableState {
     u32 ignores_cover = 0;      // bit per weapon index
     u8 heroes = 0;              // joined Heroes among the living, who use their unit's Defense
     std::array<const Unit*, 2> picked{};   // the squad and its joined Hero on their own, for attacks on one picked model
+    bool counted = false;       // in_reach is set: models with a target in range and sight, by weapon index
+    std::array<u8, MAX_WEAPONS_PER_MODEL * 2> in_reach{};
     u8 first = 0, crew = 0;     // models the attacking part started with (a joined Hero is its own part)
 };
 
@@ -319,6 +321,7 @@ struct UnitView {
     // on the models removed last, and nobody uses the weapons of the dead.
     u8 armed(u8 weapon, u8 alive) const {
         const Weapon& w = unit->weapons[weapon];
+        if (state->table.counted) alive = std::min(alive, state->table.in_reach[weapon]);   // the best weapons were put where they can shoot
         const u8 crew = state->table.on ? state->table.crew : unit->model_count;
         const u8 gunners = state->gunners_lost[state->table.on && state->table.first];
         if (!gunners || !crew) return w.held(alive, crew);

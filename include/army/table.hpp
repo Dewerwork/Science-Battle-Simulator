@@ -50,6 +50,15 @@ struct Terrain {
         };
         return clip(a.x, b.x - a.x, x0, x1) && clip(a.y, b.y - a.y, y0, y1);
     }
+    // Would something that reaches `width` to each side touch it on the way from a to b?
+    bool touched_by(Point a, Point b, f64 width) const {
+        if (width <= 0) return crossed_by(a, b);
+        if (std::max(a.x, b.x) <= x0 - width || std::min(a.x, b.x) >= x1 + width || std::max(a.y, b.y) <= y0 - width || std::min(a.y, b.y) >= y1 + width) return false;
+        if (Terrain{name, effects, x0 - width, y0, x1 + width, y1}.crossed_by(a, b) || Terrain{name, effects, x0, y0 - width, x1, y1 + width}.crossed_by(a, b)) return true;
+        for (const Point corner : {Point{x0, y0}, Point{x0, y1}, Point{x1, y0}, Point{x1, y1}})
+            if (segment_distance(a, b, corner) < width) return true;
+        return false;
+    }
 };
 
 class Table {
@@ -93,8 +102,11 @@ public:
     bool crosses(Point a, Point b, Terrain::Effect e) const {
         return std::any_of(terrain.begin(), terrain.end(), [&](const Terrain& t) { return t.has(e) && t.crossed_by(a, b); });
     }
-    bool near_terrain(Point p) const {
-        return std::any_of(terrain.begin(), terrain.end(), [&](const Terrain& t) { return t.distance_to(p) <= 1; });
+    bool touches(Point a, Point b, f64 width, Terrain::Effect e) const {
+        return std::any_of(terrain.begin(), terrain.end(), [&](const Terrain& t) { return t.has(e) && t.touched_by(a, b, width); });
+    }
+    bool near_terrain(Point p, f64 inches) const {
+        return std::any_of(terrain.begin(), terrain.end(), [&](const Terrain& t) { return t.distance_to(p) <= inches; });
     }
 
 private:

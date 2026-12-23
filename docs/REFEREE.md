@@ -34,7 +34,7 @@ It writes one JSON object per line and reads one line for each question.
 `why` on a roll is `hit`, `block`, `test` (any other roll where each die that reaches `need`
 counts) or `roll` (a die read some other way, such as who goes first).
 
-A move names the spot the player clicked. The unit goes as far towards it as its move and
+A move names the spot the player clicked. When another unit is in the way it goes around with one bend. The unit goes as far towards it as its move and
 the terrain allow, and stops short when the spot itself is taken. `stay` keeps a unit inside
 its transport.
 

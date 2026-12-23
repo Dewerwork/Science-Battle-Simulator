@@ -286,13 +286,21 @@ private:
         if (best.x < 0) best = squeeze(f, forward);
         f.at = best;
         say(name(i), " deploys at ", std::lround(best.x), ",", std::lround(best.y));
-        if (f.all_have(RuleId::Fanatic)) {      // Vanguard: may be placed again within 9"
+        vanguard(i);
+    }
+
+    // Vanguard: once deployed it may be placed again within 9".
+    void vanguard(size_t i) {
+        auto& f = at(i);
+        if (!f.all_have(RuleId::Fanatic)) return;
+        {
+            const Point best = f.at;
             Point to = best;
             f64 value = mind(i).position_value(i, best);
             for (int k = 0; k < 24; ++k) {
-                const f64 angle = k * 3.14159265358979 / 6, r = (k < 12 ? 9 : 5) - (f.radius - f.base);
+                const f64 angle = k * 3.14159265358979 / 6, r = k < 12 ? 9 : 5;
                 const Point p{best.x + r * std::cos(angle), best.y + r * std::sin(angle)};
-                if (r <= 0 || !s_.free_spot(f, p) || near_enemy(f, p, 9, RuleId::Fanatic)) continue;
+                if (!s_.free_spot(f, p) || near_enemy(f, p, 9, RuleId::Fanatic)) continue;
                 const f64 v = mind(i).position_value(i, p);
                 if (v > value) { value = v; to = p; }
             }
@@ -419,7 +427,7 @@ private:
             } else p = {Table::uniform(guess(), 0, Table::WIDTH), Table::uniform(guess(), 0, Table::DEPTH)};
             if (p.x < f.radius || p.y < f.radius || p.x > Table::WIDTH - f.radius || p.y > Table::DEPTH - f.radius || !s_.free_spot(f, p)) continue;
             const bool beacon = !copy && std::any_of(units().begin(), units().end(), [&](const Fighter& g) {
-                return g.side == f.side && g.on_table() && g.has(RuleId::AmbushBeacon) && distance(p, g.at) + f.radius <= g.radius + 6;
+                return g.side == f.side && g.on_table() && g.has(RuleId::AmbushBeacon) && ArmyState::gap(f, p, g, g.at) <= 6;
             });
             if (!beacon) {
                 if (near_enemy(f, p, inches)) continue;
@@ -428,7 +436,7 @@ private:
                     repelled |= !copy && g.side != f.side && g.on_table() && g.has(RuleId::RepelAmbushers) && ArmyState::gap(f, p, g, g.at) <= 12;
                 if (repelled) continue;
             }
-            const f64 v = mind(i).position_value(i, p) + 0.6 * mind(i).best_volley(i, p, false).value;
+            const f64 v = mind(i).position_value(i, p) + 0.6 * mind(i).best_volley(i, p, false, false, nullptr, true).value;
             if (v > top) { top = v; best = p; }
         }
         f.arrived = true;
@@ -440,6 +448,7 @@ private:
         f.reserve = false;
         f.state.ambushed = !copy;
         say(name(i), copy ? " returns at " : " arrives at ", std::lround(best.x), ",", std::lround(best.y));
+        if (!copy) vanguard(i);
     }
 
     void end_round() {
@@ -539,14 +548,13 @@ private:
         activate(size_t(next));
     }
 
-    // Inches from being placed or moved outside the action: for Advance, Rush, Charge.
+    // Inches moved outside the action: for Advance, Rush, Charge. See also ArmyState::teleport.
     static bool free_steps(const Fighter& f) {
         return f.all([](const Unit& u) { return u.has_rule(RuleId::Wolfborn) || u.has_rule(RuleId::RapidBlink) || u.has_rule(RuleId::Bounding); });
     }
     static std::array<f64, 3> extra_inches(const Fighter& f, int roll) {
         const f64 step = !free_steps(f) || f.immobile ? 0 : roll + f.all_have(RuleId::Bounding);
-        const bool teleport = f.all_have(RuleId::Teleport) || f.state.modifiers.has_rule(RuleId::Teleport);
-        return {step + 3 * teleport, step + 6 * teleport, step + 3 * teleport};
+        return {step, step, step};
     }
 
     // ==================================================================================
@@ -558,7 +566,8 @@ private:
         acting_ = int(i);
         for (auto& unit : units()) {
             unit.state.scourge = 0;
-            unit.state.shot = unit.fought = false;
+            unit.state.shot = unit.fought = unit.crossed = false;
+            unit.strikers = 255;
             unit.taken = 0;
         }
         f.state.reset_activation_state();
@@ -600,20 +609,28 @@ private:
             f.arrived |= at(size_t(f.carrier)).arrived;     // came in with it this round
             f.carrier = -1;
         }
+        if (distance(plan.way.to, plan.to) > 1e-9) plan.way = {f.at, {}, plan.to, distance(f.at, plan.to)};
         const bool nearest = plan.kind != Plan::CHARGE || closest_charge(i, size_t(plan.foe), extra_inches(f, roll)[2]);   // before Teleport and Speed Feat are spent
         const bool moving = plan.kind == Plan::ADVANCE || plan.kind == Plan::RUSH || plan.kind == Plan::CHARGE;
         if (moving) {
             const f64 usual = plan.kind == Plan::ADVANCE ? f.advance : plan.kind == Plan::RUSH ? f.rush : f.charge;
-            if (ArmyState::feat_ready(f) && distance(f.at, plan.to) > usual) f.state.resources.speed_feat_used = true;
+            if (ArmyState::feat_ready(f) && distance(plan.way.start, plan.to) > usual) f.state.resources.speed_feat_used = true;
             f.state.modifiers.use(RuleId::Teleport);
         }
-        const f64 went = distance(f.at, plan.to);
+        const f64 went = plan.way.length + distance(f.at, plan.way.start);
+        if (plan.kind == Plan::CHARGE) {
+            // The models at the back may not get close enough to strike.
+            const auto& foe = at(size_t(plan.foe));
+            const f64 detour = plan.way.length - distance(plan.way.start, plan.to);
+            f.strikers = static_cast<u8>(ArmyState::strikers(f, plan.way.start, foe, ArmyState::charge_of(f, foe) + extra_inches(f, roll)[2] - detour));
+        }
         const f64 charged = plan.kind == Plan::CHARGE ? ArmyState::gap(f, at(size_t(plan.foe))) : 0;
         if (trace && plan.kind != Plan::HOLD)
             say(name(i), plan.kind == Plan::ADVANCE ? " advances " : plan.kind == Plan::RUSH ? " rushes " : " charges ", std::lround(went * 10) / 10.0,
-                "\" to ", std::lround(plan.to.x), ",", std::lround(plan.to.y));
+                "\" to ", std::lround(plan.to.x), ",", std::lround(plan.to.y),
+                plan.way.placed ? ", teleporting" : "", plan.way.bent ? ", going around" : "");
         if (moving) {
-            travel(i, plan.to);
+            travel(i, plan.way);
             f.state.speed_spell = 0;
             f.state.speed_from = nullptr;
             (plan.kind == Plan::ADVANCE ? f.state.advance_spell : f.state.rush_spell) = 0;
@@ -648,34 +665,28 @@ private:
         const auto& f = at(i);
         auto& who = *players[size_t(f.side)];
         const std::array<f64, 3> reach{ArmyState::advance_of(f) + extra[0], ArmyState::rush_of(f) + extra[1], f.charge + extra[2]};
+        const auto placed = [&](size_t kind) { return reach[kind] + ArmyState::teleport(f, kind == 1); };
+        const std::array<f64, 3> shown{placed(0), placed(1), placed(2)};
         const bool instinct = f.has(RuleId::Instinctive);
         for (;;) {
-            const auto order = who.order(i, reach, f.carrier >= 0);
-            Plan plan{order.kind, f.at, order.foe, 0};
+            const auto order = who.order(i, shown, f.carrier >= 0);
+            Plan plan{order.kind, f.at, order.foe, 0, {f.at, {}, f.at}};
             const bool enemy = order.foe >= 0 && size_t(order.foe) < units().size() && at(size_t(order.foe)).side != f.side && at(size_t(order.foe)).on_table();
             if (order.kind == Plan::CHARGE && !enemy) { who.refuse("that is not an enemy unit on the table"); continue; }
             if (f.carrier >= 0) {
-                // Everything has to end fully within 6" of the transport.
                 const auto& t = at(size_t(f.carrier));
-                const f64 near = t.radius + f.radius, far = std::max(near + 0.1, t.radius + 6 - f.radius);
+                const f64 near = t.radius + f.radius, far = s_.exit_reach(f);
                 if (order.kind == Plan::IDLE) { plan.to = t.at; return plan; }
                 if (order.kind == Plan::ADVANCE) {
                     const f64 d = distance(t.at, order.to);
                     if (d < 1e-6) { who.refuse("pick a spot next to the transport"); continue; }
                     plan.to = ArmyState::toward(t.at, order.to, std::clamp(d, near, far));
                     if (d < near) plan.to = {t.at.x + (order.to.x - t.at.x) * near / d, t.at.y + (order.to.y - t.at.y) * near / d};
+                    plan.way = {t.at, {}, plan.to, distance(t.at, plan.to)};
                     if (s_.free_spot_from_transport(f, plan.to, f.carrier)) return plan;
                     who.refuse("there is no room for the unit there");
                 } else if (order.kind == Plan::CHARGE && !f.cumbersome) {
-                    const auto& g = at(size_t(order.foe));
-                    const Point in = ArmyState::toward(g.at, t.at, g.radius + f.radius);
-                    bool found = false;
-                    for (const f64 turn : {0.0, 0.35, -0.35, 0.7, -0.7}) {
-                        const f64 x = in.x - g.at.x, y = in.y - g.at.y;
-                        plan.to = {g.at.x + x * std::cos(turn) - y * std::sin(turn), g.at.y + x * std::sin(turn) + y * std::cos(turn)};
-                        if (distance(plan.to, t.at) <= far && s_.fits(f, plan.to, order.foe)) { found = true; break; }
-                    }
-                    if (found) return plan;
+                    if (s_.charge_from_transport(i, size_t(order.foe), plan.way)) { plan.to = plan.way.to; return plan; }
                     who.refuse("it can't reach that unit from the transport");
                 } else who.refuse("a unit in a transport stays inside, gets out with an Advance, or Charges");
                 continue;
@@ -684,7 +695,8 @@ private:
             if (f.immobile) { who.refuse("this unit can't move"); continue; }
             if (order.kind == Plan::CHARGE) {
                 if (f.cumbersome) { who.refuse("this unit can't Charge"); continue; }
-                if (!s_.charge_spot(i, size_t(order.foe), extra[2], plan.to)) { who.refuse("it can't reach that unit"); continue; }
+                if (!s_.charge_way(i, size_t(order.foe), extra[2], plan.way)) { who.refuse("it can't reach that unit"); continue; }
+                plan.to = plan.way.to;
                 bool closer = false;
                 Point spot;
                 for (size_t j = 0; instinct && j < units().size(); ++j)
@@ -696,10 +708,10 @@ private:
             const bool rush = order.kind == Plan::RUSH;
             if (rush && f.cumbersome) { who.refuse("this unit can't Rush"); continue; }
             plan.foe = -1;
-            plan.to = s_.reach_toward(f, order.to, rush ? ArmyState::rush_of(f) : ArmyState::advance_of(f), extra[rush]);
-            for (int tries = 0; tries < 3 && !s_.can_move_to(f, plan.to); ++tries) plan.to = ArmyState::toward(plan.to, f.at, 1.5);
-            if (s_.can_move_to(f, plan.to)) return plan;
-            who.refuse("the unit can't end there: no room, or an enemy is in the way");
+            const bool found = s_.way_toward(f, order.to, rush ? ArmyState::rush_of(f) : ArmyState::advance_of(f), extra[rush], ArmyState::teleport(f, rush), true, plan.way);
+            plan.to = plan.way.to;
+            if (found) return plan;
+            who.refuse("the unit can't end there: no room, or another unit is in the way");
         }
     }
 
@@ -708,7 +720,7 @@ private:
         auto& f = at(i);
         if (!f.on_table()) return;
         const bool cursed = f.state.modifiers.use(RuleId::DangerousTerrainDebuff);
-        if (!ArmyState::flies(f) && (cursed || s_.table.inside(f.at, Terrain::DANGEROUS))) dangerous(i, i);
+        if (!ArmyState::flies(f) && (cursed || s_.table.touches(f.at, f.at, f.width, Terrain::DANGEROUS))) dangerous(i, i);
     }
 
     // Everything that happens once the attacks are done.
@@ -750,24 +762,26 @@ private:
     }
 
     // Moves, and rolls for dangerous terrain on the way.
-    void step(size_t i, Point to) {
+    void step(size_t i, Point to) { step(i, Way{at(i).at, {}, to}); }
+    void step(size_t i, const Way& way) {
         auto& f = at(i);
-        const Point from = f.at;
-        if (distance(from, to) < 1e-6) return;
-        f.at = to;
+        if (distance(f.at, way.to) < 1e-6) return;
+        const bool danger = s_.dangerous_way(f, way);
+        f.at = way.to;
         // Rules about units that "didn't move during its activation" only count its own.
         (int(i) == acting_ ? f.state.moved : f.state.moved_before) = true;
         const bool flies = ArmyState::flies(f);
         const bool cursed = f.state.modifiers.use(RuleId::DangerousTerrainDebuff) && !flies;
-        if (cursed || (!flies && (s_.table.crosses(from, to, Terrain::DANGEROUS) || s_.table.inside(from, Terrain::DANGEROUS)))) dangerous(i, i);
+        if (cursed || danger) dangerous(i, i);
     }
 
     // A move that may also strike whoever the unit flies over.
-    void travel(size_t i, Point to) {
+    void travel(size_t i, Point to) { travel(i, Way{at(i).at, {}, to}); }
+    void travel(size_t i, const Way& way) {
         auto& f = at(i);
-        const Point from = f.at;
-        step(i, to);
-        if (f.out() || distance(from, f.at) < 1e-6 || !ArmyState::flies(f)) return;
+        const Point from = way.start, to = way.to;
+        step(i, way);
+        if (f.out() || f.crossed || distance(from, f.at) < 1e-6 || !ArmyState::flies(f)) return;
         bool strikes = false;
         for (u8 w = 0; w < f.kit->body.weapon_count; ++w) strikes |= f.kit->body.weapons[w].has_rule(RuleId::CrossingStrike);
         int dice = 0;                          // X for each model that has it
@@ -778,6 +792,7 @@ private:
             if (at(j).side != f.side && at(j).on_table() && segment_distance(from, to, at(j).at) < at(j).radius &&
                 (foe < 0 || at(j).points() > at(size_t(foe)).points())) foe = int(j);
         if (foe < 0) return;
+        f.crossed = true;
         if (dice) inflict(i, size_t(foe), dice_.roll_d6_target(u32(dice), 6));
         if (strikes && !at(size_t(foe)).out()) {
             const int before = at(size_t(foe)).left;
@@ -1412,7 +1427,7 @@ private:
         f.state.modifiers.remove_modifiers_from_source(FROM_MARK);
     }
 
-    void read_ground(Fighter& f) { f.state.table.near_terrain = s_.table.near_terrain(f.at); }
+    void read_ground(Fighter& f) { f.state.table.near_terrain = s_.most_near_terrain(f); }
 
     void shoot(size_t i, bool moved, bool rushed) {
         auto& f = at(i);
@@ -1467,18 +1482,33 @@ private:
     void shoot_at(size_t i, size_t y, u32 weapons, bool moved, bool rushed) {
         auto &f = at(i), &g = at(y);
         const int d = ArmyState::range_to(f, f.at, g);
-        const int seen = s_.visible_spots(f, f.at, g, g.at);
-        const bool inside = s_.table.inside(g.at, Terrain::COVER);
+        const auto view = s_.view(f, f.at, g);
+        const bool inside = s_.most_in_cover(g, g.at);
+        const bool held = !moved && !rushed;
+        // The models of each weapon that see an enemy in range, or don't need to.
+        f.state.table.in_reach = {};
+        bool needs_mark = false;
+        for (u8 w = 0; w < f.kit->body.weapon_count; ++w) {
+            if (!(weapons >> w & 1)) continue;
+            const int p = ArmyAI::part_of(f, w), range = ArmyAI::weapon_range(f, w, g);
+            const bool lobbed = (f.kit->indirect >> w & 1) && (held || f.part(p).unit->has_rule(RuleId::QuickThrow));
+            const int seeing = ArmyState::in_range(f, p, view.near, range), all = ArmyState::in_range(f, p, view.blind, range);
+            f.state.table.in_reach[w] = static_cast<u8>(lobbed ? all : seeing);
+            needs_mark |= held && !lobbed && (all > seeing || (view.hidden && !inside));
+        }
         // An Indirect Mark is used up by whoever needed it to see the target, or to see past its cover.
-        const bool marked = !moved && !rushed && (weapons & ~f.kit->indirect) && (!seen || (seen < 2 && !inside)) && g.spell_marks.use(RuleId::Indirect);
+        const bool marked = needs_mark && g.spell_marks.use(RuleId::Indirect);
+        if (marked)
+            for (u8 w = 0; w < f.kit->body.weapon_count; ++w)
+                if (weapons >> w & 1) f.state.table.in_reach[w] = static_cast<u8>(ArmyState::in_range(f, ArmyAI::part_of(f, w), view.blind, ArmyAI::weapon_range(f, w, g)));
         take_spell_marks(i, y, false);
         read_ground(f);
         read_ground(g);
-        g.state.table.in_cover = inside || seen < 2;
+        g.state.table.in_cover = inside || view.hidden;
         f.state.table.ignores_cover = f.kit->ignores_cover | (!inside && !moved ? marked ? ~0u : f.kit->indirect : 0);
         f.state.table.far_target = false;
         for (const auto& e : units())
-            if (&e != &g && e.side != f.side && e.on_table() && ArmyState::range_to(f, f.at, e) < std::min<int>(d, f.kit->body.max_range + 1) && s_.sees(f, e))
+            if (&e != &g && e.side != f.side && e.on_table() && ArmyState::gap(f, e) < std::min<f64>(ArmyState::gap(f, g), f.kit->body.max_range + 1) && s_.sees(f, e))
                 f.state.table.far_target = true;
         const i8 ap = f.state.shooting_ap;
         const u8 range = f.state.range_spell;
@@ -1493,12 +1523,14 @@ private:
         // One unit: every Deadly wound goes on before the others, the Hero's too.
         RegistryCombatResolver::Volley volley;
         const auto alive = f.alive;
+        f.state.table.counted = true;
         for (int p = 0; p < f.kit->part_count; ++p) {
             if (rushed && !(weapons & weapons_of(f, p))) continue;       // models without Quick Shot
             f.state.shooting_ap = ap;
             f.state.range_spell = std::max<u8>(range, f.part(p).unit->has_rule(RuleId::VersatileReachAura) ? 4 : 0);
             attack(i, y, p, [&](UnitView a, UnitView b) { return combat_.resolve_shooting_phased(a, b, static_cast<i8>(d), moved, false, weapons, &volley); }, alive[size_t(p)]);
         }
+        f.state.table.counted = false;
         if (volley.count && !g.out()) {
             CombatResult total;
             combat_.apply_volley(UnitView(&attacker_unit(i, 0, y), &f.state), UnitView(&defender_unit(y, int(i)), &g.state), volley, total);
@@ -1620,6 +1652,9 @@ private:
     template <class F> u16 strikes(size_t x, size_t y, F resolve, std::array<int, 2>* own_hurt = nullptr) {
         const int before = at(y).left, own = at(x).left;
         const auto alive = at(x).alive;
+        // Only models within 3" of an enemy, the Hero first.
+        std::array<int, 2> fighting{alive[0], alive[1]};
+        if (alive[0]) fighting[0] = std::clamp<int>(at(x).strikers - alive[1], 0, alive[0]);
         std::array<int, 2> whole{};
         for (int p = 0; p < at(x).kit->part_count; ++p) whole[size_t(p)] = wounds_left(at(x), p);
         // The squad and its Hero strike as one unit: Takedown, then Deadly, then the rest.
@@ -1627,7 +1662,7 @@ private:
         RegistryCombatResolver::Volley volley;
         for (const u8 step : {u8(RegistryCombatResolver::TAKEDOWN_STEP), u8(RegistryCombatResolver::DEADLY_STEP | RegistryCombatResolver::LAST_STEP)})
             for (int p = 0; p < at(x).kit->part_count; ++p)
-                attack(x, y, p, [&](UnitView a, UnitView d) { return resolve(a, d, step, volley); }, alive[size_t(p)], true);
+                attack(x, y, p, [&](UnitView a, UnitView d) { return resolve(a, d, step, volley); }, fighting[size_t(p)], true);
         if (volley.count && !at(y).out()) {
             CombatResult total;
             combat_.apply_volley(UnitView(&attacker_unit(x, 0, y), &at(x).state), UnitView(&defender_unit(y, int(x)), &at(y).state), volley, total);
@@ -1663,6 +1698,9 @@ private:
         f.state.table.far_target = !nearest;
         f.fought = g.fought = true;
         const u8 inches = static_cast<u8>(std::ceil(distance_charged));
+        f.strikers = std::min(f.strikers, static_cast<u8>(ArmyState::room_to_strike(f, g)));
+        // The defenders move up to 3" closer.
+        g.strikers = static_cast<u8>(ArmyState::strikers(g, g.at, f, 3 + ArmyState::gap(f, g)));
 
         const Unit& body = g.target_unit();
         const UnitView foe_view(&body, &g.state);
