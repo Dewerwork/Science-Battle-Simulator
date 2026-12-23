@@ -42,8 +42,7 @@ class StandIn:
     simple player that walks to the nearest objective and shoots the first target."""
 
     def __init__(self, exe, folder, *options, rolls=0):
-        self.proc = subprocess.Popen([str(exe), str(folder / "units.txt"), str(folder / "armies.txt"), *options],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        self.open([str(exe), str(folder / "units.txt"), str(folder / "armies.txt"), *options])
         self.rolls = rolls            # dice rolls answered so far: the faces depend only on this
         self.setup = self.read()
         assert self.setup["t"] == "setup", self.setup
@@ -54,6 +53,13 @@ class StandIn:
         self.asks = 0
         self.refused = False
         self.on_ask = None            # called with the question; may return a line to send instead
+
+    def open(self, command):
+        self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+
+    def close(self):
+        self.proc.stdin.close()
+        assert self.proc.wait(timeout=30) == 0
 
     def read(self):
         line = self.proc.stdout.readline()
@@ -120,8 +126,7 @@ class StandIn:
                 line = self.on_ask(m) if self.on_ask else None
                 self.send(line or self.answer(m))
             elif m["t"] == "end":
-                self.proc.stdin.close()
-                assert self.proc.wait(timeout=30) == 0
+                self.close()
                 return m
 
 

@@ -1,0 +1,588 @@
+--[[ Battle Sim table script (Global) for Tabletop Simulator.
+
+Shows a game that army_referee runs (through scripts/tts_bridge.py) and sends back what the
+player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
+
+The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
+world() and inches() below turn that into this table's coordinates. ]]
+
+BRIDGE = "http://127.0.0.1:39500"
+CENTER = {x = 0, z = 0}        -- the middle of the play area
+SURFACE = 1.0                  -- height of the play area
+DICE_AT = {x = 0, z = -32}     -- where dice are rolled: off the table, on army A's side
+GRAVEYARD = {x = 44, z = 0}    -- where removed models wait (they come back after an undo)
+MAX_DICE = 40                  -- dice on the table at once; bigger rolls come in several throws
+PLAYER_SIDE = 0                -- the side the person plays (0 = army A)
+
+local setup = nil              -- the referee's "setup" message
+local state = nil              -- its latest "state"
+local units = {}               -- referee unit id -> {models = {objects}, name, lost = {objects}}
+local of_object = {}           -- object guid -> referee unit id
+local queue, busy, next_message, polling, connected = {}, false, 0, false, false
+local question = nil           -- the "ask" being answered
+local choice = {}              -- what the player picked so far for it
+local log_lines = {}
+
+-- For tests: what the script is waiting for, and the units it matched.
+function bs_question() return question end
+function bs_units() return units end
+
+-- ---------------------------------------------------------------- coordinates
+function world(x, y, up)
+    return {x = CENTER.x + x - 36, y = SURFACE + (up or 0), z = CENTER.z + y - 24}
+end
+function inches(p)
+    return p.x - CENTER.x + 36, p.z - CENTER.z + 24
+end
+
+-- ---------------------------------------------------------------- the link
+local function encode(text)
+    return (text:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", string.byte(c)) end))
+end
+
+function answer(line)
+    question = nil
+    choice = {}
+    show_prompt("")
+    WebRequest.get(BRIDGE .. "/answer?line=" .. encode(line), function(r)
+        if r.is_error then say_local("[ff6666]Could not reach the Battle Sim program: " .. tostring(r.error)) end
+    end)
+end
+
+local function poll()
+    if polling then return end
+    polling = true
+    WebRequest.get(BRIDGE .. "/poll?wait=0&after=" .. next_message, function(r)
+        polling = false
+        if r.is_error or r.response_code ~= 200 then
+            if connected then say_local("[ff6666]Lost the Battle Sim program.") end
+            connected = false
+            set_status(false)
+            return
+        end
+        local ok, reply = pcall(JSON.decode, r.text)
+        if not ok or type(reply) ~= "table" then return end
+        if not connected then
+            connected = true
+            set_status(true)
+        end
+        if reply.next < next_message then        -- the program was started again
+            queue, busy, question = {}, false, nil
+        end
+        next_message = reply.next
+        for _, m in ipairs(reply.messages or {}) do table.insert(queue, m) end
+        pump()
+    end)
+end
+
+function pump()
+    if busy or #queue == 0 then return end
+    busy = true
+    local m = table.remove(queue, 1)
+    local ok, problem = pcall(handle, m, function()
+        busy = false
+        pump()
+    end)
+    if not ok then
+        say_local("[ff6666]Battle Sim script error: " .. tostring(problem))
+        busy = false
+    end
+end
+
+-- ---------------------------------------------------------------- messages
+function handle(m, done)
+    if m.t == "setup" then
+        setup = m
+        draw_table()
+        read_armies()
+        done()
+    elseif m.t == "state" then
+        state = m
+        show_banner()
+        show_state(done)
+    elseif m.t == "say" then
+        say_local(m.text)
+        Wait.time(done, 0.4)
+    elseif m.t == "roll" then
+        roll_dice(m, done)
+    elseif m.t == "ask" then
+        ask(m)
+        done()
+    elseif m.t == "refused" then
+        say_local("[ffaa44]Not allowed: " .. m.why)
+        done()
+    elseif m.t == "rewound" then
+        say_local("[88ccff]Taken back.")
+        done()
+    elseif m.t == "saved" then
+        say_local("[88ccff]Game saved.")
+        done()
+    elseif m.t == "end" then
+        local who = m.winner < 0 and "A draw" or (m.winner == PLAYER_SIDE and "You win" or "The AI wins")
+        say_local("[ffff66]" .. who .. ": objectives " .. m.objectives[1] .. " - " .. m.objectives[2])
+        show_prompt("Game over. " .. who .. ".")
+        done()
+    else
+        done()
+    end
+end
+
+-- ---------------------------------------------------------------- armies
+local function plain(name)
+    name = name or ""
+    name = name:gsub("%[[^%]]*%]", "")                 -- colour and bold codes
+    name = name:match("^[^\r\n]*") or name             -- first line
+    name = name:gsub("%s+w/.*$", "")                   -- the importer adds " w/ <equipment>"
+    return name:lower():gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function unit_tag(obj)
+    for _, tag in ipairs(obj.getTags()) do
+        if tag:sub(1, 17) == "OPRAFTTS_unit_id_" then return tag end
+    end
+    return nil
+end
+
+-- Matches the importer's units on the table to the referee's, by side, name and model count.
+-- Army A is the one on the low-z half of the table (or beside it).
+function read_armies()
+    units, of_object = {}, {}
+    local found = {}                                   -- tag -> {models, name, side}
+    for _, obj in ipairs(getObjects()) do
+        local tag = unit_tag(obj)
+        if tag then
+            local group = found[tag]
+            if not group then
+                local memo = {}
+                pcall(function() memo = JSON.decode(obj.memo or "") or {} end)
+                group = {models = {}, name = plain(memo.unitName or obj.getName()), z = 0}
+                found[tag] = group
+            end
+            table.insert(group.models, obj)
+            group.z = group.z + obj.getPosition().z
+        end
+    end
+    local free = {}
+    for _, group in pairs(found) do
+        group.side = (group.z / #group.models) < CENTER.z and 0 or 1
+        table.insert(free, group)
+    end
+    local function take(side, name, count)
+        local best, best_gap = nil, 1e9
+        for k, group in ipairs(free) do
+            if group.side == side and group.name == plain(name) then
+                local gap = math.abs(#group.models - count)
+                if gap < best_gap then best, best_gap = k, gap end
+            end
+        end
+        return best and table.remove(free, best) or nil
+    end
+    local missing = {}
+    for _, u in ipairs(setup.units) do
+        local entry = {models = {}, lost = {}, name = u.name, side = u.side, names = {}}
+        local squad_models = u.models - (u.hero and 1 or 0)
+        local squad = take(u.side, u.name, squad_models)
+        if squad then for _, obj in ipairs(squad.models) do table.insert(entry.models, obj) end
+        else table.insert(missing, u.name) end
+        if u.hero then
+            local hero = take(u.side, u.hero, 1)
+            if hero then for _, obj in ipairs(hero.models) do table.insert(entry.models, obj) end
+            else table.insert(missing, u.hero) end
+        end
+        for _, obj in ipairs(entry.models) do
+            of_object[obj.getGUID()] = u.id
+            entry.names[obj.getGUID()] = obj.getName()
+        end
+        units[u.id] = entry
+    end
+    if #missing > 0 then
+        say_local("[ff6666]No models found for: " .. table.concat(missing, ", "))
+    else
+        say_local("[88ff88]Armies read: " .. #setup.units .. " units matched.")
+    end
+    if #free > 0 then say_local("[ffaa44]" .. #free .. " imported units on the table are not in the lists.") end
+end
+
+-- ---------------------------------------------------------------- showing the state
+local function formation(count, spacing)
+    local per_row = math.max(1, math.ceil(math.sqrt(count * 1.6)))
+    local rows = math.ceil(count / per_row)
+    local spots = {}
+    for k = 0, count - 1 do
+        local row, col = math.floor(k / per_row), k % per_row
+        local in_row = math.min(per_row, count - row * per_row)
+        table.insert(spots, {x = (col - (in_row - 1) / 2) * spacing, z = ((rows - 1) / 2 - row) * spacing})
+    end
+    return spots
+end
+
+local function width_of(obj)
+    local size = obj.getBoundsNormalized().size
+    return math.max(0.9, math.min(6, math.max(size.x, size.z)))
+end
+
+local function status_text(u)
+    local words = {}
+    if u.shaken then table.insert(words, "[ff6666]Shaken[-]") end
+    if u.fatigued then table.insert(words, "[ffaa44]Fatigued[-]") end
+    if u.done then table.insert(words, "[aaaaaa]Activated[-]") end
+    return table.concat(words, " ")
+end
+
+function show_state(done)
+    local moved = false
+    for _, u in ipairs(state.units) do
+        local entry = units[u.id]
+        if entry then
+            -- Casualties leave from the end of the list; an undo brings them back.
+            while #entry.models > u.models and #entry.models > 0 do
+                local obj = table.remove(entry.models)
+                table.insert(entry.lost, obj)
+                obj.setPositionSmooth({x = CENTER.x + GRAVEYARD.x + (u.id % 6) * 2, y = SURFACE + 1, z = CENTER.z + GRAVEYARD.z - 20 + #entry.lost * 1.5 + entry.side * 22}, false, true)
+                moved = true
+            end
+            while #entry.models < u.models and #entry.lost > 0 do
+                table.insert(entry.models, table.remove(entry.lost))
+            end
+            if u.where == "table" and #entry.models > 0 then
+                local spacing = 0
+                for _, obj in ipairs(entry.models) do spacing = math.max(spacing, width_of(obj)) end
+                local spots = formation(#entry.models, spacing + 0.15)
+                local middle = world(u.x, u.y, 0.3)
+                local facing = entry.side == 0 and 0 or 180
+                for k, obj in ipairs(entry.models) do
+                    local to = {x = middle.x + spots[k].x, y = middle.y, z = middle.z + (entry.side == 0 and spots[k].z or -spots[k].z)}
+                    local at = obj.getPosition()
+                    if math.abs(at.x - to.x) + math.abs(at.z - to.z) > 0.15 then
+                        obj.setPositionSmooth(to, false, false)
+                        obj.setRotationSmooth({x = 0, y = facing, z = 0}, false, false)
+                        moved = true
+                    end
+                end
+            end
+            local extra = status_text(u)
+            for _, obj in ipairs(entry.models) do
+                local name = entry.names[obj.getGUID()] or obj.getName()
+                obj.setName(extra ~= "" and (name .. "\n" .. extra) or name)
+            end
+        end
+    end
+    Wait.time(done, moved and 1.2 or 0.05)
+end
+
+function show_banner()
+    if not state or not setup then return end
+    local held = {0, 0}
+    for _, owner in ipairs(state.owner) do
+        if owner >= 0 then held[owner + 1] = held[owner + 1] + 1 end
+    end
+    local round = math.min(state.round, setup.rounds)
+    UI.setValue("bs_banner", "Round " .. round .. " of " .. setup.rounds .. "   Objectives: you " .. held[PLAYER_SIDE + 1] ..
+        ", AI " .. held[2 - PLAYER_SIDE] .. " of " .. #state.owner)
+    draw_table()
+end
+
+-- ---------------------------------------------------------------- drawing
+local function rectangle(x0, y0, x1, y1, color, thickness)
+    local a, b, c, d = world(x0, y0, 0.06), world(x1, y0, 0.06), world(x1, y1, 0.06), world(x0, y1, 0.06)
+    return {points = {a, b, c, d, a}, color = color, thickness = thickness or 0.1}
+end
+
+local function circle(x, y, radius, color, thickness)
+    local points = {}
+    for k = 0, 24 do
+        local angle = k * math.pi / 12
+        table.insert(points, world(x + radius * math.cos(angle), y + radius * math.sin(angle), 0.06))
+    end
+    return {points = points, color = color, thickness = thickness or 0.1}
+end
+
+local preview = nil            -- a line for the move or target being chosen
+
+function draw_table()
+    if not setup then return end
+    local lines = {rectangle(0, 0, setup.width, setup.depth, {1, 1, 1}, 0.08)}
+    table.insert(lines, {points = {world(0, setup.zone, 0.06), world(setup.width, setup.zone, 0.06)}, color = {0.5, 0.5, 1}, thickness = 0.05})
+    table.insert(lines, {points = {world(0, setup.depth - setup.zone, 0.06), world(setup.width, setup.depth - setup.zone, 0.06)}, color = {1, 0.5, 0.5}, thickness = 0.05})
+    for _, t in ipairs(setup.terrain) do
+        -- sight blockers grey, cover green, difficult yellow, dangerous red; the worst effect wins the colour
+        local color = {0.6, 0.6, 0.6}
+        if t.cover then color = {0.3, 0.8, 0.3} end
+        if t.difficult then color = {0.9, 0.8, 0.2} end
+        if t.dangerous then color = {1, 0.2, 0.2} end
+        table.insert(lines, rectangle(t.x0, t.y0, t.x1, t.y1, color, t.sight and 0.25 or 0.1))
+    end
+    for k, o in ipairs(setup.objectives) do
+        local owner = state and state.owner[k] or -1
+        local color = owner < 0 and {1, 1, 1} or (owner == PLAYER_SIDE and {0.3, 0.6, 1} or {1, 0.3, 0.3})
+        table.insert(lines, circle(o[1], o[2], 3, color, 0.12))
+        table.insert(lines, circle(o[1], o[2], 0.5, color, 0.2))
+    end
+    if preview then table.insert(lines, preview) end
+    Global.setVectorLines(lines)
+end
+
+-- ---------------------------------------------------------------- dice
+function roll_dice(m, done)
+    local faces, left = {}, m.n
+    local label = m.why == "hit" and ("to hit, " .. m.need .. "+") or m.why == "block" and ("to block, " .. m.need .. "+")
+        or m.why == "test" and (m.need .. "+ needed") or "roll"
+    say_local("[cccccc]Rolling " .. m.n .. (m.n == 1 and " die: " or " dice: ") .. label)
+    local function throw()
+        local count = math.min(left, MAX_DICE)
+        local dice, ready = {}, 0
+        for k = 1, count do
+            local row, col = math.floor((k - 1) / 8), (k - 1) % 8
+            spawnObject({
+                type = "Die_6",
+                position = {x = CENTER.x + DICE_AT.x + (col - 3.5) * 1.3, y = SURFACE + 3 + row * 0.2, z = CENTER.z + DICE_AT.z - row * 1.3},
+                rotation = {x = math.random(0, 3) * 90, y = math.random(0, 359), z = math.random(0, 3) * 90},
+                callback_function = function(die)
+                    die.randomize()
+                    table.insert(dice, die)
+                    ready = ready + 1
+                end,
+            })
+        end
+        local function read()
+            for _, die in ipairs(dice) do
+                local value = die.getValue()
+                if type(value) ~= "number" or value < 1 or value > 6 then value = math.random(1, 6) end
+                table.insert(faces, value)
+            end
+            left = left - count
+            Wait.time(function()
+                for _, die in ipairs(dice) do if die and not die.isDestroyed() then die.destruct() end end
+                if left > 0 then throw() return end
+                local hits = 0
+                for _, value in ipairs(faces) do if m.need > 0 and value >= m.need then hits = hits + 1 end end
+                if m.need > 0 then say_local("[cccccc]  " .. table.concat(faces, " ") .. "   (" .. hits .. " of " .. m.n .. ")")
+                else say_local("[cccccc]  " .. table.concat(faces, " ")) end
+                answer_dice(faces)
+                done()
+            end, 1.0)
+        end
+        Wait.condition(read, function()
+            if ready < count then return false end
+            for _, die in ipairs(dice) do if not die.resting then return false end end
+            return true
+        end, 12, read)
+    end
+    throw()
+end
+
+function answer_dice(faces)
+    WebRequest.get(BRIDGE .. "/answer?line=" .. encode("dice " .. table.concat(faces, " ")), function(r)
+        if r.is_error then say_local("[ff6666]Could not send the dice: " .. tostring(r.error)) end
+    end)
+end
+
+-- ---------------------------------------------------------------- questions
+local function unit_name(id)
+    return units[id] and units[id].name or ("unit " .. id)
+end
+
+function ask(m)
+    question = m
+    choice = {}
+    preview = nil
+    draw_table()
+    UI.setAttribute("bs_orders", "active", m.what == "order" and "true" or "false")
+    UI.setAttribute("bs_apply", "active", (m.what == "order" or m.what == "targets") and "true" or "false")
+    UI.setAttribute("bs_none", "active", m.what == "targets" and "true" or "false")
+    UI.setAttribute("bs_stay", "active", (m.what == "order" and m.carried) and "true" or "false")
+    if m.what == "deploy_unit" then
+        show_prompt("Deployment: ping (Tab) one of your units to place it.")
+        highlight(m.units, {0.3, 0.6, 1})
+    elseif m.what == "deploy_spot" then
+        show_prompt("Ping the spot where " .. unit_name(m.unit) .. " deploys (within " .. m.depth .. '" of your edge).')
+        highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "activate_unit" then
+        show_prompt("Your activation: ping (Tab) the unit to activate.")
+        highlight(m.units, {0.3, 0.6, 1})
+    elseif m.what == "order" then
+        show_prompt(unit_name(m.unit) .. ": pick an action. Advance " .. m.reach[1] .. '", Rush ' .. m.reach[2] .. '", Charge ' .. m.reach[3] .. '".')
+        highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "targets" then
+        local names = {}
+        for _, id in ipairs(m.units) do table.insert(names, unit_name(id)) end
+        show_prompt(unit_name(m.unit) .. " shoots: ping the target, then Apply. In reach: " .. table.concat(names, ", ") .. ".")
+        highlight(m.units, {1, 0.3, 0.3})
+    end
+end
+
+function highlight(ids, color)
+    for _, id in ipairs(ids) do
+        local entry = units[id]
+        if entry then for _, obj in ipairs(entry.models) do obj.highlightOn(color, 4) end end
+    end
+end
+
+local function contains(list, value)
+    for _, v in ipairs(list or {}) do if v == value then return true end end
+    return false
+end
+
+-- The unit a ping means: the object pinged, or the closest model within 2".
+local function unit_at(position, object)
+    if object and of_object[object.getGUID()] then return of_object[object.getGUID()] end
+    local best, best_d = nil, 4
+    for id, entry in pairs(units) do
+        for _, obj in ipairs(entry.models) do
+            local p = obj.getPosition()
+            local d = (p.x - position.x) ^ 2 + (p.z - position.z) ^ 2
+            if d < best_d then best, best_d = id, d end
+        end
+    end
+    return best
+end
+
+local function unit_middle(id)
+    for _, u in ipairs(state and state.units or {}) do
+        if u.id == id and u.where == "table" then return u.x, u.y end
+    end
+    return nil
+end
+
+function onPlayerPing(player, position, object)
+    if not question then return end
+    local q = question
+    local id = unit_at(position, object)
+    local x, y = inches(position)
+    if q.what == "deploy_unit" or q.what == "activate_unit" then
+        if id and contains(q.units, id) then answer("unit " .. id)
+        else say_local("[ffaa44]Ping one of the highlighted units.") highlight(q.units, {0.3, 0.6, 1}) end
+    elseif q.what == "deploy_spot" then
+        answer(string.format("at %.2f %.2f", x, y))
+    elseif q.what == "order" then
+        if choice.action == "charge" then
+            if id and units[id] and units[id].side ~= PLAYER_SIDE then
+                choice.foe = id
+                local fx, fy = unit_middle(q.unit)
+                local tx, ty = unit_middle(id)
+                if fx and tx then preview = {points = {world(fx, fy, 0.1), world(tx, ty, 0.1)}, color = {1, 0.3, 0.3}, thickness = 0.15} end
+                draw_table()
+                show_prompt("Charge " .. unit_name(id) .. "? Press Apply.")
+            else say_local("[ffaa44]Ping an enemy unit to charge.") end
+        elseif choice.action == "advance" or choice.action == "rush" then
+            choice.x, choice.y = x, y
+            local fx, fy = unit_middle(q.unit)
+            if fx then
+                local far = math.sqrt((x - fx) ^ 2 + (y - fy) ^ 2)
+                preview = {points = {world(fx, fy, 0.1), world(x, y, 0.1)}, color = {0.3, 1, 0.3}, thickness = 0.15}
+                show_prompt(string.format('%s %.1f" towards that spot? Press Move here.', choice.action == "rush" and "Rush" or "Advance",
+                    math.min(far, q.reach[choice.action == "rush" and 2 or 1])))
+            end
+            draw_table()
+        else
+            say_local("[ffaa44]Pick an action first.")
+        end
+    elseif q.what == "targets" then
+        if id and contains(q.units, id) then
+            if not choice.first or choice.first == id then choice.first = id
+            else choice.second = id end
+            show_prompt("Shoot " .. unit_name(choice.first) .. (choice.second and (" and " .. unit_name(choice.second)) or "") .. "? Press Apply.")
+            highlight({choice.first, choice.second}, {1, 0.3, 0.3})
+        else say_local("[ffaa44]That unit can't be shot at. Ping a highlighted one.") highlight(q.units, {1, 0.3, 0.3}) end
+    end
+end
+
+-- Buttons.
+function bs_action(player, value, id)
+    if not question or question.what ~= "order" then return end
+    local action = id:gsub("bs_", "")
+    choice = {action = action}
+    preview = nil
+    draw_table()
+    if action == "hold" then show_prompt("Hold with " .. unit_name(question.unit) .. "? Press Apply.")
+    elseif action == "charge" then show_prompt("Charge: ping the enemy unit, then Apply.")
+    elseif action == "stay" then show_prompt("Stay inside the transport? Press Apply.")
+    else show_prompt((action == "rush" and "Rush" or "Advance") .. ": ping the spot to move to, then Move here.") end
+    UI.setAttribute("bs_apply", "text", (action == "advance" or action == "rush") and "Move here" or "Apply")
+end
+
+function bs_apply_clicked()
+    if not question then return end
+    local q = question
+    if q.what == "order" then
+        if choice.action == "hold" then answer("hold")
+        elseif choice.action == "stay" then answer("stay")
+        elseif choice.action == "charge" and choice.foe then answer("charge " .. choice.foe)
+        elseif (choice.action == "advance" or choice.action == "rush") and choice.x then
+            answer(string.format("%s %.2f %.2f", choice.action, choice.x, choice.y))
+        else say_local("[ffaa44]Pick an action and its target first.") return end
+    elseif q.what == "targets" then
+        if not choice.first then say_local("[ffaa44]Ping a target first, or press No shooting.") return end
+        answer("shoot " .. choice.first .. (choice.second and (" " .. choice.second) or ""))
+    end
+    preview = nil
+    draw_table()
+end
+
+function bs_none_clicked()
+    if question and question.what == "targets" then answer("shoot none") end
+end
+
+function bs_undo_clicked()
+    if not connected then return end
+    WebRequest.get(BRIDGE .. "/answer?line=undo", function() end)
+end
+
+function bs_save_clicked()
+    if not connected then return end
+    WebRequest.get(BRIDGE .. "/answer?line=" .. encode("save battle_sim_game.save"), function() end)
+end
+
+function bs_explain_clicked()
+    say_local("[88ccff]Last actions:")
+    for k = math.max(1, #log_lines - 11), #log_lines do printToAll("  " .. log_lines[k], {0.8, 0.9, 1}) end
+end
+
+-- ---------------------------------------------------------------- the panel
+function say_local(text)
+    printToAll(text, {1, 1, 1})
+    table.insert(log_lines, (text:gsub("%[[0-9a-fA-F]+%]", ""):gsub("%[%-%]", "")))
+    while #log_lines > 200 do table.remove(log_lines, 1) end
+    local shown = {}
+    for k = math.max(1, #log_lines - 5), #log_lines do table.insert(shown, log_lines[k]) end
+    UI.setValue("bs_log", table.concat(shown, "\n"))
+end
+
+function show_prompt(text)
+    UI.setValue("bs_prompt", text)
+end
+
+function set_status(on)
+    UI.setAttribute("bs_status", "color", on and "#44dd44" or "#dd4444")
+    UI.setValue("bs_status", on and "Connected" or "Not connected: start Battle Sim on this PC")
+end
+
+PANEL = [[
+<Panel id="bs_panel" rectAlignment="LowerRight" width="460" height="330" offsetXY="-10 60" color="#000000cc" padding="8 8 8 8">
+  <VerticalLayout spacing="4" childForceExpandHeight="false">
+    <Text id="bs_status" fontSize="13" color="#dd4444" alignment="MiddleLeft" preferredHeight="18">Not connected: start Battle Sim on this PC</Text>
+    <Text id="bs_banner" fontSize="15" color="#ffffff" fontStyle="Bold" alignment="MiddleLeft" preferredHeight="22"></Text>
+    <Text id="bs_prompt" fontSize="15" color="#ffee88" alignment="MiddleLeft" preferredHeight="44"></Text>
+    <HorizontalLayout id="bs_orders" active="false" spacing="4" preferredHeight="32">
+      <Button id="bs_hold" onClick="bs_action">Hold</Button>
+      <Button id="bs_advance" onClick="bs_action">Advance</Button>
+      <Button id="bs_rush" onClick="bs_action">Rush</Button>
+      <Button id="bs_charge" onClick="bs_action">Charge</Button>
+      <Button id="bs_stay" active="false" onClick="bs_action">Stay inside</Button>
+    </HorizontalLayout>
+    <HorizontalLayout spacing="4" preferredHeight="32">
+      <Button id="bs_apply" active="false" onClick="bs_apply_clicked" color="#88dd88">Apply</Button>
+      <Button id="bs_none" active="false" onClick="bs_none_clicked">No shooting</Button>
+      <Button id="bs_explain" onClick="bs_explain_clicked">Explain</Button>
+      <Button id="bs_undo" onClick="bs_undo_clicked">Undo</Button>
+      <Button id="bs_save" onClick="bs_save_clicked">Save</Button>
+    </HorizontalLayout>
+    <Text id="bs_log" fontSize="12" color="#dddddd" alignment="UpperLeft" preferredHeight="120"></Text>
+  </VerticalLayout>
+</Panel>
+]]
+
+function onLoad()
+    UI.setXml(PANEL)
+    Wait.time(poll, 0.3, -1)
+end

@@ -1,0 +1,50 @@
+"""Runs the Tabletop Simulator table script against the real referee, outside the game:
+tests/tts_mock.lua stands in for the game's scripting API and for the player.
+
+    python check_tts_table.py <army_referee>
+
+Needs a Lua interpreter and curl; exits 77 (skipped) without them.
+"""
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+import check_referee  # noqa: E402
+
+
+def main():
+    lua = next((shutil.which(n) for n in ("lua5.4", "lua5.3", "lua") if shutil.which(n)), None)
+    if not lua or not shutil.which("curl"):
+        print("skipped: needs lua and curl")
+        return 77
+    exe = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        check_referee.write_armies(tmp)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        bridge = subprocess.Popen([sys.executable, str(ROOT / "scripts/tts_bridge.py"), str(exe), str(tmp / "units.txt"),
+                                   str(tmp / "armies.txt"), "--port", str(port), "--human", "a", "--dice", "outside", "--seed", "5"],
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=tmp)
+        try:
+            assert "Waiting for the table" in bridge.stdout.readline()
+            script = (ROOT / "tts/battle_sim_table.lua").read_text(encoding="utf-8").replace("127.0.0.1:39500", f"127.0.0.1:{port}")
+            (tmp / "table.lua").write_text(script, encoding="utf-8")
+            done = subprocess.run([lua, str(ROOT / "tests/tts_mock.lua"), str(tmp / "table.lua"), str(port)],
+                                  capture_output=True, text=True, encoding="utf-8", timeout=600)
+            assert done.returncode == 0 and "mock ok" in done.stdout, done.stdout[-3000:] + done.stderr[-3000:]
+            print(done.stdout.strip())
+        finally:
+            bridge.terminate()
+            bridge.wait(timeout=10)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
