@@ -47,7 +47,8 @@ struct Fighter {
     std::array<Own, 2> own{};      // state.spell_tokens is the sum of the tokens, kept per caster
 
     bool reserve = false;          // waiting to Ambush
-    bool scout = false;            // set aside to deploy last
+    bool scout = false;            // still to be deployed
+    bool set_aside = false;        // with Scout, to deploy last
     int carrier = -1;              // the transport it is in
     bool done = false;             // activated this round
     bool arrived = false;          // deployed this round, so it can't seize or contest
@@ -164,6 +165,8 @@ public:
     std::vector<Fighter> units;
     std::vector<int> owner;        // side holding each objective, or -1
     int round = 1;
+    int low = 0;                   // the side that deploys along the edge y = 0
+    bool deploys_high(const Fighter& f) const { return f.side != low; }
 
     static f64 base_radius(int tough) {   // round bases of the usual sizes, in inches
         return tough <= 2 ? 0.63 : tough <= 5 ? 0.9 : tough <= 9 ? 1.2 : tough <= 14 ? 1.9 : tough <= 20 ? 2.5 : 3;
@@ -559,9 +562,26 @@ public:
     // moved besides the charge.
     bool charge_way(size_t i, size_t foe, f64 extra, Way& way) const {
         const auto& f = units[i];
-        const auto& g = units[foe];
         if (f.immobile || f.cumbersome) return false;
-        const f64 placing = teleport(f, false), touch = f.radius + g.radius, reach = charge_of(f, g) + extra;
+        return contact_way(i, foe, charge_of(f, units[foe]) + extra, extra, teleport(f, false), true, way);
+    }
+    // Into contact with a transport to get in, with a Rush or else an Advance.
+    int room_in(size_t transport) const {
+        int room = units[transport].kit->transport;
+        for (const auto& f : units) if (f.carrier == int(transport) && !f.out()) room -= f.kit->size;
+        return room;
+    }
+    bool board_way(size_t i, size_t transport, const std::array<f64, 3>& extra, Way& way) const {
+        const auto &f = units[i], &t = units[transport];
+        const bool rush = !f.cumbersome;
+        if (i == transport || t.side != f.side || f.kit->transport || !t.on_table() || !t.kit->transport || f.carrier >= 0 || f.immobile || !f.kit->size ||
+            f.kit->size > room_in(transport)) return false;
+        return contact_way(i, transport, (rush ? rush_of(f) : advance_of(f)) + extra[rush], extra[rush], teleport(f, rush), false, way);
+    }
+    bool contact_way(size_t i, size_t foe, f64 reach, f64 extra, f64 placing, bool charging, Way& way) const {
+        const auto& f = units[i];
+        const auto& g = units[foe];
+        const f64 touch = f.radius + g.radius;
         way = {f.at, {}, f.at};
         const f64 now = distance(f.at, g.at);
         if (now - touch > reach + placing) return false;
@@ -579,7 +599,7 @@ public:
         for (size_t k = 0; k < spots.size(); ++k) {
             room[k] = fits(f, spots[k], int(foe));
             const f64 length = distance(from, spots[k]);
-            if (!room[k] || (left > touch && length > reach) || (length > 6 + extra && slow(from, spots[k])) || in_the_way(f, from, spots[k], int(foe), true) >= 0) continue;
+            if (!room[k] || (left > touch && length > reach) || (length > 6 + extra && slow(from, spots[k])) || in_the_way(f, from, spots[k], int(foe), charging) >= 0) continue;
             way.to = spots[k];
             way.length = length;
             return true;
@@ -587,12 +607,12 @@ public:
         for (size_t k = 0; k < spots.size(); ++k) {
             if (!room[k]) continue;
             std::array<Point, 8> turns;
-            const int count = bends(f, from, spots[k], int(foe), true, turns);
+            const int count = bends(f, from, spots[k], int(foe), charging, turns);
             for (int n = 0; n < count; ++n) {
                 const Point turn = turns[size_t(n)];
                 const f64 length = distance(from, turn) + distance(turn, spots[k]);
                 if (length > reach || !bend_on_table(f, turn) || (length > 6 + extra && (slow(from, turn) || slow(turn, spots[k]))) ||
-                    in_the_way(f, from, turn, int(foe), true) >= 0 || in_the_way(f, turn, spots[k], int(foe), true) >= 0) continue;
+                    in_the_way(f, from, turn, int(foe), charging) >= 0 || in_the_way(f, turn, spots[k], int(foe), charging) >= 0) continue;
                 way.bend = turn;
                 way.to = spots[k];
                 way.length = length;

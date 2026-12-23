@@ -26,13 +26,27 @@ It writes one JSON object per line and reads one line for each question.
 | `{"t":"ask","what":"deploy_unit","side":0,"units":[..]}` | which unit to deploy | `unit 3` |
 | `{"t":"ask","what":"deploy_spot","unit":3,"depth":12}` | where its middle goes | `at 30.5 6` |
 | `{"t":"ask","what":"activate_unit","side":0,"units":[..]}` | which unit goes next | `unit 3` |
-| `{"t":"ask","what":"order","unit":3,"reach":[6,12,12],"carried":false}` | what it does; `reach` is how far it can Advance, Rush and Charge | `hold`, `advance 30 14`, `rush 30 20`, `charge 9`, `stay` |
+| `{"t":"ask","what":"order","unit":3,"reach":[6,12,12],"free":0,"carried":false,"cast":false,"board":[]}` | what it does; see below | `hold`, `advance 30 14`, `rush 30 20`, `charge 9`, `stay`, `cast`, `board 4`, `hold 30 14` |
 | `{"t":"ask","what":"targets","unit":3,"units":[9,11]}` | what it shoots at | `shoot 9`, `shoot 9 11`, `shoot none` |
+| `{"t":"ask","what":"ambush","unit":3}`, `"scout"` | set this unit aside to Ambush, or to deploy last with Scout? | `yes`, `no` |
+| `{"t":"ask","what":"load","unit":4,"units":[..]}` | who starts inside transport 4; asked again until `none` | `unit 3`, `none` |
+| `{"t":"ask","what":"redeploy","side":0,"units":[..]}` | Re-Deployment: which unit deploys again | `unit 3`, `none` |
+| `{"t":"ask","what":"vanguard","unit":3}` | where it is placed with Vanguard, within 9" | `at 30.5 6`, `none` |
+| `{"t":"ask","what":"arrive","unit":3}` | where it comes in from Ambush; `none` waits for a later round | `at 30.5 6`, `none` |
+| `{"t":"ask","what":"return","unit":3}` | where the Reinforcement copy comes in, within 9" of an edge | `at 30.5 6`, `none` |
+| `{"t":"ask","what":"activate_again","side":0,"units":[..]}` | only second activations are left: who takes one | `unit 3`, `none` |
+| `{"t":"ask","what":"strike_back","unit":3,"foe":9}` | strike back at 9, and be Fatigued? | `yes`, `no` |
 | `{"t":"refused","why":...}` | the answer can't be done; the question comes again | |
 | `{"t":"end",...}` | objectives held, the winner, points lost | |
 
 `why` on a roll is `hit`, `block`, `test` (any other roll where each die that reaches `need`
 counts) or `roll` (a die read some other way, such as who goes first).
+
+In an order, `reach` is how far the unit can Advance, Rush and Charge. `cast` casts its spells
+before it moves (possible when `"cast"` is true) and the same question comes again. `board 4` moves
+into transport 4, one of those in `board`. When `free` is over 0, `hold 30 14` first moves up to that
+many inches (Bounding, Wolfborn, Rapid Blink) and still counts as a Hold. While other units wait,
+`activate_unit` also lists units that can activate a second time.
 
 A move names the spot the player clicked. When another unit is in the way it goes around with one bend. The unit goes as far towards it as its move and
 the terrain allow, and stops short when the spot itself is taken. `stay` keeps a unit inside
@@ -48,7 +62,8 @@ In place of any answer:
 
 A saved game is the list of answers given so far. With the same answers the game goes the
 same way, so resuming and taking back both play the answers again, silently. The same file
-is what to send along when the referee seems to have a rule wrong.
+is what to send along when the referee seems to have a rule wrong. Games saved before the questions
+above were added can't be resumed.
 
 ## The table file
 
@@ -65,12 +80,14 @@ Inches on the 72" x 48" table. Effects are any of `sight` (blocks line of sight)
 
 ## What the player decides
 
-Where each unit deploys, which unit activates, its action and where it goes or whom it
-charges, and what it shoots at. Units with Instinctive shoot the closest enemy, as their rule says.
+Who starts inside a transport, which units are set aside for Ambush and Scout, where each unit
+deploys, is placed with Vanguard or arrives, which unit activates, once or a second time, its action
+and where it goes or whom it charges, whether it casts before it moves, what it shoots at, and
+whether it strikes back. Units with Instinctive shoot the closest enemy, as their rule says.
 
 The rest is still done for the player's side the way the AI does it for its own: which
-spells are cast, who starts inside a transport, where Ambush units arrive, Re-Deployment
-(not used for a player), and every "pick a unit" rule.
+spells are cast and on whom, tokens to help or hinder a spell, Reinforcement's withdrawal, and
+every "pick a unit" rule. The edges and the objectives are those of the table file.
 
 ## In the code
 

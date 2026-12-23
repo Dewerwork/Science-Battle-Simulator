@@ -17,9 +17,13 @@
 //   {"t":"roll","n":3,"why":"hit","need":4}     answer: dice 2 4 6
 //   {"t":"ask","what":"deploy_unit"|"activate_unit","side":0,"units":[..]}   answer: unit 3
 //   {"t":"ask","what":"deploy_spot","unit":3,"depth":12}                     answer: at 30.5 6
-//   {"t":"ask","what":"order","unit":3,"reach":[6,12,12],"carried":false}
-//                      answer: hold | advance 30 14 | rush 30 20 | charge 9 | stay
+//   {"t":"ask","what":"order","unit":3,"reach":[6,12,12],"free":0,"carried":false,"cast":false,"board":[]}
+//                      answer: hold | hold 30 14 | advance 30 14 | rush 30 20 | charge 9 | board 4 | cast | stay
 //   {"t":"ask","what":"targets","unit":3,"units":[9,11]}     answer: shoot 9 | shoot 9 11 | shoot none
+//   {"t":"ask","what":"ambush"|"scout","unit":3}, {..."strike_back","unit":3,"foe":9}   answer: yes | no
+//   {"t":"ask","what":"load","unit":4,"units":[..]}, {..."redeploy"|"activate_again","side":0,"units":[..]}
+//                      answer: unit 3 | none
+//   {"t":"ask","what":"arrive"|"return"|"vanguard","unit":3}                 answer: at 30.5 6 | none
 //   {"t":"refused","why":".."}   the answer can't be done; the question is asked again
 //   {"t":"end"...}     the result
 // In place of an answer: "undo" (back to the start of the last activation),
@@ -120,14 +124,15 @@ public:
 
     bool save(const std::string& path) const {
         std::ofstream out(path, std::ios::binary);
-        out << "army_referee 1\nseed " << seed << '\n';
+        out << "army_referee 2\nseed " << seed << '\n';
         for (const auto& line : given) out << line << '\n';
         return bool(out.flush());
     }
     void load(const std::string& path) {
         std::ifstream in(path);
         std::string line, word;
-        if (!in || !std::getline(in, line) || line.rfind("army_referee 1", 0) != 0) throw std::runtime_error("not a saved game: " + path);
+        if (!in || !std::getline(in, line) || line.rfind("army_referee ", 0) != 0) throw std::runtime_error("not a saved game: " + path);
+        if (line.rfind("army_referee 2", 0) != 0) throw std::runtime_error("saved by an older version, which asked other questions: " + path);
         if (!(in >> word >> seed) || word != "seed") throw std::runtime_error("not a saved game: " + path);
         std::getline(in, line);
         given.clear();
@@ -205,15 +210,18 @@ struct Person : ArmyPlayer {
             answers.refuse("answer with: at x y");
         }
     }
-    Order order(size_t unit, const std::array<f64, 3>& reach, bool carried) override {
+    Order order(size_t unit, const Options& options) override {
         std::ostringstream q;
-        q << "{\"t\":\"ask\",\"what\":\"order\",\"unit\":" << unit << ",\"reach\":[" << reach[0] << "," << reach[1] << "," << reach[2]
-          << "],\"carried\":" << (carried ? "true" : "false") << "}";
+        q << "{\"t\":\"ask\",\"what\":\"order\",\"unit\":" << unit << ",\"reach\":[" << options.reach[0] << "," << options.reach[1] << "," << options.reach[2]
+          << "],\"free\":" << options.free << ",\"carried\":" << yes(options.carried) << ",\"cast\":" << yes(options.can_cast) << ",\"board\":" << list(options.boards) << "}";
         for (;;) {
             const auto words = answers.ask(q.str());
             Order o;
             const auto& w = words[0];
             if (words.size() == 1 && w == "hold") return o;
+            if (words.size() == 1 && w == "cast") { o.cast = true; return o; }
+            if (words.size() == 3 && w == "hold" && number(words[1], o.to.x) && number(words[2], o.to.y)) { o.shift = true; return o; }
+            if (words.size() == 2 && w == "board" && index(words[1], o.board) && o.board >= 0) return o;
             if (words.size() == 1 && w == "stay") { o.kind = Plan::IDLE; return o; }
             if (words.size() == 3 && (w == "advance" || w == "rush") && number(words[1], o.to.x) && number(words[2], o.to.y)) {
                 o.kind = w == "rush" ? Plan::RUSH : Plan::ADVANCE;
@@ -221,7 +229,7 @@ struct Person : ArmyPlayer {
             }
             if (words.size() == 2 && w == "charge" && index(words[1], o.foe) && o.foe >= 0) { o.kind = Plan::CHARGE; return o; }
             answers.drop();
-            answers.refuse("answer with: hold, advance x y, rush x y, charge and a unit's number, or stay");
+            answers.refuse("answer with: hold, hold x y, advance x y, rush x y, charge or board and a unit's number, cast, or stay");
         }
     }
     std::array<int, 2> targets(size_t unit, const std::vector<int>& in_reach) override {
@@ -234,6 +242,42 @@ struct Person : ArmyPlayer {
                 (words.size() == 2 || (index(words[2], out[1]) && out[1] >= 0))) return out;
             answers.drop();
             answers.refuse("answer with: shoot and one or two units' numbers, or shoot none");
+        }
+    }
+    bool agrees(Question question, size_t unit, int foe) override {
+        const char* what = question == Question::AMBUSH ? "ambush" : question == Question::SCOUT ? "scout" : "strike_back";
+        const std::string q = "{\"t\":\"ask\",\"what\":" + quoted(what) + ",\"unit\":" + std::to_string(unit) + (foe < 0 ? "" : ",\"foe\":" + std::to_string(foe)) + "}";
+        for (;;) {
+            const auto words = answers.ask(q);
+            if (words.size() == 1 && (words[0] == "yes" || words[0] == "no")) return words[0] == "yes";
+            answers.drop();
+            answers.refuse("answer with: yes or no");
+        }
+    }
+    int choose(Choice choice, const std::vector<size_t>& units, int about) override {
+        if (choice == Choice::AGAIN) answers.mark();
+        const char* what = choice == Choice::LOAD ? "load" : choice == Choice::REDEPLOY ? "redeploy" : "activate_again";
+        const std::string q = "{\"t\":\"ask\",\"what\":" + quoted(what) + (about < 0 ? ",\"side\":" + std::to_string(side) : ",\"unit\":" + std::to_string(about)) +
+            ",\"units\":" + list(units) + "}";
+        for (;;) {
+            const auto words = answers.ask(q);
+            int unit = -1;
+            if (words.size() == 1 && words[0] == "none") return -1;
+            if (words.size() == 2 && words[0] == "unit" && index(words[1], unit) && unit >= 0) return unit;
+            answers.drop();
+            answers.refuse("answer with: unit and its number, or none");
+        }
+    }
+    std::optional<Point> place(Place place, size_t unit) override {
+        const char* what = place == Place::ARRIVE ? "arrive" : place == Place::RETURN ? "return" : "vanguard";
+        const std::string q = "{\"t\":\"ask\",\"what\":" + quoted(what) + ",\"unit\":" + std::to_string(unit) + "}";
+        for (;;) {
+            const auto words = answers.ask(q);
+            Point p;
+            if (words.size() == 1 && words[0] == "none") return std::nullopt;
+            if (words.size() == 3 && words[0] == "at" && number(words[1], p.x) && number(words[2], p.y)) return p;
+            answers.drop();
+            answers.refuse("answer with: at x y, or none");
         }
     }
     void refuse(const std::string& why) override { answers.refuse(why); }

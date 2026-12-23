@@ -1,0 +1,25 @@
+== Human Inquisition, every choice a player has
+Boarding Party [5] Q4+ D4+ | 100pts | Inquisitorial Agent
+5x strike (A1), 5x 18" carbine (A1)
+Agents [5] Q4+ D4+ | 100pts | Bounding, Vanguard
+5x strike (A1), 5x 18" carbine (A1)
+Carrier [1] Q4+ D2+ | 150pts | Fast, Tough(6), Transport(6)
+24" gun (A3)
+Pathfinders [5] Q5+ D6+ | 100pts | Reinforcement, Scout
+5x strike (A1), 5x 18" carbine (A1)
+Infiltrators [5] Q4+ D4+ | 120pts | Ambush
+5x strike (A2), 5x 12" pistol (A1)
+Commander [1] Q3+ D3+ | 120pts | Caster(2), Hero, Re-Deployment, Tough(3)
+hand weapon (A3), 18" pistol (A2)
+Conscripts [10] Q6+ D6+ | 80pts | Reinforcement
+10x strike (A1)
+
+== Infected Colonies, many who charge
+Runners [10] Q3+ D4+ | 200pts | Fast, Strider, Teleport
+10x claws (A2)
+Runners [10] Q3+ D4+ | 200pts | Fast, Strider, Teleport
+10x claws (A2)
+Runners [10] Q3+ D4+ | 200pts | Fast, Strider, Teleport
+10x claws (A2)
+Gunners [5] Q4+ D4+ | 150pts | Tough(3)
+5x strike (A1), 5x 30" cannon (A2, AP(1))

@@ -87,16 +87,23 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
 ## The game
 
 - **Table.** 72" x 48", 15 pieces of terrain that block sight, give Cover, are Difficult or
-  Dangerous. D3+2 objectives over 9" apart, outside the deployment zones.
-- **Deployment.** Roll-off, then one unit at a time within 12" of the own edge. Transports
-  with passengers, Scout, Ambush, Vanguard, Re-Deployment and Reinforcement.
+  Dangerous. D3+2 objectives over 9" apart, outside the deployment zones; after a roll-off the
+  sides place one each in turn.
+- **Deployment.** The winner of another roll-off picks an edge, deploys first and starts round
+  1. One unit at a time within 12" of the own edge. Transports with passengers, Scout, Ambush,
+  Vanguard and Reinforcement. Re-Deployment takes turns, up to two units each. Ambush units may
+  deploy like the others, and may arrive in any later round.
   Units inside a transport that is still in reserve can't act, and count as arriving with it.
-- **Rounds.** Four, one activation at a time. Who finishes first starts the next round.
+- **Rounds.** Four, one activation at a time. Who finishes first starts the next round. Units with
+  Inquisitorial Agent or Martial Prowess can use their second activation at any time in the round.
+- **Transports.** A unit gets in by moving into contact when there is room, and out again within 6"
+  in a later activation.
 - **Moving.** Hold, Advance, Rush and Charge with the unit's own speed. Units never move
   through others, friend or enemy, and end over 1" from them. When the straight way is
   blocked they go around with one bend. Charges ignore the 1" rule and also bend around
   Difficult ground. Difficult terrain limits a move to 6", Dangerous terrain rolls dice for
-  units that cross it or are activated in it; one model in it is enough, though a squad
+  units that cross it or are activated in it (a unit that moves a few inches for free, with
+  Bounding, Wolfborn or Rapid Blink, can do so before a Hold and still counts as holding); one model in it is enough, though a squad
   bunches up a little to pass a corner. Teleport places the unit, whatever is on the way.
 - **Shooting.** Every model has its own spot in the unit and needs an enemy model in range and
   line of sight; the best weapons are carried by those that have one. No unit can be seen
@@ -108,7 +115,12 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   picks the Hero first, then the model with the best special weapon.
 - **Who strikes.** Models that can get within 3" of an enemy: as many as fit around that side
   of the other unit, and not those at the back of a charge that was nearly too long.
-- **Melee, morale, fatigue, Shaken, spells.** As in the rules; half strength counts models.
+- **Instinctive** units that can shoot from where they stand, or charge, have to attack the closest
+  enemy they can do that to. Otherwise they are free to move.
+- **Spells** are cast before the attacks, before or after the move. Casters within 18" spend
+  tokens to help or hinder: also the other casters of the same unit, and with the tokens of Spell
+  Accumulators within 12" of them.
+- **Melee, morale, fatigue, Shaken.** As in the rules; half strength counts models.
   A melee is lost by the unit that took more wounds in the whole activation, spells and
   dangerous terrain included. Nobody tests after a tie, nor against a unit that was
   destroyed. A joined Hero strikes at the same time as the squad. The defender may choose
@@ -142,12 +154,17 @@ gets a score in army points: enemy points it expects to destroy, what the spot d
 holding objectives at the end, and the points it expects to lose there. How much a unit does
 to another comes from 16 trial attacks with the real combat rules before the game.
 
+Besides that it places objectives far apart when it has more units than the enemy and close
+together when it has fewer, picks the edge with more objectives and cover close by, casts before it
+moves when the spells are worth clearly less afterwards, keeps Ambush units back while there is
+nothing to gain, and spends second activations where they do most.
+
 It looks one activation ahead. It does not plan a whole round, and a strong player will do
 better. Both sides use the same AI, so lists that need clever play are underrated.
 
 `army_battles ... --simple a` plays side A with a simple AI (nearest objective, nearest
-enemy). Over 3,000 games
-between the same random armies the real AI won 78% against it and lost 11%.
+enemy). Over 60,000 games
+between final lists the real AI won 84% against it and lost 7%.
 
 ## Simplified
 
@@ -159,8 +176,6 @@ between the same random armies the real AI won 78% against it and lost 11%.
 - Special rules about distance ("over 9" away") measure between the two circles.
 - While comparing places to go, the AI estimates how much of a squad is in range and sight;
   the shot itself is worked out model by model.
-- Passengers get out once and don't get back in.
-- Spells that speed a unit up are not cast before its own move.
 - Aircraft, Spawn and Split units are left out, as in the duels.
 
 ## army_battles
