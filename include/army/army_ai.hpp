@@ -191,8 +191,8 @@ public:
         return GameState::adjusted_range(weapon.range + extra, false, u, g.target_unit(), g.state, &f.state);
     }
 
-    // rushed: it shoots after a Rush, with Quick Shot.
-    Volley best_volley(size_t i, Point from, bool held, bool rushed = false) const {
+    // rushed: it shoots after a Rush, with Quick Shot. only: the targets a player chose.
+    Volley best_volley(size_t i, Point from, bool held, bool rushed = false, const std::array<int, 2>* only = nullptr) const {
         const auto& f = s_.units[i];
         Volley best;
         if (!f.kit->body.max_range) return best;
@@ -209,6 +209,7 @@ public:
         for (size_t j = 0; j < s_.units.size() && n < targets.size(); ++j) {
             const auto& g = s_.units[j];
             if (g.side == f.side || !g.on_table()) continue;
+            if (only && int(j) != (*only)[0] && int(j) != (*only)[1]) continue;
             const int d = ArmyState::range_to(f, from, g);
             if (d > f.kit->body.max_range + 24) continue;
             const u32 usable = rushed && quick_target(g) ? ~0u : quick;

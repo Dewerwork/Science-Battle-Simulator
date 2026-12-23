@@ -1,0 +1,209 @@
+"""Plays army_referee with a scripted stand-in for the table and the player.
+
+    python check_referee.py <army_referee>
+
+Checks that a game with a person and outside dice runs to its end, that answers the rules
+don't allow are refused and asked for again, that a saved game resumes to the same result,
+and that "undo" takes the game back.
+"""
+import hashlib
+import json
+import math
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import army_games  # noqa: E402
+
+
+def write_armies(folder):
+    lists = army_games.read_lists([ROOT / "tests/data/referee/lists.txt"])
+    known, loadouts, armies = {}, [], []
+    for l in lists:
+        words, host = [], -1
+        for u in l["units"]:
+            text = f"{l['faction']}\x1f{u['head']}\n{u['weapons']}\n"
+            if text not in known:
+                known[text] = len(loadouts)
+                loadouts.append(text)
+            if not u["joined"]:
+                host = len(words)
+            words.append(f"{known[text]}>{host}" if u["joined"] else str(known[text]))
+        armies.append(" ".join(words))
+    (folder / "units.txt").write_text("\n".join(loadouts), encoding="utf-8")
+    (folder / "armies.txt").write_text("\n".join(armies) + "\n")
+
+
+class StandIn:
+    """Answers the referee the way a table script would: dice by number of the roll, and a
+    simple player that walks to the nearest objective and shoots the first target."""
+
+    def __init__(self, exe, folder, *options, rolls=0):
+        self.proc = subprocess.Popen([str(exe), str(folder / "units.txt"), str(folder / "armies.txt"), *options],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        self.rolls = rolls            # dice rolls answered so far: the faces depend only on this
+        self.setup = self.read()
+        assert self.setup["t"] == "setup", self.setup
+        self.side = {u["id"]: u["side"] for u in self.setup["units"]}
+        self.state = None
+        self.seen = []                # every message
+        self.tries = {}               # question -> answers tried, until one is accepted
+        self.asks = 0
+        self.refused = False
+        self.on_ask = None            # called with the question; may return a line to send instead
+
+    def read(self):
+        line = self.proc.stdout.readline()
+        assert line, "the referee stopped: " + str(self.proc.poll())
+        return json.loads(line)
+
+    def send(self, line):
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+
+    def faces(self, count):
+        self.rolls += 1
+        digest = hashlib.sha256(f"roll {self.rolls}".encode()).digest()
+        return [digest[k % 32] % 6 + 1 for k in range(count)]
+
+    def answer(self, q):
+        key = json.dumps(q, sort_keys=True)
+        tried = self.tries.setdefault(key, 0)
+        self.tries[key] += 1
+        what = q["what"]
+        if what in ("deploy_unit", "activate_unit"):
+            return f"unit {q['units'][0]}"
+        if what == "deploy_spot":
+            side = self.side[q["unit"]]
+            if tried == 0:
+                return "at 36 24"                       # the middle of the table: not allowed
+            x = 6 + 9 * ((tried - 1) % 8)
+            y = 4 + 3 * ((tried - 1) // 8)
+            return f"at {x} {48 - y if side else y}"
+        if what == "order":
+            me = next(u for u in self.state["units"] if u["id"] == q["unit"])
+            if q["carried"]:
+                return "stay"
+            if tried == 0:
+                return "charge 999"                     # no such unit
+            if tried == 1:
+                o = min(self.setup["objectives"], key=lambda o: math.dist(o, (me["x"], me["y"])))
+                return f"advance {o[0]} {o[1]}"
+            return "hold"
+        if what == "targets":
+            return "shoot 999" if tried == 0 else f"shoot {q['units'][0]}"
+        raise AssertionError(q)
+
+    def play(self):
+        """Runs until the game ends. Returns the end message."""
+        while True:
+            m = self.read()
+            self.seen.append(m)
+            if m["t"] == "refused":
+                self.refused = True
+            elif m["t"] == "state":
+                self.state = m
+                for u in m["units"]:
+                    if u["where"] == "table":
+                        assert 0 <= u["x"] <= 72 and 0 <= u["y"] <= 48, u
+            elif m["t"] == "roll":
+                assert m["n"] > 0 and m["why"] in ("hit", "block", "test", "roll"), m
+                self.send("dice " + " ".join(map(str, self.faces(m["n"]))))
+            elif m["t"] == "ask":
+                self.asks += 1
+                if not self.refused:
+                    self.tries.clear()                  # a new question
+                self.refused = False
+                line = self.on_ask(m) if self.on_ask else None
+                self.send(line or self.answer(m))
+            elif m["t"] == "end":
+                self.proc.stdin.close()
+                assert self.proc.wait(timeout=30) == 0
+                return m
+
+
+def main():
+    exe = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        write_armies(tmp)
+        table = tmp / "table.txt"
+        table.write_text("# a small fixed table\n"
+                         "terrain ruin sight,cover 30 20 42 28\n"
+                         "terrain swamp difficult 10 18 20 26\n"
+                         "terrain mines dangerous 52 20 58 26\n"
+                         "objective 15 24\nobjective 36 17\nobjective 60 30\n")
+        options = ("--human", "a", "--dice", "outside", "--table", table, "--seed", "5")
+        options = tuple(map(str, options))
+
+        # 1. A whole game, saved on the way.
+        save = tmp / "game.save"
+        first = StandIn(exe, tmp, *options)
+        assert len(first.setup["terrain"]) == 3 and len(first.setup["objectives"]) == 3
+        assert first.setup["terrain"][0]["sight"] is True and first.setup["rounds"] == 4
+
+        def save_once(q):
+            if q["what"] == "activate_unit" and first.asks > 25 and not save.exists():
+                first.send(f"save {save}")
+                assert first.read()["t"] == "saved"
+                assert first.read()["t"] == "state" and first.read() == q      # asked again
+                first.rolls_at_save = first.rolls
+            return None
+        first.on_ask = save_once
+        end = first.play()
+        kinds = [m["t"] for m in first.seen]
+        why = {m["why"] for m in first.seen if m["t"] == "roll"}
+        refused = [m["why"] for m in first.seen if m["t"] == "refused"]
+        assert save.exists(), "the game was too short to save"
+        assert {"hit", "block"} <= why, why
+        assert any("deployment zone" in r for r in refused), refused
+        assert any("not an enemy unit" in r for r in refused), refused
+        assert any("can't shoot at that" in r for r in refused), refused
+        assert kinds.count("say") > 20 and sum(end["objectives"]) <= 3
+        asked = {m["what"] for m in first.seen if m["t"] == "ask"}
+        assert asked == {"deploy_unit", "deploy_spot", "activate_unit", "order", "targets"}, asked
+        final = [m for m in first.seen if m["t"] == "state"][-1]
+
+        # 2. Resumed from the save, with the same dice from there on: the same end.
+        again = StandIn(exe, tmp, *options, "--resume", str(save), rolls=first.rolls_at_save)
+        assert again.play() == end
+        assert [m for m in again.seen if m["t"] == "state"][-1] == final
+
+        # 3. Undo: nothing to take back at the very start; later it goes back to an earlier question.
+        third = StandIn(exe, tmp, *options)
+        undone = []
+
+        def undo(q):
+            if third.asks == 1:
+                third.send("undo")
+                assert third.read()["t"] == "refused"
+                assert third.read()["t"] == "state" and third.read() == q
+            if q["what"] == "activate_unit" and third.asks > 30 and not undone:
+                before = third.asks
+                third.send("undo")
+                assert third.read()["t"] == "rewound"
+                undone.append(before)
+                third.tries.clear()
+                return ""                               # the next message is the earlier question
+            return None
+        third.on_ask = undo
+
+        def blank_safe_send(line, send=third.send):
+            if line:
+                send(line)
+        third.send = blank_safe_send
+        assert third.play()["t"] == "end" and undone
+
+        # 4. The AI against itself with dice made here: the same seed gives the same game.
+        runs = [subprocess.run([str(exe), str(tmp / "units.txt"), str(tmp / "armies.txt"), "--seed", "9"],
+                               capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL) for _ in range(2)]
+        assert runs[0].returncode == 0 and runs[0].stdout == runs[1].stdout
+        assert json.loads(runs[0].stdout.splitlines()[-1])["t"] == "end"
+    print("referee ok")
+
+
+if __name__ == "__main__":
+    main()

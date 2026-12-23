@@ -79,7 +79,43 @@ private:
     size_t cursor_ = 0;
 public:
 #endif
+#ifdef BATTLE_OUTSIDE_DICE
+    // Dice that are rolled somewhere else, such as on a table in front of the players.
+    struct Source {
+        virtual ~Source() = default;
+        // why: "hit" or "block" (each die that reaches `need` counts), "test" (the same, for
+        // anything else) or "roll" (the faces are read some other way).
+        virtual void roll(u8* faces, u32 count, const char* why, u8 need) = 0;
+    };
+    Source* source = nullptr;
+private:
+    const char* why_ = nullptr;
+    u8 need_ = 0;
+    struct Reason {        // the outermost one names the roll
+        DiceRoller& dice;
+        const bool mine;
+        Reason(DiceRoller& d, const char* why, u8 need) : dice(d), mine(!d.why_) { if (mine) { d.why_ = why; d.need_ = need; } }
+        ~Reason() { if (mine) dice.why_ = nullptr; }
+    };
+    void ask(u8* faces, u32 count) {
+        source->roll(faces, count, why_ ? why_ : "roll", why_ ? need_ : u8(0));
+        for (u32 i = 0; i < count; ++i)
+            if (!faces[i] || faces[i] > 6) throw std::invalid_argument("invalid D6");
+    }
+#define BATTLE_DICE_REASON(why, need) const Reason reason(*this, why, need)
+public:
+#else
+#define BATTLE_DICE_REASON(why, need)
+#endif
     u8 roll_d6() {
+#ifdef BATTLE_OUTSIDE_DICE
+        if (source) {
+            u8 face = 0;
+            ask(&face, 1);
+            if (record_rolls_) recorded_rolls_.push_back(face);
+            return face;
+        }
+#endif
 #ifdef BATTLE_TEST_DICE
         if (!script_.empty()) {
             auto face = script_.at(cursor_++);
@@ -105,6 +141,7 @@ public:
     // Roll and count successes against a target (optimized hot path)
     u32 roll_d6_target(u32 count, u8 target) {
         if (count == 0) return 0;
+        BATTLE_DICE_REASON("test", target);
 
         u32 successes = 0;
         roll_each(count, [&](u8 die) { successes += die >= target; });
@@ -132,6 +169,7 @@ public:
         i8 effective = static_cast<i8>(quality) - modifier;
         effective = std::max(i8(2), std::min(i8(6), effective));
         u8 eff_target = static_cast<u8>(effective);
+        BATTLE_DICE_REASON("hit", eff_target);
 
         QualityResult result{0, 0, 0};
         roll_each(attacks, [&](u8 die) {
@@ -154,6 +192,7 @@ public:
         if (reroll_min) {
             DefenseResult result{0,0};
             const int target = std::clamp(int(defense)+ap-modifier,2,6);
+            BATTLE_DICE_REASON("block", static_cast<u8>(target));
             for (u32 i=0; i<hits; ++i) {
                 auto face = roll_d6();
                 if (face >= reroll_min && face >= target) face = roll_d6();
@@ -168,6 +207,7 @@ public:
         i8 effective = static_cast<i8>(defense) + static_cast<i8>(ap) - modifier;
         effective = std::max(i8(2), std::min(i8(6), effective));
         u8 eff_target = static_cast<u8>(effective);
+        BATTLE_DICE_REASON("block", eff_target);
 
         u32 saves = 0, ones = 0, again = 0;
         roll_each(hits, [&](u8 die) {
@@ -226,6 +266,17 @@ private:
 
     // Rolls dice and hands each to `use`. Two to a random number, unless they are recorded.
     template <class F> void roll_each(u32 count, F use) {
+#ifdef BATTLE_OUTSIDE_DICE
+        if (source) {
+            std::vector<u8> faces(count);
+            if (count) ask(faces.data(), count);
+            for (const u8 face : faces) {
+                if (record_rolls_) recorded_rolls_.push_back(face);
+                use(face);
+            }
+            return;
+        }
+#endif
         if (record_rolls_) [[unlikely]] {
             while (count--) use(roll_d6());
             return;
