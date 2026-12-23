@@ -27,6 +27,27 @@ def run(*cmd):
     return p.stdout
 
 
+def check_doubling():
+    """A combined unit has both squads' special models. Rules that don't add up stay as they are."""
+    for one, two in {"Caster(1), Fearless": "2x Caster(1), Fearless",
+                     "Banner, Fast, Sergeant": "Banner, Fast, 2x Sergeant",
+                     "Piercing Tag(2), Tough(3), 1x Tough(6)": "2x Piercing Tag(2), Tough(3), 2x Tough(6)",
+                     "1x Caster(1), 3x Defense(3)": "2x Caster(1), 6x Defense(3)",
+                     "Caster Group, Stealth Buff": "Caster Group, 2x Stealth Buff",
+                     "Fear(2), Regeneration Aura": "Fear(2), Regeneration Aura", "": ""}.items():
+        assert build_armies.doubled_rules(one) == two, (one, build_armies.doubled_rules(one))
+    # Army Forge gives these to one model of a squad, never to all.
+    for path in (ROOT / "tests/data/army_forge").glob("*.json"):
+        for unit in af.convert_book(json.loads(path.read_text(encoding="utf-8")))["units"]:
+            if unit["size"] == 1:
+                continue
+            given = [(r, unit["size"]) for r in unit["special_rules"]]
+            for g in unit["upgrade_groups"]:
+                n = {"exactly": (g.get("affects") or {}).get("value"), "up to": 1}.get((g.get("affects") or {}).get("type"), unit["size"])
+                given += [(r, n) for o in g["options"] for r in o["rules_granted"]]
+            assert all(n == 1 for r, n in given if r.split("(")[0] in build_armies.ONE_MODEL), (path.name, unit["name"], given)
+
+
 def check(name, units, points):
     """Written apart from build_armies.problems(), from the finished text."""
     read, squads = [], []                    # squads: points of each unit with its Hero
@@ -69,6 +90,7 @@ def rejects_illegal_lists():
 
 def main():
     rejects_illegal_lists()
+    check_doubling()
     pipeline, battles = (Path(a).resolve() for a in sys.argv[1:3])
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

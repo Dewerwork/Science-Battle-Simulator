@@ -51,6 +51,7 @@ struct Unit {
     u8  weapon_count = 0;    // Total weapons stored
     u8  single_use_count = 0;
     std::array<u8, 8> single_use{};  // Single-use Buffs and Marks: indexes into single_use_rules
+    std::array<u8, 8> single_use_by{};  // and how many models have each
     u8  quality      = 4;    // Base quality (Q value)
     u8  defense      = 4;    // Base defense (D value)
     u8  shield_count = 0;    // Models with a better Defense from their own equipment,
@@ -68,7 +69,7 @@ struct Unit {
     // Rules that work model by model and that only some of the models have, from their own
     // equipment ("1x Impact(3)"). Like other special equipment, those models are removed last.
     struct Carried { RuleId rule = RuleId::None; u8 models = 0; };
-    std::array<Carried, 3> carried{};
+    std::array<Carried, 6> carried{};
 
     // Rules this unit has twice under different names that do the same (Good Shot and Precision
     // Shooter Aura): those add up, unlike the same rule from two places.
@@ -83,6 +84,11 @@ struct Unit {
     bool some_models_only(RuleId id) const {
         for (const auto& c : carried) if (c.rule == id) return true;
         return false;
+    }
+    // The same for rules that a squad can only have on one model, such as Caster(1) or Sergeant:
+    // one, or the two of a combined unit ("2x Caster(1)").
+    u8 holders(RuleId id, u8 alive) const {
+        return !has_rule(id) ? u8(0) : some_models_only(id) ? bearers(id, alive) : std::min<u8>(1, alive);
     }
 
     // Defense while `alive` models are left. The models with shields are removed last.
@@ -134,10 +140,13 @@ struct Unit {
     }
 
     // Single-use Buffs, Marks and Debuffs (single_use.hpp)
-    void add_single_use(u8 index) {
+    void add_single_use(u8 index, u8 models = 1) {
         for (u8 i = 0; i < single_use_count; ++i) if (single_use[i] == index) return;
         if (single_use_count == single_use.size()) reject_input(single_use_rules[index].name);
-        else single_use[single_use_count++] = index;
+        else {
+            single_use_by[single_use_count] = models;
+            single_use[single_use_count++] = index;
+        }
     }
 
     // Set this copy of `base` to have only the single-use rules in `active` (one bit each).

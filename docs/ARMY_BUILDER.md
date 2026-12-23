@@ -12,7 +12,7 @@ To try it: `python -m http.server -d web/army-builder`, then open http://localho
 
 1. **Duels.** Every legal loadout plays 48 opponents of six kinds (hordes, infantry,
    elites, light vehicles, monsters, tanks). Each unit's best few builds per job go on.
-   Squads are also added as combined units (two squads as one).
+   Squads are also added as combined units (two squads as one, with the special models of both).
 2. **Full games** (`army_battles`). Random legal armies play each other. A regression per
    faction gives what each build adds to its army: games won, enemy points destroyed, and
    how many of its own points are still on the table at the end.

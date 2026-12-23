@@ -1155,13 +1155,26 @@ inline bool UnitParser::some_models_rule(std::string_view token, Unit& unit) {
     if (token.empty() || !std::isdigit(static_cast<unsigned char>(token.front()))) return false;
     // Rules that the simulation applies model by model, or that need most models to have them.
     static const std::regex counted(
-        R"(^(\d{1,2})x(impact|heavyimpact|vengeance|meleeslayer|fortified|precisionspotter|piercingspotter)(?:\((\d{1,2})\))?$)");
+        R"(^(\d{1,2})x([a-z]+)(?:\((\d{1,2})\))?$)");
+    static const std::unordered_map<std::string, RuleId> rules = {
+        {"impact", RuleId::Impact}, {"heavyimpact", RuleId::HeavyImpact}, {"vengeance", RuleId::Vengeance},
+        {"meleeslayer", RuleId::MeleeSlayer}, {"fortified", RuleId::Fortified},
+        {"precisionspotter", RuleId::PrecisionSpotter}, {"piercingspotter", RuleId::PiercingSpotter},
+        // One model of a squad has these, so a combined unit has two (Unit::holders). Only
+        // full games have those, so a duel would play their casters and tokens as one.
+        {"caster", RuleId::Casting}, {"sergeant", RuleId::Sergeant}, {"spellaccumulator", RuleId::SpellAccumulator},
+        {"spelldrain", RuleId::SpellDrain}, {"precisiontag", RuleId::PrecisionTag}, {"piercingtag", RuleId::PiercingTag},
+        {"precisiontarget", RuleId::PrecisionTarget}, {"piercingtarget", RuleId::PiercingTarget}};
     static const std::regex form(R"(^(\d{1,2})x(tough|defense)\((\d{1,2})\)$)");
-    if (std::match_results<std::string_view::const_iterator> c; std::regex_match(token.begin(), token.end(), c, counted)) {
-        const std::string name = c[2].str();
-        const RuleId id = name == "impact" ? RuleId::Impact : name == "heavyimpact" ? RuleId::HeavyImpact :
-            name == "vengeance" ? RuleId::Vengeance : name == "meleeslayer" ? RuleId::MeleeSlayer :
-            name == "fortified" ? RuleId::Fortified : name == "precisionspotter" ? RuleId::PrecisionSpotter : RuleId::PiercingSpotter;
+    std::match_results<std::string_view::const_iterator> c;
+    const bool matched = std::regex_match(token.begin(), token.end(), c, counted);
+    if (matched && !c[3].matched)
+        if (const auto single = find_single_use(c[2].str()); single && std::stoi(c[1].str())) {      // "2x Stealth Buff"
+            unit.add_single_use(*single, static_cast<u8>(std::min<int>(std::stoi(c[1].str()), unit.model_count)));
+            return true;
+        }
+    if (const auto known = matched ? rules.find(c[2].str()) : rules.end(); known != rules.end()) {
+        const RuleId id = known->second;
         const int models = std::stoi(c[1].str()), value = c[3].matched ? std::stoi(c[3].str()) : 0;
         if (!models || unit.rule_count >= unit.rules.size()) return false;
         // On top of the same rule for the whole unit there is nothing to count.

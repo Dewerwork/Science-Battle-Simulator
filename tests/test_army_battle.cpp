@@ -7,7 +7,9 @@
 #include <bit>
 #include <cmath>
 #include <iostream>
+#include <map>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -1358,17 +1360,126 @@ struct ArmyScenarios {
         CHECK(furthest > 3 && furthest <= 6);
     }
 
+    // Two squads in one unit keep both models that carry something for themselves.
+    void combined_units() {
+        using Purse = std::array<u8, 2>;
+        const auto pair = [&](const std::string& rules) { return unit(10, rules, "10x CCW (A1)"); };
+        const Plan stay{Plan::HOLD, {10, 10}, -1, 0};
+        set(army({pair("2x Caster(1)"), pair("Caster(1)")}), army({pair("Fearless")}));
+        theirs().at = {60, 34};
+        for (const u8 round : {1, 2, 3}) {
+            game->start_round(0);
+            CHECK((mine().own[0].tokens == Purse{round, round}) && mine().state.spell_tokens == 2 * round && mine().state.caster_value == 2);
+            CHECK((mine(1).own[0].tokens == Purse{round, 0}) && mine(1).state.spell_tokens == round);
+        }
+        mine().drain(2);                                                  // from one caster
+        CHECK((mine().own[0].tokens == Purse{1, 3}) && mine().state.spell_tokens == 4);
+        mine().drain(2);
+        CHECK((mine().own[0].tokens == Purse{1, 1}) && mine().state.spell_tokens == 2);
+        mine().take_tokens(2);
+        CHECK((mine().own[0].tokens == Purse{0, 0}) && mine().state.spell_tokens == 0);
+        for (int k = 0; k < 8; ++k) game->start_round(0);
+        CHECK((mine().own[0].tokens == Purse{6, 6}));
+        // The casters are the last to die, and the first of them takes his tokens with him.
+        for (u8 m = 0; m < 8; ++m) mine().state.apply_wound_to_model(m, 1);
+        game->s_.refresh(mine());
+        CHECK((mine().own[0].tokens == Purse{6, 6}));
+        mine().state.apply_wound_to_model(8, 1);
+        game->s_.refresh(mine());
+        CHECK((mine().own[0].tokens == Purse{6, 0}) && mine().state.spell_tokens == 6 && mine().state.caster_value == 1);
+
+        // Each may try a spell the other has tried, but not one of his own twice.
+        for (const bool two : {false, true}) {
+            set(army({pair(two ? "2x Caster(1)" : "Caster(1)")}), army({pair("Tough(3)")}));
+            theirs().at = {10, 22};
+            const auto start = game->s_.units;
+            std::ostringstream said;
+            game->trace = &said;
+            size_t most = 0;
+            for (int t = 0; t < 40; ++t) {
+                game->s_.units = start;
+                mine().own[0].tokens = {6, u8(two ? 6 : 0)};
+                mine().state.spell_tokens = two ? 12 : 6;
+                said.str("");
+                game->before_attacking(0, stay);
+                std::map<std::string, size_t> tries;
+                std::istringstream lines(said.str());
+                for (std::string line; std::getline(lines, line);)
+                    if (const auto at = line.find(" casts "); at != line.npos) most = std::max(most, ++tries[line.substr(at, line.find(" on ", at) - at)]);
+            }
+            game->trace = nullptr;
+            CHECK(most == (two ? 2 : 1));
+        }
+        joined(pair("2x Caster(1)"), unit(1, "Hero, Tough(3), Caster(2)", "CCW (A1)"), {pair("Fearless")});
+        game->start_round(0);
+        CHECK((mine().own[0].tokens == Purse{1, 1}) && (mine().own[1].tokens == Purse{2, 0}) && mine().state.spell_tokens == 4);
+
+        // Sergeants: 4+ to hit, 4+ to save, and 3+ of the hits of those with AP(+1) get through.
+        const auto shots = [&](const std::string& rules) {
+            set(army({unit(10, rules, "10x 24\" Gun (A1)")}), army({pair("Tough(3)")}));
+            theirs().at = {10, 25};
+            return average_shot(40000);
+        };
+        CHECK(about(shots("Fearless"), 2.5, 0.03) && about(shots("Sergeant"), 2.5 + 1. / 12, 0.03) && about(shots("2x Sergeant"), 2.5 + 2. / 12, 0.03));
+        const auto blows = [&](const std::string& rules) {
+            set(army({pair(rules)}), army({pair("Tough(3)")}));
+            const auto start = game->s_.units;
+            return average(40000, [&] {
+                game->s_.units = start;
+                game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step, &volley); });
+                return 30. - theirs().left;
+            });
+        };
+        CHECK(about(blows("Sergeant"), 2.5 + 1. / 12, 0.03) && about(blows("2x Sergeant"), 2.5 + 2. / 12, 0.03));
+
+        // What works once per activation or once per game does so for each of the two.
+        const auto spent = [&](const std::string& rules, auto read) {
+            set(army({pair(rules), pair("Fearless")}), army({pair("Fearless"), pair("Fearless")}));
+            mine().at = {10, 10}; mine(1).at = {18, 10}; theirs(0).at = {10, 24}; theirs(1).at = {18, 24};
+            game->before_attacking(0, stay);
+            return read(theirs(0)) + read(theirs(1));
+        };
+        const auto piercing = [](const Fighter& f) { return int(f.piercing_tags); };
+        const auto precision = [](const Fighter& f) { return int(f.precision_tags); };
+        const auto pierced = [](const Fighter& f) { return int(f.piercing_target); };
+        const auto precise = [](const Fighter& f) { return int(f.precision_target); };
+        CHECK(spent("Piercing Tag(2)", piercing) == 2 && spent("2x Piercing Tag(2)", piercing) == 4);
+        CHECK(spent("Precision Tag(2)", precision) == 2 && spent("2x Precision Tag(2)", precision) == 4);
+        CHECK(spent("Piercing Target(1)", pierced) == 1 && spent("2x Piercing Target(1)", pierced) == 2);
+        CHECK(spent("Precision Target(1)", precise) == 1 && spent("2x Precision Target(1)", precise) == 2);
+        for (const int n : {1, 2}) {
+            const std::string two = n == 2 ? "2x " : "";
+            spent(two + "Stealth Buff", piercing);
+            CHECK(std::popcount(mine().buffs) + std::popcount(mine(1).buffs) == n);
+            set(army({pair(two + "Spell Accumulator(1)")}), army({pair("Fearless")}));
+            for (int k = 1; k < 20; ++k) {
+                game->start_round(0);
+                CHECK(mine().state.accumulator == std::min(6, k) * n);
+            }
+            // A caster who fails his test on 4+ loses 2 tokens: a quarter of the time all 4.
+            set(army({pair(two + "Spell Drain")}), army({unit(5, "Caster(3)", "5x CCW (A1)")}));
+            theirs().at = {10, 24};
+            const auto start = game->s_.units;
+            CHECK(about(average(3000, [&] {
+                game->s_.units = start;
+                theirs().own[0].tokens[0] = theirs().state.spell_tokens = 6;
+                game->before_attacking(0, stay);
+                return 6. - theirs().state.spell_tokens;
+            }), n, 0.08));
+        }
+    }
+
     void casters() {
         // A Caster Group counts its own models, and the Hero with it is a caster of his own.
         const auto coven = unit(5, "Caster Group", "5x CCW (A1)"), mage = unit(1, "Hero, Tough(3), Caster(2)", "CCW (A1)");
         joined(coven, mage, {unit(5, "Fearless", "5x CCW (A1)")});
         game->start_round(0);
-        CHECK(mine().own[0].tokens == 5 && mine().own[1].tokens == 2 && mine().state.spell_tokens == 7);
+        CHECK(mine().own[0].tokens[0] == 5 && mine().own[1].tokens[0] == 2 && mine().state.spell_tokens == 7);
         mine().take_tokens(6);
-        CHECK(mine().own[0].tokens == 0 && mine().own[1].tokens == 1 && mine().state.spell_tokens == 1);
+        CHECK(mine().own[0].tokens[0] == 0 && mine().own[1].tokens[0] == 1 && mine().state.spell_tokens == 1);
         game->end_round();
         game->start_round(0);
-        CHECK(mine().own[0].tokens == 5 && mine().own[1].tokens == 3);
+        CHECK(mine().own[0].tokens[0] == 5 && mine().own[1].tokens[0] == 3);
         game->end_round();
         CHECK(mine().state.spell_tokens == 3);
         const auto& tough = mine().kit->body.models[5].tough;
@@ -1591,6 +1702,7 @@ int main() {
     run("ways around", &ArmyScenarios::ways);
     run("being placed", &ArmyScenarios::placing);
     run("casters", &ArmyScenarios::casters);
+    run("combined units", &ArmyScenarios::combined_units);
     run("reading lists", &ArmyScenarios::reading_lists);
     run("whole games", &ArmyScenarios::whole_games);
     return failed != 0;
