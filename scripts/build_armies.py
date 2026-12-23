@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HEAD = re.compile(r"^(.*?) \[(\d+)\] (Q\d\+ D\d\+) \| (\d+)pts \| (.*)$")
 TAG = re.compile(r" \[(?:FID|BKT|UID):[0-9A-Fa-f]+\]")
 KINDS = ("winning", "damaging", "surviving", "balanced")
-SHAPES = (4, 6, 9)          # how many units a list aims for
+SHAPES = (4, 6, 9)          # how many units a list of 2,000 points aims for
 
 
 # --- Builds ------------------------------------------------------------------
@@ -164,7 +164,7 @@ def join_heroes(builds, lim, rnd):
 def fill(start, pool, kind, shape, lim, rnd):
     """Adds units to `start` until nothing fits: better ones for `kind` are likelier."""
     army = list(start)
-    typical = lim["points"] / shape
+    typical = 2000 / shape * (lim["points"] / 2000) ** 0.5     # bigger armies: more units and bigger ones
     weight = {id(b): math.exp(5 * b[f"_{kind}"] - abs(math.log(b["points"] / typical))) for b in pool}
     while True:
         points, wounds = sum(b["points"] for b in army), sum(b["wounds"] for b in army)
@@ -258,11 +258,22 @@ def coverage(final, results, books, lim):
     return rows
 
 
+def point_sizes(text):
+    """"2000" or "2000,4000"."""
+    try:
+        sizes = [int(p) for p in text.split(",")]
+    except ValueError:
+        sizes = []
+    if not sizes or min(sizes) < 500:
+        raise argparse.ArgumentTypeError(f"expected points such as 2000 or 2000,4000, got {text}")
+    return sizes
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("builds", nargs="+", help=".finalists.tsv tables: finalists and panel")
     ap.add_argument("-o", "--output", default="armies", help="prefix of the result files")
-    ap.add_argument("-p", "--points", type=int, default=2000)
+    ap.add_argument("-p", "--points", type=point_sizes, default=[2000], help="points per army, default 2000; 2000,4000 does both, one after the other")
     ap.add_argument("-f", "--faction", action="append", help="only this faction (repeat for more)")
     ap.add_argument("--rounds", type=int, default=4, help="rounds of playing and changing the lists (default 4; 0: only the duels decide)")
     ap.add_argument("--foes", type=int, default=30, help="opponents per list and round (default 30)")
@@ -272,7 +283,14 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--bin", type=Path, default=ROOT / "build", help="build folder with army_battles")
     args = ap.parse_args()
+    sizes, output = args.points, args.output
+    for args.points in sizes:
+        if len(sizes) > 1:                   # every size has its own files
+            args.output = f"{output}_{args.points}"
+        run(args)
 
+
+def run(args):
     exe, lim, rnd = ag.find_program(args.bin), limits(args.points), random.Random(args.seed)
     books = read_builds(args.builds, lim)
     if args.faction:

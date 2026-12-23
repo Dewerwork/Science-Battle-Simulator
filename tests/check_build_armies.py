@@ -125,6 +125,28 @@ def main():
             covered = list(csv.DictReader(f))
         missing = [r["unit"] for r in covered if r["final lists with it"] == "0" and not r["note"].startswith("too big")]
         assert covered and not missing, missing
+
+        # The survey: legal lists, every loadout that fits, all played equally, and the same after a stop.
+        head, *table = (tmp / "f.tsv").read_text(encoding="utf-8").splitlines(keepends=True)
+        (tmp / "few.tsv").write_text(head + "".join(table[::25]), encoding="utf-8", newline="")
+        args = [ROOT / "scripts/survey_armies.py", tmp / "few.tsv", "--lists", "2", "--bin", battles.parent]
+        run(sys.executable, *args, "--opponents", "2", "-p", "2000,4000", "-o", tmp / "s")
+        run(sys.executable, *args, "--opponents", "1", "-o", tmp / "t")
+        assert "going on after 1" in run(sys.executable, *args, "--opponents", "2", "-o", tmp / "t")
+        for end in ("_factions.csv", "_units.csv", "_loadouts.csv", "_lists.csv", "_lists.txt"):
+            assert (tmp / f"s_2000{end}").read_bytes() == (tmp / f"t{end}").read_bytes(), f"{end} differs after going on"
+        for points in (2000, 4000):
+            surveyed = army_games.read_lists([tmp / f"s_{points}_lists.txt"])
+            for l in surveyed:
+                check(l["name"], l["units"], points)
+            used = {(l["faction"], u["head"], u["weapons"]) for l in surveyed for u in l["units"]}
+            lim = build_armies.limits(points)
+            fit = {(f, b["head"], b["weapons"]) for f, pool in build_armies.read_builds([tmp / "few.tsv"], lim).items()
+                   for b in pool if b["copies"] == 1 and build_armies.fits_alone(b, lim)}
+            assert fit and fit <= used, fit - used
+            with open(tmp / f"s_{points}_lists.csv", encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            assert len(rows) == len(surveyed) and {r["opponents"] for r in rows} == {"2"}
     print(len(lists), "legal lists")
 
 

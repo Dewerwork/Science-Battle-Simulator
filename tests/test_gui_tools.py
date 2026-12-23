@@ -137,6 +137,9 @@ class CommandLines(unittest.TestCase):
                          ["f.tsv", "panel.tsv", "-o", "armies", "-f", "Alien Hives", "--rounds", "2"])
         self.assertEqual(self.build("build_armies", builds="f.tsv", every_unit=True, fresh=True),
                          ["f.tsv", "-o", "armies", "--every-unit", "--fresh"])
+        self.assertEqual(self.build("build_armies", builds="f.tsv", points="4,000 points"), ["f.tsv", "-o", "armies", "-p", "4000"])
+        self.assertEqual(self.build("survey_armies", builds="f.tsv", points="2,000 and 4,000 points", lists="5"),
+                         ["f.tsv", "-o", "survey", "-p", "2000,4000", "--lists", "5"])
         self.assertEqual(self.build("army_data", input="r.json", resume=True),
                          ["r.json", "--work", "army_data_work", "--resume"])
 

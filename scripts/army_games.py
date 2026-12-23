@@ -72,9 +72,9 @@ def find_program(folder):
     return exe
 
 
-def play(exe, lists, pairs, games, seed=1, replay=None):
+def play(exe, lists, pairs, games, seed=1, replay=None, options=()):
     """Plays `games` games for every pair of list numbers. Returns army_battles' rows as numbers:
-    one per pair, and one per unit (see src/army_battles.cpp)."""
+    one per pair, and one per unit (see src/army_battles.cpp). `options`: more for the program."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         known, loadouts, armies = {}, [], []
@@ -93,7 +93,7 @@ def play(exe, lists, pairs, games, seed=1, replay=None):
         (tmp / "armies.txt").write_text("\n".join(armies) + "\n")
         (tmp / "pairs.txt").write_text("".join(f"{a} {b} {games}\n" for a, b in pairs))
         done = subprocess.run([exe, tmp / "units.txt", tmp / "armies.txt", tmp / "pairs.txt", tmp / "out.tsv", str(seed),
-                               "--units", tmp / "each.tsv"] + (["--trace", tmp / "replay.txt"] if replay else []),
+                               "--units", tmp / "each.tsv"] + (["--trace", tmp / "replay.txt"] if replay else []) + list(options),
                               capture_output=True, text=True)
         if done.returncode:
             sys.exit(done.stderr.strip() or "army_battles failed")
