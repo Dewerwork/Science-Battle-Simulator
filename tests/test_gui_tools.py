@@ -133,6 +133,8 @@ class CommandLines(unittest.TestCase):
     def test_army_tools(self):
         self.assertEqual(self.build("army_games", lists="a.txt\nb.txt", games="50"),
                          ["a.txt", "b.txt", "-o", "army_games", "-n", "50"])
+        self.assertEqual(self.build("build_armies", builds="f.tsv\npanel.tsv", faction="Alien Hives", rounds="2"),
+                         ["f.tsv", "panel.tsv", "-o", "armies", "-f", "Alien Hives", "--rounds", "2"])
         self.assertEqual(self.build("army_data", input="r.json", resume=True),
                          ["r.json", "--work", "army_data_work", "--resume"])
 

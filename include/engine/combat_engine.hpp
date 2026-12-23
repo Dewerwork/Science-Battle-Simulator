@@ -77,8 +77,8 @@ public:
                 if (logger_) logger_->on_rule_triggered("Limited", "using_one_time_weapon", i);
             }
 
-            // Calculate total attacks: min(weapon_count, alive_models) * attacks_per_model
-            u8 models_with_weapon = std::min(w.count, models_shooting);
+            // Calculate total attacks: weapons in use * attacks per weapon
+            u8 models_with_weapon = attacker.armed(w, models_shooting);
             u32 attacks = static_cast<u32>(models_with_weapon) * w.attacks;
             if (attacks == 0) continue;
 
@@ -493,8 +493,8 @@ public:
                 if (logger_) logger_->on_rule_triggered("Limited", "using_one_time_weapon", i);
             }
 
-            // Calculate total attacks: min(weapon_count, alive_models) * attacks_per_model
-            u8 models_with_weapon = std::min(w.count, models_attacking);
+            // Calculate total attacks: weapons in use * attacks per weapon
+            u8 models_with_weapon = attacker.armed(w, models_attacking);
             u32 attacks = static_cast<u32>(models_with_weapon) * w.attacks;
             if (attacks == 0) continue;
 

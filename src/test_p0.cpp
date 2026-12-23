@@ -371,6 +371,22 @@ void morale_checks() {
     resolver.check_morale(s.view(true),true);
     CHECK(s.view(true).total_wounds_remaining() == 2);
     CHECK(!s.state_a.is_shaken() && !s.state_a.is_routed());
+    // A model with several identical weapons attacks with all of them.
+    auto gunner = armed("Tough(3)", "2x Gun (24\", A1), 3x Claw (A1)");
+    auto target = fixture("Tough(9)");
+    s.init(gunner,target);
+    dice.prescribe({4,4,1,1});                  // two shots hit, two saves fail
+    CHECK(resolver.resolve_shooting_phased(s.view(true),s.view(false),13,false).wounds_dealt == 2);
+    s.init(gunner,target);
+    dice.prescribe({4,4,4,1,1,1});              // three claws
+    CHECK(resolver.resolve_melee_phased(s.view(true),s.view(false),true).wounds_dealt == 3);
+    // In a squad, only the models still alive do. One special weapon stays one weapon.
+    auto squad = UnitParser::parse_unit("Guard [3] Q4+ D4+ | 100pts | Fearless","6x Claw (A1)").value();
+    s.init(squad,target);
+    s.state_a.alive_count = 2;
+    CHECK(s.view(true).armed(squad.weapons[0],2) == 4 && s.view(true).armed(squad.weapons[0],3) == 6);
+    squad.weapons[0].count = 1;
+    CHECK(s.view(true).armed(squad.weapons[0],2) == 1);
 }
 namespace battle {
 struct BattleScenarios {

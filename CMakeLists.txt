@@ -284,6 +284,11 @@ if(BUILD_TESTING)
     target_compile_definitions(test_p2 PRIVATE BATTLE_TEST_DICE)
     target_link_libraries(test_p2 PRIVATE Threads::Threads)
     add_test(NAME p2_scenarios COMMAND test_p2)
+    add_executable(test_army_battle tests/test_army_battle.cpp ${core_sources})
+    target_include_directories(test_army_battle PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    target_compile_definitions(test_army_battle PRIVATE BATTLE_TEST_DICE)
+    target_link_libraries(test_army_battle PRIVATE Threads::Threads)
+    add_test(NAME army_battle_rules COMMAND test_army_battle)
     add_executable(benchmark_p2 EXCLUDE_FROM_ALL tests/benchmark_p2.cpp)
     target_link_libraries(benchmark_p2 PRIVATE battle_core Threads::Threads)
     find_package(Python3 QUIET COMPONENTS Interpreter)
@@ -326,6 +331,9 @@ if(BUILD_TESTING)
         add_test(NAME army_builder COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_army_builder.py $<TARGET_FILE:opr_pipeline>
             $<TARGET_FILE:reduce_loadouts> $<TARGET_FILE:army_battles>)
+        add_test(NAME army_lists COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_build_armies.py $<TARGET_FILE:opr_pipeline>
+            $<TARGET_FILE:army_battles>)
         set_tests_properties(army_builder PROPERTIES SKIP_RETURN_CODE 77)   # needs numpy and Node.js
     endif()
     add_test(NAME p0_paths COMMAND test_p0)

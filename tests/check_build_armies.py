@@ -1,0 +1,107 @@
+"""End-to-end check of build_armies.py: a small run on made-up screening results of the
+pinned sample books, whose lists are then checked against OPR's limits.
+
+    python check_build_armies.py <opr_pipeline> <army_battles>
+"""
+import csv
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import army_games  # noqa: E402
+import build_armies  # noqa: E402
+import import_army_forge as af  # noqa: E402
+
+HEAD = re.compile(r"^(.*?) \[(\d+)\] Q\d\+ D\d\+ \| (\d+)pts \| (.*)$")
+
+
+def run(*cmd):
+    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8")
+    assert p.returncode == 0, f"{cmd}\n{p.stdout}\n{p.stderr}"
+    return p.stdout
+
+
+def check(name, units, points):
+    """Written apart from build_armies.problems(), from the finished text."""
+    read, squads = [], []                    # squads: points of each unit with its Hero
+    for u in units:
+        m = HEAD.match(u["head"])
+        model, count, cost, rules = m[1], int(m[2]), int(m[3]), m[4]
+        tough = re.search(r"(?:^|, )Tough\((\d+)\)", rules)
+        hero = "Hero" in rules
+        if u["joined"]:
+            assert hero and count == 1 and (not tough or int(tough[1]) <= 6), (name, "can't join", u)
+            assert not read[-1][3] and read[-1][1] > 1, (name, "joined a Hero or a single model", u)
+            squads[-1] += cost
+        else:
+            squads.append(cost)
+        read.append((model, count, cost, hero, count * (int(tough[1]) if tough else 1)))
+    assert sum(r[2] for r in read) <= points, (name, "points")
+    assert sum(r[3] for r in read) <= points // 500, (name, "Heroes")
+    assert max(Counter(r[0] for r in read).values()) <= 1 + points // 1000, (name, "copies")
+    assert len(squads) <= points // 200, (name, "units")
+    assert max(squads) <= 0.35 * points, (name, "unit over 35%")
+    assert sum(r[4] for r in read) <= points // 20, (name, "models and Tough")
+
+
+def rejects_illegal_lists():
+    lim = build_armies.limits(2000)
+    unit = dict(unit="Squad", points=200, models=10, wounds=10, hero=False, unique=False, joins=False)
+    hero = unit | dict(unit="Hero", points=60, models=1, wounds=3, hero=True, joins=True)
+    other = lambda i: unit | dict(unit=f"Squad {i}")  # noqa: E731
+    legal = [(unit, None), (unit, None), (unit, None), (hero, 0)]
+    assert not build_armies.problems(legal, lim)
+    for wrong in ([(unit, None)] * 4,                                          # copies
+                  [(other(i), None) for i in range(11)],                       # points, units, models
+                  [(hero | dict(unit=str(i)), None) for i in range(5)],        # Heroes
+                  [(unit, None), (hero, 0), (hero, 0)],                        # two Heroes in one unit
+                  [(hero, None), (hero, 0)],                                   # a Hero in a Hero
+                  [(unit | dict(points=650), None), (hero, 0)],                # over 35% with its Hero
+                  [(unit | dict(unique=True), None)] * 2):
+        assert build_armies.problems(wrong, lim), wrong
+
+
+def main():
+    rejects_illegal_lists()
+    pipeline, battles = (Path(a).resolve() for a in sys.argv[1:3])
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "books").mkdir()
+        for sample in sorted((ROOT / "tests/data/army_forge").glob("*_sample.json")):
+            book = af.convert_book(json.loads(sample.read_text(encoding="utf-8")))
+            (tmp / "books" / af.output_filename(book)).write_text(json.dumps(book), encoding="utf-8")
+        run(pipeline, tmp / "books", "-o", tmp / "loadouts", "-q")
+        with open(tmp / "f.tsv", "w", encoding="utf-8", newline="") as f:
+            out = csv.writer(f, delimiter="\t")
+            out.writerow("faction unit points win_rate damage_dealt damage_taken header weapons".split())
+            for file in sorted((tmp / "loadouts").rglob("*.txt")):
+                lines = [x.strip() for x in file.read_text(encoding="utf-8").splitlines() if x.strip()]
+                for i, (head, weapons) in enumerate(zip(lines, lines[1:])):
+                    m = HEAD.match(build_armies.TAG.sub("", head))
+                    if m and i % 40 < 2:
+                        out.writerow([file.stem.split("@")[0], m[1], m[3], i % 100, i % 11, i % 5, head, weapons])
+
+        args = [ROOT / "scripts/build_armies.py", tmp / "f.tsv", "--rounds", "1", "--foes", "4", "-n", "4", "--bin", battles.parent]
+        run(sys.executable, *args, "-o", tmp / "one")
+        run(sys.executable, *args, "-o", tmp / "two")
+        for end in (".txt", "_lists.csv", "_units.csv", "_matchups.csv", "_replay.txt"):
+            assert (tmp / f"one{end}").read_bytes() == (tmp / f"two{end}").read_bytes(), f"{end} differs between two equal runs"
+        lists = army_games.read_lists([tmp / "one.txt"])
+        for l in lists:
+            check(l["name"], l["units"], 2000)
+        with open(tmp / "one_lists.csv", encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        wins = [float(r["winning: win % (draws count half)"]) for r in rows]
+        assert len(rows) == len(lists) > 2 and wins == sorted(wins, reverse=True) and abs(sum(wins) / len(wins) - 50) < 0.1, wins
+        assert "Round 4" in (tmp / "one_replay.txt").read_text(encoding="utf-8")
+    print(len(lists), "legal lists")
+
+
+if __name__ == "__main__":
+    main()

@@ -25,23 +25,6 @@ def heads(path):
     return [(f["name"], l) for f in data["factions"] for l in f["units"] if "pts |" in l]
 
 
-RULESET = Path(__file__).resolve().parents[1] / "include" / "core" / "ruleset.hpp"
-M64 = (1 << 64) - 1
-
-
-def fnv(text, h=14695981039346656037):  # as in screen_sim.cpp
-    for c in text.encode("utf-8"):
-        h = ((h ^ c) * 1099511628211) & M64
-    return h
-
-
-def mix(x):  # as in screen_sim.cpp
-    x = (x + 0x9E3779B97F4A7C15) & M64
-    x = ((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9) & M64
-    x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & M64
-    return x ^ (x >> 31)
-
-
 def run(*cmd, ok=True):
     r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
     assert (r.returncode == 0) == ok, (cmd, r.stdout[-2000:], r.stderr[-2000:])
@@ -118,23 +101,12 @@ with tempfile.TemporaryDirectory() as tmp:
     run(screen, src, "-o", out, "-n", 5, "--fresh")
     run(screen, src, "--top", "x", ok=False)
 
-    # A run made before Buffs became single use: only the loadouts with one are replayed.
-    src2, out2 = tmp / "buffs.json", tmp / "buffs"
-    units = loadout("Plain", 100, 6) + loadout("Buffed", 100, 6, "Tough(3), Precision Attacks Buff") + loadout("Other", 90, 5)
-    src2.write_text(json.dumps({"factions": [{"name": "GF - One", "units": units}]}), encoding="utf-8")
-    run(screen, src2, "-o", out2, "-n", 50)
-    fresh = Path(f"{out2}.screen.bin").read_bytes()
-    lines = [("GF - One", units[i], units[i + 1]) for i in (0, 3, 6)]
-    panel = json.loads(Path(f"{out2}.panel.json").read_text(encoding="utf-8"))["factions"][0]["units"]
-    old = fnv(re.search(r'previous_ruleset_revision\[\] = "([^"]+)"', RULESET.read_text(encoding="utf-8")).group(1))
-    for part in [x for line in lines for x in line] + [x for x in panel if x]:
-        old = fnv(part, old)
-    old = mix(old ^ mix(50) ^ mix(mix(1)))
-    stale = struct.pack("<II", 7, 7)
-    Path(f"{out2}.screen.bin").write_bytes(fresh[:8] + struct.pack("<Q", old) + stale * 3)
-    log = run(screen, src2, "-o", out2, "-n", 50)
-    assert "1 loadouts played again" in log and "Continuing: 3 of 3" in log, log
-    assert Path(f"{out2}.screen.bin").read_bytes() == fresh[:16] + stale + fresh[24:32] + stale
+    # Nor does it go on with results made under other rules.
+    bin2 = Path(f"{out}.screen.bin")
+    mine = bin2.read_bytes()
+    bin2.write_bytes(mine[:8] + struct.pack("<Q", 12345) + mine[16:])
+    assert "--fresh" in run(screen, src, "-o", out, "-n", 5, ok=False)
+    bin2.write_bytes(mine)
 
     # batch_sim plays the finalists all-vs-all.
     log = run(batch, f"{out}.finalists.json", "-q", "-t", 2, "-c", tmp / "ck", "-o", tmp / "finals.bin")

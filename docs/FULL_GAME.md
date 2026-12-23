@@ -1,0 +1,89 @@
+# Full games between armies
+
+A duel says how one unit does against one other unit. This plays whole armies by the
+Grimdark Future core rules (v3.6.1): it turns the finalists and the screening panel into
+army lists, plays them, and reports which lists win, how much they destroy and how much
+of them survives.
+
+## From results to armies
+
+In the app: "Build and test armies". On the command line:
+
+```
+python scripts/build_armies.py finalists.tsv panel.tsv -o armies
+```
+
+The inputs are `.finalists.tsv` tables from `screen_sim`. For the panel's own results run
+`screen_sim` on the `.panel.json` it wrote. One of the two tables is enough.
+
+1. **Lists.** Every faction gets legal lists of four kinds: *winning* prefers builds that win
+   their duels, *damaging* those that deal most per 100 points, *surviving* those that have
+   most of themselves left, *balanced* all three. Some lists have few big units, some many
+   small ones. Limits: one Hero per 500 points, 1 + points/1000 copies of a unit, one unit
+   per 200 points, no unit over 35% of the points, models or Tough up to points/20.
+2. **Improving.** Every list plays a random share of the others. The best third of each kind
+   stays, changed copies of them replace the rest, and it starts again (`--rounds`, default 4).
+3. **Final.** The best list of each kind and faction plays every other one in new games.
+
+| File | Contents |
+|---|---|
+| `armies.txt` | the final lists, best first; `army_games.py` can play them again |
+| `armies_lists.csv` | per list: win rate, objectives, enemy destroyed, own army left |
+| `armies_units.csv` | per unit of each list: enemy points destroyed, share left, rounds on an objective |
+| `armies_matchups.csv` | every pairing |
+| `armies_replay.txt` | one game told move by move |
+
+`scripts/army_games.py lists.txt -o games` plays lists you already have, for example from
+the army builder page (format: [ARMY_BUILDER.md](ARMY_BUILDER.md)).
+
+## The game
+
+- **Table.** 72" x 48", 15 pieces of terrain that block sight, give Cover, are Difficult or
+  Dangerous. D3+2 objectives over 9" apart, outside the deployment zones.
+- **Deployment.** Roll-off, then one unit at a time within 12" of the own edge. Transports
+  with passengers, Scout, Ambush, Vanguard, Re-Deployment and Reinforcement.
+- **Rounds.** Four, one activation at a time. Who finishes first starts the next round.
+- **Moving.** Hold, Advance, Rush and Charge with the unit's own speed; units keep 1" from
+  enemies. Difficult terrain limits a move to 6", Dangerous terrain rolls dice.
+- **Shooting.** Range, line of sight and Cover from where the units are, and up to two targets
+  with different weapon types. Every model uses all its weapons.
+- **Melee, morale, fatigue, Shaken, spells.** As in the rules; half strength counts models.
+- **Heroes** join a unit and share its auras. Marks, Buffs, Debuffs and spells can pick any
+  legal friend or enemy.
+- **Objectives.** Taken within 3" at the end of a round by a unit that isn't Shaken, kept
+  after leaving, neutral while both sides are there. Most objectives after round 4 wins.
+
+Attacks, morale and spell effects use the duel engine, so a rule fix there counts here too.
+What only a full game knows (terrain, single models, picking targets) is switched on by
+`GameState::table` and leaves the duels as they were.
+
+## The AI
+
+For every unit it could activate, the AI compares places to go and enemies to charge. Each
+gets a score in army points: enemy points it expects to destroy, what the spot does for
+holding objectives at the end, and the points it expects to lose there. How much a unit does
+to another comes from 16 trial attacks with the real combat rules before the game.
+
+It looks one activation ahead. It does not plan a whole round, and a strong player will do
+better. Both sides use the same AI, so lists that need clever play are underrated.
+
+`army_battles ... --simple a` plays side A with a simple AI (nearest objective, nearest
+enemy). Over 3,000 games
+between the same random armies the real AI won 78% against it and lost 11%.
+
+## Simplified
+
+- A unit is a circle sized by its models, not single models in coherency. Range, Cover and
+  line of sight are measured for the unit, not model by model.
+- Line of sight is checked with three lines. Units block it only when their models are big
+  (monsters, vehicles), and big models see over small ones.
+- Units may walk through friendly units.
+- Passengers get out once and don't get back in.
+- Indirect Mark is not used. Spells that speed a unit up are not cast before its own move.
+- Aircraft, Spawn and Split units are left out, as in the duels.
+
+## army_battles
+
+`army_battles <units.txt> <armies.txt> <pairs.txt> <out.tsv> [seed]` with `--units <file>`
+(results per unit), `--trace <file>` (one game move by move), `--simple a|b` and `--no-terrain`.
+`ctest -R army_battle_rules` checks the rules one by one, `ctest -R army_lists` the lists.

@@ -4,6 +4,7 @@
 #include "core/unit.hpp"
 #include "core/modifiers.hpp"
 #include "core/spell.hpp"
+#include <algorithm>
 #include <array>
 
 namespace battle {
@@ -24,6 +25,28 @@ struct ModelSimState {
 
     bool is_alive() const { return state != ModelState::Dead; }
     bool is_dead() const { return state == ModelState::Dead; }
+};
+
+// What a unit's place on a real table changes. Only the full army games
+// (army/army_battle.hpp) set this; the duels have no table and leave it as it is.
+struct TableState {
+    bool on = false;            // full game: half strength counts models, Shaken units always fail morale
+    bool far_target = false;    // attacking something other than the closest valid target
+    bool in_cover = false;      // +1 Defense when shot at
+    bool near_terrain = false;  // most models within 1" of terrain (Demolish and the Grounded rules)
+    bool grounded_defense = false, grounded_evasion = false;
+    u8 morale_quality = 0;      // a Hero's Quality used for morale, 0 for the unit's own
+    u32 ignores_cover = 0;      // bit per weapon index
+    u8 crew = 0;                // models the attacking part started with (a joined Hero is its own part)
+
+    // How many copies of a weapon attack. Models can carry several of the same one ("2x claws"
+    // on a single model); then every model still alive uses its share. `models` is how many
+    // the unit started with.
+    u8 armed(u8 weapons, u8 alive, u8 models) const {
+        if (on) models = crew;
+        if (weapons <= models || !models) return std::min(weapons, alive);
+        return static_cast<u8>((int(weapons) * alive + models - 1) / models);
+    }
 };
 
 // Per-unit mutable state (~70 bytes instead of ~3KB)
@@ -55,6 +78,7 @@ struct UnitSimState {
     bool choose_ap = false, instinct = false;
     u32 single_use_events = 0;  // SingleUseEvent bits raised by the resolver since the last check
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
+    TableState table;
 
     // Spell casting state (Caster(X) rule)
     u8 spell_tokens = 0;           // Current spell tokens available
@@ -232,6 +256,9 @@ struct UnitView {
     bool has_rule(RuleId id) const { return unit->has_rule(id); }
     u8 get_rule_value(RuleId id) const { return unit->get_rule_value(id); }
 
+    // How many copies of a weapon attack when `alive` models do.
+    u8 armed(const Weapon& w, u8 alive) const { return state->table.armed(w.count, alive, unit->model_count); }
+
     // Delegate mutable state to sim state
     u8 alive_count() const { return state->alive_count; }
     bool is_destroyed() const { return state->is_destroyed(); }
@@ -321,6 +348,7 @@ struct UnitView {
     }
 
     bool is_at_half_strength() const {
+        if (state->table.on && unit->model_count > 1) return 2 * alive_count() <= unit->model_count;
         u16 initial = 0;
         for (u8 i = 0; i < unit->model_count; ++i) initial += unit->models[i].tough;
         return total_wounds_remaining() * 2 <= initial;
