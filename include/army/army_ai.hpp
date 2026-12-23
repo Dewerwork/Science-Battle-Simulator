@@ -26,6 +26,7 @@ struct Plan {
     Point to;
     int foe = -1;                 // enemy to charge
     f64 score = -1e18;
+    Way way{};                    // how it gets there
 };
 
 // Up to two targets, each weapon type at one of them.
@@ -196,7 +197,8 @@ public:
     }
 
     // rushed: it shoots after a Rush, with Quick Shot. only: the targets a player chose.
-    Volley best_volley(size_t i, Point from, bool held, bool rushed = false, const std::array<int, 2>* only = nullptr) const {
+    // guess: quicker, without looking at every model, for comparing places to go.
+    Volley best_volley(size_t i, Point from, bool held, bool rushed = false, const std::array<int, 2>* only = nullptr, bool guess = false) const {
         const auto& f = s_.units[i];
         Volley best;
         if (!f.kit->body.max_range) return best;
@@ -220,16 +222,36 @@ public:
             if (!usable) continue;
             Target t{int(j), 0, 0, {}};
             int seen = -1;
+            bool covered = false, inside = false;
+            ArmyState::View view;
+            const f64 middle = distance(from, g.at) - f.base - (g.radius - g.grunt) * (g.spots > 1 ? 0.8 : 0) - g.grunt;
             const bool marked = g.spell_marks.has_rule(RuleId::Indirect);      // friends may shoot at it like Indirect weapons
             const auto& o = odds(i, j);
             for (u8 w = 0; w < count; ++w) {
                 if (!(usable >> w & 1) || weapon_range(f, w, g) < d) continue;
-                if (seen < 0) seen = s_.visible_spots(f, from, g, g.at);
+                if (seen < 0) {
+                    if (guess) {
+                        seen = s_.visible_spots(f, from, g, g.at);
+                        covered = seen < 2;
+                        inside = s_.table.inside(g.at, Terrain::COVER);
+                    } else {
+                        view = s_.view(f, from, g);
+                        seen = 1;
+                        covered = view.hidden;
+                        inside = s_.most_in_cover(g, g.at);
+                    }
+                }
                 const bool over = (lob & f.kit->indirect & 1u << w) || (held && marked);
-                if (!seen && !over) continue;
+                f64 share;                       // of its weapons that reach
+                if (guess) {
+                    if (!seen && !over) continue;
+                    share = alive_share(f, w);
+                    if (f.spots > 1) share *= std::clamp(0.5 + (weapon_range(f, w, g) - middle) / (1.6 * f.radius), 0.0, 1.0);
+                } else share = weapons_in_range(f, w, over ? view.blind : view.near, weapon_range(f, w, g));
+                if (share <= 0) continue;
                 t.weapons |= 1u << w;
-                f64 wounds = o.shot[w] * alive_share(f, w);
-                if ((seen < 2 && !over) || s_.table.inside(g.at, Terrain::COVER)) wounds *= cover_factor(f, w, g);
+                f64 wounds = o.shot[w] * share;
+                if ((covered && !over) || inside) wounds *= cover_factor(f, w, g);
                 t.value[w] = wounds;
                 t.total += wounds;
             }
@@ -334,7 +356,7 @@ public:
         }
         f64 value = objective_worth() * (now + later);
         if (inside) return value;
-        if (!f.flying && s_.table.inside(p, Terrain::DANGEROUS)) value -= f.points() / 6;
+        if (!f.flying && s_.table.touches(p, p, f.width, Terrain::DANGEROUS)) value -= f.points() / 6;
         return value - weights.danger * expected_loss(i, p);
     }
 
@@ -360,7 +382,7 @@ public:
                     wounds += o.shot[w] * alive_share(g, w) * (range >= d ? 1 : 0.8);
                 }
                 if (wounds > 0) {
-                    if (!s_.table.sees(g.at, p)) wounds *= step > 0 ? 0.35 : 0.05;
+                    if (!s_.table.sees(g.at, p) || s_.blocked_by_units(g.at, p, g, f)) wounds *= step > 0 ? 0.35 : 0.05;
                     else if (covered) wounds *= 0.75;
                 }
             }
@@ -376,9 +398,10 @@ public:
     f64 charge_value(size_t i, size_t j) const {
         const auto& f = s_.units[i];
         const auto& g = s_.units[j];
-        const f64 dealt = f.state.is_fatigued ? odds(i, j).charge * 0.3 : odds(i, j).charge * strength(f);
+        const f64 fighting = f64(ArmyState::room_to_strike(f, g)) / f.spots, answering = f64(ArmyState::room_to_strike(g, f)) / g.spots;
+        const f64 dealt = fighting * (f.state.is_fatigued ? odds(i, j).charge * 0.3 : odds(i, j).charge * strength(f));
         const f64 survive = std::clamp(1 - dealt / std::max(1, g.left), 0.0, 1.0);
-        const f64 back = odds(j, i).strike * strength(g) * survive * (g.state.is_fatigued || g.state.is_shaken() ? 0.3 : 1);
+        const f64 back = odds(j, i).strike * strength(g) * answering * survive * (g.state.is_fatigued || g.state.is_shaken() ? 0.3 : 1);
         f64 v = hurt_value(j, dealt) - 1.1 * std::min(back, f64(f.left)) * f.per_wound();
         // The loser takes a Morale Test: it routs when at half strength, else it is Shaken.
         const f64 edge = std::clamp((dealt - back) / std::max(2.0, dealt + back), -1.0, 1.0);
@@ -416,43 +439,43 @@ public:
         Plan best;
         const f64 risk = f.left * f.per_wound() / 6;      // one die for each wound left
         auto consider = [&](Plan p) {
-            if (p.score > best.score && s_.dangerous_way(f, p.to)) p.score -= risk;
+            if (p.score > best.score && s_.dangerous_way(f, p.way)) p.score -= risk;
             if (p.score > best.score) best = p;
         };
         const bool instinct = f.has(RuleId::Instinctive);
-        consider({Plan::HOLD, f.at, -1, best_volley(i, f.at, true).value + position_value(i, f.at)});
+        consider({Plan::HOLD, f.at, -1, best_volley(i, f.at, true).value + position_value(i, f.at), {f.at, {}, f.at}});
         if (f.immobile) return best;
 
         if (!f.cumbersome) {
             int closest = -1;
             f64 near = 1e9;
             for (size_t j = 0; j < s_.units.size(); ++j) {
-                Point spot;
-                if (s_.units[j].side == f.side || !s_.units[j].on_table() || !s_.charge_spot(i, j, extra[2], spot)) continue;
+                Way way;
+                if (s_.units[j].side == f.side || !s_.units[j].on_table() || !s_.charge_way(i, j, extra[2], way)) continue;
                 const f64 d = ArmyState::gap(f, s_.units[j]);
                 if (instinct && d >= near) continue;
                 if (instinct) { near = d; closest = int(j); continue; }
-                consider({Plan::CHARGE, spot, int(j), charge_value(i, j) + position_value(i, spot)});
+                consider({Plan::CHARGE, way.to, int(j), charge_value(i, j) + position_value(i, way.to), way});
             }
-            Point spot;
-            if (closest >= 0 && s_.charge_spot(i, size_t(closest), extra[2], spot)) {
-                consider({Plan::CHARGE, spot, closest, charge_value(i, size_t(closest)) + position_value(i, spot)});
-            }
+            Way way;
+            if (closest >= 0 && s_.charge_way(i, size_t(closest), extra[2], way))
+                consider({Plan::CHARGE, way.to, closest, charge_value(i, size_t(closest)) + position_value(i, way.to), way});
         }
         const bool snap = f.kit->body.max_range && can_shoot_after_rush(f);
         for (const bool rush : {false, true}) {
             if (rush && f.cumbersome) break;
             const f64 amount = rush ? ArmyState::rush_of(f) : ArmyState::advance_of(f), more = extra[rush];
-            auto go = [&](Point to, f64 far) {
-                Point p = s_.reach_toward(f, to, std::min(amount, far), more);
-                for (int tries = 0; tries < 3 && !s_.can_move_to(f, p); ++tries) p = ArmyState::toward(p, f.at, 1.5);
-                if (!s_.can_move_to(f, p)) return;
+            const f64 placing = ArmyState::teleport(f, rush);
+            auto go = [&](Point to, f64 far, bool bend = false) {
+                Way way;
+                if (!s_.way_toward(f, to, std::min(amount, far), more, placing, bend, way)) return;
+                const Point p = way.to;
                 f64 v = position_value(i, p);
-                if (!rush && !f.cumbersome) v += best_volley(i, p, false).value;
-                if (rush && snap) v += best_volley(i, p, false, true).value;
-                consider({rush ? Plan::RUSH : Plan::ADVANCE, p, -1, v});
+                if (!rush && !f.cumbersome) v += best_volley(i, p, false, false, nullptr, true).value;
+                if (rush && snap) v += best_volley(i, p, false, true, nullptr, true).value;
+                consider({rush ? Plan::RUSH : Plan::ADVANCE, p, -1, v, way});
             };
-            for (const auto& o : s_.table.objectives) go(o, 99);
+            for (const auto& o : s_.table.objectives) go(o, 99, true);
             for (int k = 0; k < weights.directions; ++k) {
                 const f64 angle = k * 2 * 3.14159265358979 / weights.directions + 0.2;
                 const Point to{f.at.x + 40 * std::cos(angle), f.at.y + 40 * std::sin(angle)};
@@ -491,14 +514,31 @@ public:
         const auto& f = s_.units[i];
         Point best = f.at;
         f64 top = position_value(i, f.at);
+        const auto look = [&](Point to, f64 inches) {
+            const Point p = s_.reach_toward(f, to, inches);
+            if (!s_.can_move_to(f, p)) return;
+            const f64 v = position_value(i, p) - (s_.dangerous_way(f, p) ? f.points() / 6 : 0);
+            if (v > top + 1e-9) { top = v; best = p; }
+        };
         for (int k = 0; k < 8; ++k) {
             const f64 angle = k * 3.14159265358979 / 4;
-            const Point p = s_.reach_toward(f, {f.at.x + amount * std::cos(angle), f.at.y + amount * std::sin(angle)}, amount);
-            if (!s_.can_move_to(f, p)) continue;
-            const f64 v = position_value(i, p);
-            if (v > top + 1e-9) { top = v; best = p; }
+            for (const f64 inches : {amount, amount / 2}) look({f.at.x + 9 * std::cos(angle), f.at.y + 9 * std::sin(angle)}, inches);
+        }
+        for (const auto& o : s_.table.objectives) {         // just far enough to hold it
+            const f64 inches = distance(f.at, o) - f.radius - Table::SEIZE + 0.01;
+            if (inches > 0 && inches <= amount) look(o, inches);
         }
         return best;
+    }
+
+    // How many of its living models can use it on something `inches` away.
+    static int crew_in_range(const Fighter& f, u8 w, const std::array<f64, MAX_MODELS_PER_UNIT>& inches, int range) {
+        return ArmyState::in_range(f, part_of(f, w), inches, range);
+    }
+    static f64 weapons_in_range(const Fighter& f, u8 w, const std::array<f64, MAX_MODELS_PER_UNIT>& inches, int range) {
+        const int p = part_of(f, w);
+        const Weapon& weapon = f.part(p).unit->weapons[w];
+        return weapon.count ? f64(weapon.held(static_cast<u8>(crew_in_range(f, w, inches, range)), f.part(p).count)) / weapon.count : 0;
     }
 
     // Weapon carriers die last.
@@ -524,28 +564,21 @@ private:
     Plan leave_transport(size_t i) const {
         const auto& f = s_.units[i];
         const auto& t = s_.units[size_t(f.carrier)];
-        // Everything has to end fully within 6" of the transport.
-        const f64 reach = std::max(t.radius + f.radius + 0.1, t.radius + 6 - f.radius);
+        const f64 reach = s_.exit_reach(f);
         Plan best{Plan::IDLE, t.at, -1, position_value(i, t.at, true) * (s_.round < MAX_ROUNDS ? 0.9 : 0)};
         for (size_t j = 0; j < s_.units.size(); ++j) {
             const auto& g = s_.units[j];
-            if (g.side == f.side || !g.on_table() || f.cumbersome) continue;
-            const Point in = ArmyState::toward(g.at, t.at, g.radius + f.radius);
-            for (const f64 turn : {0.0, 0.35, -0.35, 0.7, -0.7}) {
-                const f64 x = in.x - g.at.x, y = in.y - g.at.y;
-                const Point spot{g.at.x + x * std::cos(turn) - y * std::sin(turn), g.at.y + x * std::sin(turn) + y * std::cos(turn)};
-                if (distance(spot, t.at) > reach || !s_.fits(f, spot, int(j))) continue;
-                const f64 v = charge_value(i, j) + position_value(i, spot);
-                if (v > best.score) best = {Plan::CHARGE, spot, int(j), v};
-                break;
-            }
+            Way way;
+            if (g.side == f.side || !g.on_table() || !s_.charge_from_transport(i, j, way)) continue;
+            const f64 v = charge_value(i, j) + position_value(i, way.to);
+            if (v > best.score) best = {Plan::CHARGE, way.to, int(j), v, way};
         }
         for (int k = 0; k < 16; ++k) {
             const f64 angle = k * 3.14159265358979 / 8;
             const Point p{t.at.x + reach * std::cos(angle), t.at.y + reach * std::sin(angle)};
             if (!s_.free_spot_from_transport(f, p, f.carrier)) continue;
-            const f64 v = position_value(i, p) + best_volley(i, p, false).value;
-            if (v > best.score) best = {Plan::ADVANCE, p, -1, v};
+            const f64 v = position_value(i, p) + best_volley(i, p, false, false, nullptr, true).value;
+            if (v > best.score) best = {Plan::ADVANCE, p, -1, v, {t.at, {}, p, distance(t.at, p)}};
         }
         return best;
     }
@@ -554,27 +587,25 @@ private:
         const auto& f = s_.units[i];
         int foe = -1;
         f64 near = 1e9;
-        Point spot, best_spot;
+        Way way, best_way;
         for (size_t j = 0; j < s_.units.size(); ++j)
-            if (s_.units[j].side != f.side && s_.units[j].on_table() && s_.charge_spot(i, j, extra[2], spot) &&
+            if (s_.units[j].side != f.side && s_.units[j].on_table() && s_.charge_way(i, j, extra[2], way) &&
                 odds(i, j).charge > 0 && ArmyState::gap(f, s_.units[j]) < near) {
                 near = ArmyState::gap(f, s_.units[j]);
                 foe = int(j);
-                best_spot = spot;
+                best_way = way;
             }
         const auto volley = best_volley(i, f.at, true);
         if (foe >= 0 && odds(i, size_t(foe)).charge * f.per_wound() >= 0 && volley.value < hurt_value(size_t(foe), odds(i, size_t(foe)).charge))
-            return {Plan::CHARGE, best_spot, foe, 0};
+            return {Plan::CHARGE, best_way.to, foe, 0, best_way};
         size_t goal = 0;
         for (size_t o = 0; o < s_.owner.size(); ++o)
             if (distance(f.at, s_.table.objectives[o]) < distance(f.at, s_.table.objectives[goal])) goal = o;
         const Point at = s_.table.objectives[goal];
         if (f.immobile || ArmyState::at_objective(f, f.at, at)) return {Plan::HOLD, f.at, -1, 0};
         const bool rush = volley.foe[0] < 0 && !f.cumbersome;
-        Point p = s_.reach_toward(f, at, rush ? ArmyState::rush_of(f) : ArmyState::advance_of(f), extra[rush]);
-        for (int tries = 0; tries < 6 && !s_.can_move_to(f, p); ++tries) p = ArmyState::toward(p, f.at, 2);
-        if (!s_.can_move_to(f, p)) return {Plan::HOLD, f.at, -1, 0};
-        return {rush ? Plan::RUSH : Plan::ADVANCE, p, -1, 0};
+        if (!s_.way_toward(f, at, rush ? ArmyState::rush_of(f) : ArmyState::advance_of(f), extra[rush], ArmyState::teleport(f, rush), true, way)) return {Plan::HOLD, f.at, -1, 0};
+        return {rush ? Plan::RUSH : Plan::ADVANCE, way.to, -1, 0, way};
     }
 };
 

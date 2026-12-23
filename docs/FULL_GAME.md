@@ -92,14 +92,22 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   with passengers, Scout, Ambush, Vanguard, Re-Deployment and Reinforcement.
   Units inside a transport that is still in reserve can't act, and count as arriving with it.
 - **Rounds.** Four, one activation at a time. Who finishes first starts the next round.
-- **Moving.** Hold, Advance, Rush and Charge with the unit's own speed; units keep 1" from
-  enemies. Difficult terrain limits a move to 6", Dangerous terrain rolls dice
-  for units that cross it or are activated in it.
-- **Shooting.** Range, line of sight and Cover from where the units are, and up to two targets
+- **Moving.** Hold, Advance, Rush and Charge with the unit's own speed. Units never move
+  through others, friend or enemy, and end over 1" from them. When the straight way is
+  blocked they go around with one bend. Charges ignore the 1" rule and also bend around
+  Difficult ground. Difficult terrain limits a move to 6", Dangerous terrain rolls dice for
+  units that cross it or are activated in it; one model in it is enough, though a squad
+  bunches up a little to pass a corner. Teleport places the unit, whatever is on the way.
+- **Shooting.** Every model has its own spot in the unit and needs an enemy model in range and
+  line of sight; the best weapons are carried by those that have one. No unit can be seen
+  through, whatever its size. A target has Cover when most of its models are in Cover or
+  hidden from the middle of the shooting unit. A unit shoots at up to two targets
   with different weapon types; a squad's guns and the same gun of its Hero have one target.
   Every model uses all its weapons. A model picked by Takedown or by a spell counts as a unit
   of one: only its own rules and shared auras protect it, with the unit's Defense. Takedown
   picks the Hero first, then the model with the best special weapon.
+- **Who strikes.** Models that can get within 3" of an enemy: as many as fit around that side
+  of the other unit, and not those at the back of a charge that was nearly too long.
 - **Melee, morale, fatigue, Shaken, spells.** As in the rules; half strength counts models.
   A melee is lost by the unit that took more wounds in the whole activation, spells and
   dangerous terrain included. Nobody tests after a tie, nor against a unit that was
@@ -140,11 +148,14 @@ between the same random armies the real AI won 78% against it and lost 11%.
 
 ## Simplified
 
-- A unit is a circle sized by its models, not single models in coherency. Range, Cover and
-  line of sight are measured for the unit, not model by model.
-- Line of sight is checked with three lines. Units block it only when their models are big
-  (monsters, vehicles), and big models see over small ones.
-- Units may walk through friendly units.
+- A unit moves as one circle, and its models have fixed spots in it. Players would spread a
+  squad out or string it along a wall.
+- Line of sight goes from the middle of a model to the middle of another, and to both flanks
+  of targets with one or two models. Spells and rules that pick a unit in line of sight use the middle of
+  the caster's unit and three spots of the target.
+- Special rules about distance ("over 9" away") measure between the two circles.
+- While comparing places to go, the AI estimates how much of a squad is in range and sight;
+  the shot itself is worked out model by model.
 - Passengers get out once and don't get back in.
 - Spells that speed a unit up are not cast before its own move.
 - Aircraft, Spawn and Split units are left out, as in the duels.

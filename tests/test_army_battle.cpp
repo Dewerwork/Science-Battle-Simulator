@@ -127,8 +127,8 @@ struct ArmyScenarios {
         f64 walked = 0, flown = 0;
         for (int t = 0; t < 4000; ++t) {
             game->s_.units = start;
-            game->travel(1, {22, 20});
-            game->travel(2, {34, 20});
+            game->travel(1, Point{22, 20});
+            game->travel(2, Point{34, 20});
             walked += 5 - mine(1).left;
             flown += 6 - mine(2).left;
         }
@@ -483,7 +483,7 @@ struct ArmyScenarios {
                 const RuleId id = rule == "Scout" ? RuleId::Scout : rule == "Vanguard" ? RuleId::Fanatic : rule == "Teleport" ? RuleId::Teleport :
                     rule == "Ambush" ? RuleId::Ambush : rule == "Bounding" ? RuleId::Bounding : rule == "Speed Feat" ? RuleId::SpeedFeatAura : RuleId::HitAndRun;
                 CHECK(f.has(id) && f.all_have(id) == both);
-                if (rule == "Teleport") CHECK(ArmyBattle::extra_inches(f, 0)[1] == (both ? 6 : 0));
+                if (rule == "Teleport") CHECK(ArmyState::teleport(f, true) == (both ? 6 : 0) && ArmyState::teleport(f, false) == (both ? 3 : 0));
                 if (rule == "Bounding") CHECK(ArmyBattle::free_steps(f) == both);
                 if (rule == "Ambush") CHECK(f.all(ArmyBattle::ambushes) == both);
                 if (rule == "Speed Feat") CHECK(ArmyState::advance_of(f) == (both ? 8 : 6));
@@ -572,7 +572,7 @@ struct ArmyScenarios {
         // Crossing Attack rolls X dice for every model that has it.
         set(army({unit(3, "Flying, Tough(3), Crossing Attack(4)", "3x CCW (A1)")}), army(wall));
         theirs().at = {10, 18};
-        CHECK(about(average(4000, [&] { game->travel(0, {10, 26}); return 200. - theirs().left; }), 2, 0.07));
+        CHECK(about(average(4000, [&] { game->travel(0, Point{10, 26}); return 200. - theirs().left; }), 2, 0.07));
         // One try for each Spotter, and Vengeance for each model with it.
         set(army({unit(6, "3x Precision Spotter", "6x CCW (A1)")}), army(wall));
         CHECK(about(average(3000, [&] { game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0}); return f64(theirs().precision_spots); }), 1.5, 0.06));
@@ -769,7 +769,7 @@ struct ArmyScenarios {
         CHECK(about(average(3000, [&] { game->activate(foe()); return 30. - theirs().left; }), 5, 0.12));
         // The AI sees a minefield on its way.
         wall(5, 14, 15, 16, Terrain::DANGEROUS);
-        CHECK(game->s_.dangerous_way(mine(0), {10, 20}) && !game->s_.dangerous_way(mine(0), {10, 12}) && !game->s_.dangerous_way(mine(1), {22, 20}));
+        CHECK(game->s_.dangerous_way(mine(0), Point{10, 20}) && !game->s_.dangerous_way(mine(0), Point{10, 12}) && !game->s_.dangerous_way(mine(1), Point{22, 20}));
         // Tests forced by a rule use every Morale rule; Shaken units fail them.
         set(army({unit(5, "Courage", "5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
         CHECK(about(average(6000, [&] { return f64(game->passes_test(foe())); }), 0.75, 0.03));
@@ -1122,6 +1122,242 @@ struct ArmyScenarios {
         CHECK((theirs(0).state.speed_spell < 0) + (theirs(1).state.speed_spell < 0) + (theirs(2).state.speed_spell < 0) == 2);
     }
 
+    void screening() {
+        // Everyone hides what is behind them, friend or enemy, big or small.
+        const auto gunner = unit(1, "Tough(3)", "48\" Gun (A12)"), small = unit(5, "Fearless", "5x CCW (A1)"), titan = unit(1, "Tough(24)", "CCW (A1)");
+        for (const bool friends : {true, false})
+            for (const bool big : {true, false}) {
+                set(friends ? army({gunner, small}) : army({gunner}), friends ? army({big ? titan : unit(1, "Tough(3)", "CCW (A1)")}) : army({big ? titan : unit(1, "Tough(3)", "CCW (A1)"), small}));
+                theirs(0).at = {10, 34};
+                Fighter& screen = friends ? mine(1) : theirs(1);
+                screen.at = {30, 22};
+                CHECK((!friends || lost(300) > 0) && game->s_.sees(mine(), theirs()));
+                screen.at = {10, big ? 31 - screen.radius - 0.1 : 22};
+                CHECK(!game->s_.sees(mine(), theirs()) && lost(300) == 0);
+                CHECK(game->ai_[0].best_volley(0, mine().at, true).foe[0] == (friends ? -1 : int(foe(1))));
+                CHECK(game->ai_[0].best_volley(0, mine().at, false, false, nullptr, true).foe[0] == (friends ? -1 : int(foe(1))));
+            }
+        // Half hidden behind another unit: cover.
+        set(army({unit(1, "Tough(3)", "48\" Gun (A12)"), small}), army({unit(1, "Tough(60)", "CCW (A1)")}));
+        theirs().at = {10, 34};
+        CHECK(about(lost(), 3, 0.1));
+        mine(1).at = {10 - mine(1).radius + 0.3, 24};
+        CHECK(about(lost(), 2, 0.1));
+    }
+
+    void model_by_model() {
+        // Only the models in range shoot, with the best weapons in front.
+        const auto squad = unit(20, "Fearless", "20x 24\" Gun (A1)", "Q4+ D4+"), wall_ = unit(1, "Tough(200)", "CCW (A1)", "Q4+ D4+");
+        const auto shots = [&](const LoadoutLines& who, f64 y) {
+            set(army({who}), army({wall_}));
+            theirs().at = {10, y};
+            return lost(4000) / 0.25;
+        };
+        const f64 edge = 10 + 24 + 3;                 // base of the target
+        CHECK(about(shots(squad, 30), 20, 0.4));
+        const f64 half = shots(squad, edge + 0.6);
+        CHECK(half > 7 && half < 13);
+        CHECK(shots(squad, edge + 3.9) == 0);
+        int before = 21;
+        for (f64 y = edge - 4; y < edge + 4; y += 0.5) {
+            const int now = int(std::lround(shots(squad, y)));
+            CHECK(now <= before + 1);
+            before = now;
+        }
+        const f64 cannon = shots(unit(20, "Fearless", "1x 24\" Cannon (A40), 19x 24\" Gun (A1)"), edge + 2.6);
+        CHECK(cannon > 38 && cannon < 48);
+        // The AI's quick look agrees with the real shot.
+        for (const f64 y : {30., edge, edge + 1.5}) {
+            set(army({squad}), army({wall_}));
+            theirs().at = {10, y};
+            const f64 real = game->ai_[0].best_volley(0, mine().at, true).value, quick = game->ai_[0].best_volley(0, mine().at, true, false, nullptr, true).value;
+            CHECK(std::abs(real - quick) < 0.2 * game->ai_[0].hurt_value(foe(), 5));
+        }
+        // And only those that see it.
+        set(army({squad}), army({wall_}));
+        theirs().at = {10, 25};
+        wall(10, 14.5, 30, 17, Terrain::SIGHT);
+        const f64 some = lost(4000) / 0.25;
+        CHECK(some > 5 && some < 17);
+        // Cover: most of the models, wherever the middle is.
+        for (const bool most : {true, false}) {
+            set(army({unit(1, "Tough(3)", "24\" Gun (A12)")}), army({unit(10, "Fearless", "10x CCW (A1)")}));
+            theirs().at = {10, 25};
+            most ? wall(0, 24.5, 20, 40, Terrain::COVER) : wall(8, 23, 11, 25.5, Terrain::COVER);
+            CHECK(game->s_.table.inside({10, 25}, Terrain::COVER));
+            CHECK(game->s_.most_in_cover(theirs(), theirs().at) == most);
+            CHECK(about(lost(), most ? 2 : 3, 0.1));
+        }
+        // "Within 1 inch of terrain" goes from the bases.
+        set(army({unit(1, "Tough(24)", "CCW (A1)"), unit(10, "Fearless", "10x CCW (A1)")}), army({wall_}));
+        mine(0).at = {10, 10};
+        mine(1).at = {40, 10};
+        wall(13.9, 5, 20, 20, Terrain::DIFFICULT);
+        wall(41.5, 5, 50, 20, Terrain::DIFFICULT);
+        game->read_ground(mine(0));
+        game->read_ground(mine(1));
+        CHECK(mine(0).state.table.near_terrain && !game->s_.table.near_terrain(mine(0).at, 1));
+        CHECK(mine(1).state.table.near_terrain == ArmyState::most_spots(mine(1), mine(1).at, [](Point p, f64 base) { return p.x + base >= 40.5; }));
+    }
+
+    void room_in_melee() {
+        // Only so many models fit around a small one; 10 infantry always do.
+        set(army({unit(10, "Fearless", "10x CCW (A1)"), unit(10, "Tough(6)", "10x CCW (A1)"), unit(1, "Tough(3)", "CCW (A1)")}), army({unit(1, "Fearless", "CCW (A1)"), unit(10, "Fearless", "10x CCW (A1)")}));
+        CHECK(ArmyState::room_to_strike(mine(0), theirs(0)) == 10 && ArmyState::room_to_strike(mine(1), theirs(0)) < 10);
+        CHECK(ArmyState::room_to_strike(mine(2), theirs(0)) == 1 && ArmyState::room_to_strike(theirs(1), mine(0)) == 10);
+        CHECK(ArmyState::room_to_strike(mine(1), theirs(1)) >= ArmyState::room_to_strike(mine(1), theirs(0)));
+        // A charge at the end of its reach leaves the back rows behind.
+        const auto horde = unit(20, "Fearless", "20x CCW (A1)", "Q4+ D4+"), block = unit(1, "Tough(200)", "CCW (A1)", "Q6+ D4+");
+        f64 dealt[2];
+        for (const bool far : {false, true}) {
+            set(army({horde}), army({block}));
+            const f64 touch = mine().radius + theirs().radius;
+            theirs().at = {10, 10 + touch + (far ? 11.9 : 4)};
+            Way way;
+            CHECK(game->s_.charge_way(0, foe(), 0, way));
+            const Plan go{Plan::CHARGE, way.to, int(foe()), 0, way};
+            dealt[far] = average(3000, [&] { game->activate(0, &go); return 200. - theirs().left; });
+        }
+        CHECK(about(dealt[0], 5, 0.15) && dealt[1] > 1.5 && dealt[1] < 4);
+        // The Hero is in front.
+        std::vector<ArmyUnit> own;
+        const auto many = unit(19, "Fearless", "19x Stick (A1)", "Q6+ D4+"), lord = unit(1, "Hero", "Blade (A40)", "Q2+ D4+");
+        own.push_back(make_army_unit(many, &lord));
+        set(std::move(own), army({block}));
+        mine().strikers = 1;
+        CHECK(about(average(3000, [&] { mine().strikers = 1; game->fight(0, foe(), 5); return 200. - theirs().left; }), 40 * 5. / 6 / 2, 0.4));
+    }
+
+    void any_model() {
+        // The edge of a squad in dangerous or difficult ground counts for all of it.
+        set(army({unit(10, "Tough(3)", "10x CCW (A1)"), unit(5, "Fearless", "5x CCW (A1)")}), army({unit(1, "Tough(3)", "CCW (A1)")}));
+        wall(10 + 0.6 * mine().radius, 0, 30, 30, Terrain::DANGEROUS);
+        mine(1).at = {60, 10};
+        CHECK(!game->s_.table.inside(mine().at, Terrain::DANGEROUS));
+        const auto hurt = [&](auto act) { return average(3000, [&] { const int before = mine().left; act(); return f64(before - mine().left); }); };
+        CHECK(about(hurt([&] { game->stay(0); }), 5, 0.2));
+        CHECK(about(hurt([&] { game->travel(0, Point{10, 14}); }), 5, 0.2));
+        game->s_.table.terrain.back().x0 = 10 + 1.01 * mine().radius;
+        CHECK(hurt([&] { game->stay(0); }) == 0);
+        game->s_.table.terrain.clear();
+        wall(10 + 0.6 * mine().radius, 14, 30, 16, Terrain::DIFFICULT);
+        CHECK(about(game->s_.reach_toward(mine(), {10, 40}, 12).y, 16, 0.01));
+        game->s_.table.terrain.back().x0 = 10 + 0.75 * mine().radius;             // bunches up a little
+        CHECK(about(game->s_.reach_toward(mine(), {10, 40}, 12).y, 22, 0.01));
+    }
+
+    void ways() {
+        const auto five = unit(5, "Fearless", "5x CCW (A1)");
+        const auto legal = [&](const Way& w, size_t i, int except, bool charge) {
+            return game->s_.in_the_way(game->s_.units[i], w.start, w.bent ? w.bend : w.to, except, charge) < 0 && (!w.bent || game->s_.in_the_way(game->s_.units[i], w.bend, w.to, except, charge) < 0);
+        };
+        Way way;
+        // Not through friends: around them.
+        set(army({five, five}), army({five}));
+        mine(1).at = {10, 17};
+        theirs().at = {60, 40};
+        CHECK(!game->s_.path_clear(mine(), {10, 22}));
+        CHECK(game->s_.way_toward(mine(), {10, 23}, 16, 0, 0, true, way) && way.bent && legal(way, 0, -1, false));
+        CHECK(way.length <= 16 + 1e-6 && way.to.y > 20 && way.length > distance(mine().at, way.to));
+        CHECK(!game->s_.way_toward(mine(), {10, 23}, 16, 0, 0, false, way) || way.to.y < 14);
+        // A charge ignores the 1" rule on its way past others.
+        set(army({five}), army({five, five}));
+        theirs(0).at = {10, 19};
+        theirs(1).at = {10 + mine().base + theirs(1).radius + 0.4, 13.5};
+        CHECK(game->s_.charge_way(0, foe(0), 0, way) && !way.bent);
+        CHECK(!game->s_.path_clear(mine(), way.to, int(foe(0))));
+        // And goes around someone who is really in the way.
+        theirs(1).at = {10, 14.5};
+        theirs(0).at = {10, 20.5};
+        CHECK(game->s_.charge_way(0, foe(0), 0, way) && way.bent && way.length <= 12 && legal(way, 0, int(foe(0)), true));
+        theirs(0).at = {10, 10 + 2 * mine().radius + 11.9};
+        CHECK(!game->s_.charge_way(0, foe(0), 0, way));                            // no inches left for the bend
+        // Around a corner of difficult ground.
+        theirs(1).at = {60, 40};
+        theirs(0).at = {10, 21};
+        wall(9, 14, 30, 16, Terrain::DIFFICULT);
+        CHECK(game->s_.charge_way(0, foe(0), 0, way) && way.bent && way.length <= 12);
+        CHECK(!game->s_.slowed(mine(), way.start, way.bend) && !game->s_.slowed(mine(), way.bend, way.to));
+        game->s_.table.terrain.back().x0 = 0;
+        CHECK(!game->s_.charge_way(0, foe(0), 0, way));
+        // A player's order takes the way around, too, and the unit walks it.
+        game->s_.table.terrain.clear();
+        wall(7, 12, 14.5, 13, Terrain::DANGEROUS);
+        const Way around{{10, 10}, {2, 10.5}, {10, 18}, 19, true, false};
+        CHECK(!game->s_.dangerous_way(mine(), around) && game->s_.dangerous_way(mine(), Point{10, 18}));
+        // Free moves can be shorter: just into reach of the objective, out of the minefield behind.
+        set(army({unit(1, "Tough(3)", "CCW (A1)")}), army({five}));
+        game->s_.table.objectives = {{10, 16}};
+        const f64 need = 6 - mine().radius - Table::SEIZE;
+        wall(0, 10 + need + mine().width + 0.2, 72, 30, Terrain::DANGEROUS);
+        const Point to = game->ai_[0].best_shift(0, 3);
+        CHECK(ArmyState::at_objective(mine(), to, {10, 16}) && distance(to, mine().at) < 2.5);
+        // Passengers don't walk out through an enemy.
+        set(army({unit(1, "Tough(10), Transport(11)", "CCW (A1)"), unit(1, "Fearless", "CCW (A1)")}), army({unit(1, "Tough(3)", "CCW (A1)")}));
+        mine(1).carrier = 0;
+        const f64 out = game->s_.exit_reach(mine(1));
+        theirs().at = {10, 10 + mine(0).radius + theirs().radius + 0.3};
+        const Point beyond{10, 10 + out};
+        CHECK(game->s_.free_spot(mine(1), beyond, 0));
+        CHECK(!game->s_.free_spot_from_transport(mine(1), beyond, 0) && game->s_.free_spot_from_transport(mine(1), {10 - out, 10}, 0));
+        // Fast only when both the living squad and Hero are.
+        const auto high = unit(5, "Highborn", "5x CCW (A1)");
+        joined(high, unit(1, "Hero, Tough(3)", "CCW (A1)"), {five});
+        CHECK(ArmyState::charge_of(mine(), theirs()) == 12);
+        mine().state.models[5].wounds_taken = 0;
+        while (mine().alive[0]) game->inflict(0, 0, 1);
+        CHECK(mine().alive[1] && ArmyState::charge_of(mine(), theirs()) == 12);
+        set(army({high}), army({five}));
+        CHECK(ArmyState::charge_of(mine(), theirs()) == 14);
+        // One Crossing Attack in an activation.
+        set(army({unit(3, "Flying, Tough(3), Crossing Attack(4)", "3x CCW (A1)")}), army({unit(1, "Tough(200)", "CCW (A1)")}));
+        theirs().at = {10, 18};
+        CHECK(about(average(4000, [&] { game->travel(0, Point{10, 26}); game->travel(0, Point{10, 10}); return 200. - theirs().left; }), 2, 0.07));
+    }
+
+    void placing() {
+        const auto five = unit(5, "Fearless", "5x CCW (A1)");
+        // Teleport jumps over what it couldn't walk through.
+        set(army({unit(1, "Fearless, Teleport", "CCW (A1)")}), army({unit(1, "Fearless", "CCW (A1)")}));
+        theirs().at = {60, 40};
+        wall(0, 11, 72, 11.7, Terrain::DANGEROUS);
+        Way way;
+        CHECK(game->s_.way_toward(mine(), {10, 30}, 6, 0, 3, false, way) && way.placed && about(way.to.y, 19, 0.01));
+        CHECK(!game->s_.dangerous_way(mine(), way) && game->s_.dangerous_way(mine(), way.to));
+        const Plan go{Plan::ADVANCE, way.to, -1, 0, way};
+        CHECK(average(300, [&] { game->activate(0, &go); return f64(mine().out()); }) == 0);
+        // Vanguard: the full 9", also after an Ambush.
+        set(army({unit(10, "Vanguard, Ambush", "10x CCW (A1)"), unit(10, "Vanguard", "10x CCW (A1)")}), army({five}));
+        mine(1).at = {60, 4};
+        theirs().at = {40, 44};
+        game->s_.table.objectives = {{60, 16.0 + mine(1).radius}};
+        game->vanguard(1);
+        CHECK(about(distance(mine(1).at, {60, 4}), 9, 0.01));
+        for (const bool vanguard : {false, true}) {
+            set(army({unit(10, vanguard ? "Vanguard, Ambush" : "Ambush", "10x CCW (A1)")}), army({unit(5, "Repel Ambushers", "5x CCW (A1)")}));
+            theirs().at = {36, 24 + 9.5};             // too close to the objective to arrive on it
+            int closer = 0;
+            for (int t = 0; t < 40; ++t) {
+                mine().reserve = true;
+                game->arrive(0, false);
+                CHECK(ArmyState::gap(mine(), theirs()) > 9);
+                closer += ArmyState::gap(mine(), theirs()) <= 12;
+            }
+            CHECK((closer > 0) == vanguard);
+        }
+        // An Ambush Beacon only has to be within 6" of the closest model.
+        set(army({unit(10, "Ambush", "10x CCW (A1)"), unit(1, "Tough(3), Ambush Beacon", "CCW (A1)")}), army({five}));
+        mine(1).at = {40, 24};
+        theirs().at = {40, 24 + mine(1).radius + theirs().radius + 1.1};
+        f64 furthest = 0;
+        for (int t = 0; t < 300; ++t) {
+            mine().reserve = true;
+            game->arrive(0, false);
+            if (!mine().reserve && ArmyState::gap(mine(), theirs()) <= 9) furthest = std::max(furthest, ArmyState::gap(mine(), mine(1)));
+        }
+        CHECK(furthest > 3 && furthest <= 6);
+    }
+
     void casters() {
         // A Caster Group counts its own models, and the Hero with it is a caster of his own.
         const auto coven = unit(5, "Caster Group", "5x CCW (A1)"), mage = unit(1, "Hero, Tough(3), Caster(2)", "CCW (A1)");
@@ -1163,7 +1399,7 @@ struct ArmyScenarios {
         auto& registry = SpellRegistry::instance();
         set(army({unit(1, "Tough(6), Caster(3)", "CCW (A1)"), unit(10, "Tough(6)", "10x 24\" Gun (A2), 10x CCW (A3)")}), army({unit(10, "Tough(9)", "10x 24\" Gun (A2), 10x CCW (A1)")}));
         mine(1).at = {14, 10};
-        theirs().at = {10, 28};
+        theirs().at = {10, 30};
         const auto start = game->s_.units;
         for (const char* faction : {"Alien Hives", "Battle Brothers", "Blood Prime Brothers", "Dark Elf Raiders", "Daemons of War", "Elven Jesters", "Goblin Reclaimers", "High Elf Fleets",
                                     "Human Defense Force", "Human Inquisition", "Infected Colonies", "Jackals", "Machine Cults", "Orc Marauders", "Rebel Guerrillas", "Robot Legions", "Watch Brothers"}) {
@@ -1348,6 +1584,12 @@ int main() {
     run("effects of spells", &ArmyScenarios::spell_effects);
     run("Indirect Marks", &ArmyScenarios::indirect_marks);
     run("placing tokens", &ArmyScenarios::placing_tokens);
+    run("screening", &ArmyScenarios::screening);
+    run("model by model", &ArmyScenarios::model_by_model);
+    run("room in melee", &ArmyScenarios::room_in_melee);
+    run("terrain under any model", &ArmyScenarios::any_model);
+    run("ways around", &ArmyScenarios::ways);
+    run("being placed", &ArmyScenarios::placing);
     run("casters", &ArmyScenarios::casters);
     run("reading lists", &ArmyScenarios::reading_lists);
     run("whole games", &ArmyScenarios::whole_games);
