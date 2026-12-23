@@ -360,6 +360,18 @@ public:
         return wolf || blink ? 3 : 0;
     }
 
+    // Where the free move at the start of an activation (Bounding, Wolfborn, Rapid Blink: "up
+    // to") takes the unit.
+    static int free_move_target(const GameState& state, bool is_unit_a, int reach) {
+        const int foe = is_unit_a ? state.pos_b : state.pos_a;
+        const Unit* unit = is_unit_a ? state.unit_a_ptr : state.unit_b_ptr;
+        if (!state.present(!is_unit_a)) return 0;
+        // Measured over all default units: only long-range shooters gain from keeping away.
+        const bool long_range = unit->ai_type == AIType::Shooting && state.get_effective_shooting_range(*unit, is_unit_a) >= 24;
+        if (!long_range) return foe;
+        return state.can_shoot(is_unit_a) ? extra_move_target(state, is_unit_a, reach) : ranged_move_target(state, is_unit_a, false);
+    }
+
     // Where the melee plan heads: for the enemy, but not into the charge range of one that
     // would rather fight, as long as the spot just outside it still holds the objective.
     static int melee_move_target(const GameState& state, bool is_unit_a, int speed) {
@@ -392,7 +404,7 @@ public:
         const auto need = [](int p) { return std::max(0, std::abs(p) - int(OBJECTIVE_CONTROL_RANGE)); };
         int nearest = need(pos);
         for (int p = pos - reach; p <= pos + reach; ++p)
-            if (!enemy_near || p != foe) nearest = std::min(nearest, need(p));
+            if (!enemy_near || p == pos || GameState::may_stand(p, foe)) nearest = std::min(nearest, need(p));
         const int allowed = shooter && nearest > 0 ? std::max(nearest, walk) : nearest;
         const auto value = [&](int p) {      // compared in order: safety, objective, not moving
             const int distance = shooter ? std::min(std::abs(p - foe), range) : 0;
@@ -400,7 +412,7 @@ public:
         };
         int best = need(pos) <= allowed ? pos : 1000;
         for (int p = pos - reach; p <= pos + reach; ++p) {
-            if ((enemy_near && p == foe) || need(p) > allowed) continue;
+            if ((enemy_near && p != pos && !GameState::may_stand(p, foe)) || need(p) > allowed) continue;
             if (best == 1000 || value(p) > value(best)) best = p;
         }
         return best == 1000 ? pos : best;

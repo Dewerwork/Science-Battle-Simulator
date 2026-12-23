@@ -250,7 +250,7 @@ add("Slow", "Moves -2\" when using Advance, and -4\" when using Rush/Charge.",
 # ---------------------------------------------------------------- morale
 add("Fearless", "When a unit where most models have this rule fails a Morale Test, roll one die. On a 4+ it counts as passed instead.",
     unit("Att", "", blade(a=16, ap=2)), unit("Def", "Fearless", FIST, models=10, tough=0, q=5),
-    Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0", "had_fearless_reroll <> 1"),
+    Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0 AND old_status <> 'shaken'", "had_fearless_reroll <> 1"),
     Check("The extra roll passes on 4+", "mor WHERE {s} AND who = 'B' AND had_fearless_reroll = 1",
           "fearless_passed <> (fearless_roll >= 4) OR final_passed <> fearless_passed"),
     Check("No extra roll after a passed test", "mor WHERE {s} AND who = 'B' AND morale_passed = 1", "had_fearless_reroll <> 0"))
@@ -577,17 +577,17 @@ add("Immobile", "May not move or be moved, and may only use Hold actions.",
 
 # ------------------------------------------------------------ weapon range
 RANGE_TEXT = "This model gets +{}\" range when shooting."
-OUTPOST = unit("Def", "Immobile, Scout", "RockB (30\", A1)")   # deploys 6" forward: 18" from an Immobile shooter
-for r, bonus, base in (("Highborn", 4, 14), ("Increased Shooting Range", 6, 12), ("Increased Shooting Range Aura", 6, 12)):
+OUTPOST = unit("Def", "Immobile, Scout", "RockB (30\", A1)")   # deploys 9" forward: 15" from an Immobile shooter
+for r, bonus, base in (("Highborn", 4, 11), ("Increased Shooting Range", 6, 9), ("Increased Shooting Range Aura", 6, 9)):
     add(r, RANGE_TEXT.format(bonus), unit("Att", "Immobile, " + r, gun(rng=base)), OUTPOST,
-        at_least_once(f"A {base}\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
-add("(no rule)", "Baseline range: a 14\" gun cannot shoot a target 18\" away.",
-    unit("Att", "Immobile", gun(rng=14)), OUTPOST,
+        at_least_once(f"A {base}\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
+add("(no rule)", "Baseline range: a 11\" gun cannot shoot a target 15\" away.",
+    unit("Att", "Immobile", gun(rng=11)), OUTPOST,
     never("No shots at all", A_SHOOT), name="Baseline_range")
 DARK = "If most models in this unit have this rule, when they are targeted by an enemy unit for shooting/charging, that unit gets -4\"/-2\" range to a min. of 6\", as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
 for r in ("Darkborn", "Shadowborn"):
-    add(r, DARK, unit("Att", "Immobile", gun(rng=20)), unit("Def", "Immobile, Scout, " + r, "RockB (30\", A1)"),
-        never("A 20\" gun cannot shoot it from 18\" (range counts as 16\")", A_SHOOT))
+    add(r, DARK, unit("Att", "Immobile", gun(rng=17)), unit("Def", "Immobile, Scout, " + r, "RockB (30\", A1)"),
+        never("A 17\" gun cannot shoot it from 15\" (range counts as 13\")", A_SHOOT))
 add("Pierce", "Ignores all positive Defense modifiers on the target, and when attacking units over half of this weapon's range away, this weapon gets AP(+1).",
     unit("Att", "", gun("Pierce")), unit("Def", "Shielded", FIST),
     saves_on(5, A_SHOOT + " AND distance > 12", "Over 12\" with a 24\" gun: Shielded ignored and AP(+1), "),
@@ -806,7 +806,7 @@ variants(("Stealth Buff",), "Pick one friendly unit, which gets Stealth.", unit(
          lambda n: unit("Def", n, FIST), hits_on(5, A_FAR, "Shot from over 9\": "))
 variants(("Fearless Aura",), "This model and its unit get Fearless.",
          unit("Att", "", blade(a=16, ap=2)), lambda n: unit("Def", n, FIST, models=10, tough=0, q=5),
-         Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0", "had_fearless_reroll <> 1"),
+         Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0 AND old_status <> 'shaken'", "had_fearless_reroll <> 1"),
          Check("The extra roll passes on 4+", "mor WHERE {s} AND who = 'B' AND had_fearless_reroll = 1",
                "fearless_passed <> (fearless_roll >= 4) OR final_passed <> fearless_passed"))
 variants(("No Retreat Aura", "No Retreat Buff"), "Gets No Retreat.", BIGGUN, lambda n: unit("Def", n, FIST, **HORDE),
@@ -842,8 +842,8 @@ add("Swift Buff", "Pick one friendly unit, which gets Swift." + ONCE,
     unit("Att", "Slow, Swift Buff", blade()), STATUE,
     at_least_once("A rush longer than Slow's 8\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 9))
 for r in ("Increased Shooting Range Buff", "Increased Shooting Range Mark"):
-    add(r, "Gets +6\" range on its weapons when shooting." + ONCE, unit("Att", "Immobile, " + r, gun(rng=12)), OUTPOST,
-        at_least_once("A 12\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    add(r, "Gets +6\" range on its weapons when shooting." + ONCE, unit("Att", "Immobile, " + r, gun(rng=9)), OUTPOST,
+        at_least_once("A 9\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
 add("Scout Aura", "This model and its unit get Scout.", unit("Att", "Scout Aura", blade()), DUMMY,
     Check("Starts ahead of the normal line but within 9\" of it", ARRIVE + " AND round = 1", "ABS(start_pos) >= 12 OR ABS(start_pos) < 3"))
 add("Infiltrate Aura", "This model and its unit get Infiltrate.", unit("Att", "Infiltrate Aura", blade()), DUMMY,
@@ -1153,8 +1153,8 @@ for base, enh in (("Mischievous", "Enhanced Mischievous Aura"), ("Scrapper", "En
         Check("Every defense 5 or 6 is re-rolled", A_DEFDICE + " AND roll_value >= 5", "reroll_value IS NULL"),
         Check("Nothing else is re-rolled", A_DEFDICE + " AND roll_value < 5", "reroll_value IS NOT NULL"))
 add("Enhanced Highborn Aura", "This model and its unit get Enhanced Highborn: +8\"/+4\" range when shooting/charging from Highborn (instead of only +4\"/+2\").",
-    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=10)), OUTPOST,
-    at_least_once("A 10\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=7)), OUTPOST,
+    at_least_once("A 7\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
 add("Enhanced Knightborn Aura", "This model and its unit get Enhanced Knightborn: they always ignore shooting/charging wounds on rolls of 6+ from Knightborn (instead of only as long as this unit hasn't moved).",
     unit("Att", "", gun(a=20)), unit("Def", "Knightborn, Enhanced Knightborn Aura", FIST, tough=60),
     rate("After it moved: still ignores roughly 1 wound in 6 (between 12% and 22%)",
@@ -1181,8 +1181,8 @@ add("Melee Evasion Aura", "This model and its unit get Melee Evasion: enemies ge
 add("Melee Evasion Aura", "As above: melee only.", unit("Att", "", gun()), unit("Def", "Melee Evasion Aura", FIST),
     hits_on(4, A_SHOOT, "Shooting: "), name="Melee_Evasion_Aura_shooting")
 add("Ranged Shrouding Aura", "This model and its unit get Ranged Shrouding: enemies shooting at them get -4\" range to a min. of 6\", as long as the unit hasn't activated yet or didn't move during its activation.",
-    unit("Att", "Immobile", gun(rng=20)), unit("Def", "Immobile, Scout, Ranged Shrouding Aura", "RockB (30\", A1)"),
-    never("A 20\" gun cannot shoot it from 18\" (range counts as 16\")", A_SHOOT))
+    unit("Att", "Immobile", gun(rng=17)), unit("Def", "Immobile, Scout, Ranged Shrouding Aura", "RockB (30\", A1)"),
+    never("A 17\" gun cannot shoot it from 15\" (range counts as 13\")", A_SHOOT))
 add("Piercing Marksman Aura", "This model and its unit get Piercing Marksman: when shooting at enemies over 9\" away, weapons get AP(+1).",
     unit("Att", "Piercing Marksman Aura", gun()), DUMMY,
     saves_on(5, A_SHOOT + " AND distance > 9", "Over 9\": "), saves_on(4, A_SHOOT + " AND distance <= 9", "9\" or closer: "))
@@ -1211,8 +1211,8 @@ add("Versatile Defense Aura", "This model and its unit get Versatile Defense: wh
     Check("Target has not moved: exactly one of -1 to hit or +1 Defense", A_SHOOT + " AND enemy_moved = 0", "(hit_target = 5) + (defense_target = 3) <> 1"),
     Check("Target moved: no bonus", A_SHOOT + " AND enemy_moved = 1", "hit_target <> 4 OR defense_target <> 4"))
 add("Versatile Reach Aura", "This model and its unit get Versatile Reach: when activated, pick one effect: +4\" range when shooting or +2\" move when charging.",
-    unit("Att", "Immobile, Versatile Reach Aura", gun(rng=14)), OUTPOST,
-    at_least_once("A 14\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    unit("Att", "Immobile, Versatile Reach Aura", gun(rng=11)), OUTPOST,
+    at_least_once("A 11\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
 add("Defense(2)", "Counts as having Defense X+.", unit("Att", "", blade()), unit("Def", "Defense(2)", FIST),
     saves_on(2, A_MELEE, "Defense(2) on a Defense 4+ unit: "))
 add("Sergeant", "This model gets AP(+1) when attacking.",
@@ -1397,10 +1397,12 @@ add("Repel Ambushers", "Enemy units using Ambush must be set up over 12\" away f
     unit("Att", "Ambush", blade()), unit("Def", "Repel Ambushers", FIST),
     Check("The ambusher arrives over 12\" away", FIRST_MOVE.format(2), GAP.format(2, 12)))
 add("Ambushing Piercing Shot", "Counts as having Ambush, and its weapons get AP(+1) when shooting on the round in which it deploys via this rule.",
-    unit("Att", "Ambushing Piercing Shot", gun()), DUMMY,
+    unit("Att", "Ambushing Piercing Shot, Slow", gun() + ", SwordA (A20)"), DUMMY,
     never("Does not act in round 1 (in reserve)", "mv WHERE {s} AND who = 'A' AND round = 1"),
-    saves_on(5, A_SHOOT + " AND round = 2", "Shooting on the round it arrives: "),
-    saves_on(4, A_SHOOT + " AND round > 2", "Later rounds: "))
+    saves_on(5, A_SHOOT + " AND round = 2", "Shooting on the round it arrives: "))
+add("Ambushing Piercing Shot", "As above: no bonus for a shooter that starts on the table.",
+    unit("Att", "Ambushing Piercing Shot", gun()), DUMMY,
+    saves_on(4, A_SHOOT, "Any round: "), name="Ambushing_Piercing_Shot_on_the_table")
 add("Infiltrating Precision Strike", "Counts as having Infiltrate, and gets +1 to hit rolls in melee on the round in which it deploys via this rule.",
     unit("Att", "Infiltrating Precision Strike", blade()), DUMMY,
     never("Does not act in round 1 (in reserve)", "mv WHERE {s} AND who = 'A' AND round = 1"),

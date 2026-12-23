@@ -433,13 +433,10 @@ private:
             case SpellEffectType::Morale: {
                 effect_type = "morale";
                 // Force morale test on enemy
-                if (!enemy.is_out_of_action() && !enemy.is_shaken()) {
-                    u8 roll = dice_.roll_d6();
-                    if (roll < enemy.quality()) {
-                        if (spell.fatigue) enemy.set_fatigued(true);
-                        else enemy.become_shaken();
-                        buff_applied = spell.fatigue ? "enemy_fatigued" : "enemy_shaken";
-                    }
+                if (!enemy.is_out_of_action() && !roll_morale_test(enemy, dice_, nullptr, true)) {
+                    if (spell.fatigue) enemy.set_fatigued(true);
+                    else enemy.become_shaken();
+                    buff_applied = spell.fatigue ? "enemy_fatigued" : "enemy_shaken";
                 }
                 break;
             }
@@ -447,7 +444,7 @@ private:
             case SpellEffectType::Movement:
                 effect_type = "movement";
                 if (spell.push) {
-                    if (!enemy.state->controlled && !dice_.roll_quality_test(1,enemy.quality()).hits)
+                    if (!enemy.state->controlled && !roll_morale_test(enemy, dice_, nullptr, true))
                         enemy.state->push_pending = true;
                 } else {
                     auto* recipient = spell.targets_self() ? caster.state : enemy.state;

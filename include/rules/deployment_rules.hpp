@@ -114,8 +114,8 @@ public:
 constexpr i8 STANDARD_DEPLOY_A = -STARTING_DISTANCE;  // Unit A starts at -12
 constexpr i8 STANDARD_DEPLOY_B = STARTING_DISTANCE;   // Unit B starts at +12
 
-// Scout forward deployment (6" closer to center)
-constexpr i8 SCOUT_FORWARD = 6;
+// Scout: "fully within 9" of their deployment zone"
+constexpr i8 SCOUT_FORWARD = 9;
 
 // Ambush zone (own half of the table)
 constexpr i8 AMBUSH_MIN_A = -STARTING_DISTANCE;

@@ -65,7 +65,7 @@ public:
         return recorded_rolls_;
     }
 
-    // Roll a single D6 (1-6) using fast Lemire reduction
+    // Roll a single D6 (1-6)
 #ifdef BATTLE_TEST_DICE
     void prescribe(std::vector<u8> values) {
         for (auto v : values)
@@ -87,8 +87,7 @@ public:
             return face;
         }
 #endif
-        // (byte * 6) >> 8 gives uniform 0-5, +1 for 1-6
-        u8 result = static_cast<u8>(((next() & 0xFF) * 6) >> 8) + 1;
+        const u8 result = to_face(next());
         if (record_rolls_) [[unlikely]] {
             recorded_rolls_.push_back(result);
         }
@@ -107,41 +106,8 @@ public:
     u32 roll_d6_target(u32 count, u8 target) {
         if (count == 0) return 0;
 
-        // Recording path: use roll_d6() to capture each die
-        if (record_rolls_) [[unlikely]] {
-            u32 successes = 0;
-            for (u32 i = 0; i < count; ++i) {
-                successes += (roll_d6() >= target);
-            }
-            return successes;
-        }
-
         u32 successes = 0;
-
-        // Process 8 dice at a time for better instruction-level parallelism
-        while (count >= 8) {
-            u64 r = next();
-            // Extract 8 dice values from 64 bits using fast Lemire reduction
-            // (byte * 6) >> 8 gives uniform 0-5, then +1 for 1-6
-            // Branchless comparison: (die >= target) evaluates to 0 or 1
-            successes += (static_cast<u8>((((r      ) & 0xFF) * 6) >> 8) + 1 >= target);
-            successes += (static_cast<u8>((((r >>  8) & 0xFF) * 6) >> 8) + 1 >= target);
-            successes += (static_cast<u8>((((r >> 16) & 0xFF) * 6) >> 8) + 1 >= target);
-            successes += (static_cast<u8>((((r >> 24) & 0xFF) * 6) >> 8) + 1 >= target);
-            successes += (static_cast<u8>((((r >> 32) & 0xFF) * 6) >> 8) + 1 >= target);
-            successes += (static_cast<u8>((((r >> 40) & 0xFF) * 6) >> 8) + 1 >= target);
-            successes += (static_cast<u8>((((r >> 48) & 0xFF) * 6) >> 8) + 1 >= target);
-            successes += (static_cast<u8>((((r >> 56) & 0xFF) * 6) >> 8) + 1 >= target);
-            count -= 8;
-        }
-
-        // Handle remaining dice
-        while (count-- > 0) {
-            u64 r = next();
-            u8 die = static_cast<u8>(((r & 0xFF) * 6) >> 8) + 1;
-            successes += (die >= target);
-        }
-
+        roll_each(count, [&](u8 die) { successes += die >= target; });
         return successes;
     }
 
@@ -167,156 +133,19 @@ public:
         effective = std::max(i8(2), std::min(i8(6), effective));
         u8 eff_target = static_cast<u8>(effective);
 
-        // Recording path: use roll_d6() to capture each die
-        if (record_rolls_) [[unlikely]] {
-            u32 hits = 0;
-            u32 sixes = 0;
-            u32 fives = 0;
-            for (u32 i = 0; i < attacks; ++i) {
-                u8 die = roll_d6();
-                hits += (die >= eff_target);
-                sixes += (die == 6);
-                fives += (die == 5);
-            }
-            return {hits, sixes, fives};
-        }
-
-        u32 hits = 0;
-        u32 sixes = 0;
-        u32 fives = 0;
-        u32 remaining = attacks;
-
-        // Process 8 dice at a time using Lemire's fast reduction and branchless counting
-        while (remaining >= 8) {
-            u64 r = next();
-            // Fast Lemire reduction: (byte * 6) >> 8 gives uniform 0-5, +1 for 1-6
-            u8 d0 = static_cast<u8>((((r      ) & 0xFF) * 6) >> 8) + 1;
-            u8 d1 = static_cast<u8>((((r >>  8) & 0xFF) * 6) >> 8) + 1;
-            u8 d2 = static_cast<u8>((((r >> 16) & 0xFF) * 6) >> 8) + 1;
-            u8 d3 = static_cast<u8>((((r >> 24) & 0xFF) * 6) >> 8) + 1;
-            u8 d4 = static_cast<u8>((((r >> 32) & 0xFF) * 6) >> 8) + 1;
-            u8 d5 = static_cast<u8>((((r >> 40) & 0xFF) * 6) >> 8) + 1;
-            u8 d6 = static_cast<u8>((((r >> 48) & 0xFF) * 6) >> 8) + 1;
-            u8 d7 = static_cast<u8>((((r >> 56) & 0xFF) * 6) >> 8) + 1;
-            // Branchless hit counting
-            hits += (d0 >= eff_target) + (d1 >= eff_target) + (d2 >= eff_target) + (d3 >= eff_target)
-                  + (d4 >= eff_target) + (d5 >= eff_target) + (d6 >= eff_target) + (d7 >= eff_target);
-            // Branchless six counting
-            sixes += (d0 == 6) + (d1 == 6) + (d2 == 6) + (d3 == 6)
-                   + (d4 == 6) + (d5 == 6) + (d6 == 6) + (d7 == 6);
-            // Branchless five counting
-            fives += (d0 == 5) + (d1 == 5) + (d2 == 5) + (d3 == 5)
-                   + (d4 == 5) + (d5 == 5) + (d6 == 5) + (d7 == 5);
-            remaining -= 8;
-        }
-
-        // Handle remaining dice
-        while (remaining-- > 0) {
-            u64 r = next();
-            u8 die = static_cast<u8>(((r & 0xFF) * 6) >> 8) + 1;
-            hits += (die >= eff_target);
-            sixes += (die == 6);
-            fives += (die == 5);
-        }
-
-        return {hits, sixes, fives};
+        QualityResult result{0, 0, 0};
+        roll_each(attacks, [&](u8 die) {
+            result.hits += die >= eff_target;
+            result.sixes += die == 6;
+            result.fives += die == 5;
+        });
+        return result;
     }
 
     // Roll defense test
     // Returns wounds (failed saves)
     u32 roll_defense_test(u32 hits, u8 defense, u8 ap, i8 modifier = 0, bool reroll_sixes = false, u8 reroll_min = 0) {
-        if (reroll_min) return roll_defense_test_with_ones(hits, defense, ap, modifier, reroll_sixes, reroll_min).wounds;
-        if (hits == 0) return 0;
-
-        // AP increases the target number needed
-        i8 effective = static_cast<i8>(defense) + static_cast<i8>(ap) - modifier;
-        effective = std::max(i8(2), std::min(i8(6), effective));
-        u8 eff_target = static_cast<u8>(effective);
-
-        // Recording path: use roll_d6() to capture each die
-        if (record_rolls_) [[unlikely]] {
-            u32 saves = 0;
-            u32 sixes_to_reroll = 0;
-            for (u32 i = 0; i < hits; ++i) {
-                u8 die = roll_d6();
-                if (reroll_sixes && die == 6) {
-                    sixes_to_reroll++;
-                } else {
-                    saves += (die >= eff_target);
-                }
-            }
-            // Reroll sixes (these also get recorded via roll_d6)
-            for (u32 i = 0; i < sixes_to_reroll; ++i) {
-                saves += (roll_d6() >= eff_target);
-            }
-            return hits - saves;
-        }
-
-        u32 saves = 0;
-        u32 remaining = hits;
-
-        // Fast path: no poison rerolls needed (most common case)
-        if (!reroll_sixes) {
-            // Process 8 dice at a time using Lemire's fast reduction
-            while (remaining >= 8) {
-                u64 r = next();
-                u8 d0 = static_cast<u8>((((r      ) & 0xFF) * 6) >> 8) + 1;
-                u8 d1 = static_cast<u8>((((r >>  8) & 0xFF) * 6) >> 8) + 1;
-                u8 d2 = static_cast<u8>((((r >> 16) & 0xFF) * 6) >> 8) + 1;
-                u8 d3 = static_cast<u8>((((r >> 24) & 0xFF) * 6) >> 8) + 1;
-                u8 d4 = static_cast<u8>((((r >> 32) & 0xFF) * 6) >> 8) + 1;
-                u8 d5 = static_cast<u8>((((r >> 40) & 0xFF) * 6) >> 8) + 1;
-                u8 d6 = static_cast<u8>((((r >> 48) & 0xFF) * 6) >> 8) + 1;
-                u8 d7 = static_cast<u8>((((r >> 56) & 0xFF) * 6) >> 8) + 1;
-                // Branchless save counting
-                saves += (d0 >= eff_target) + (d1 >= eff_target) + (d2 >= eff_target) + (d3 >= eff_target)
-                       + (d4 >= eff_target) + (d5 >= eff_target) + (d6 >= eff_target) + (d7 >= eff_target);
-                remaining -= 8;
-            }
-            // Handle remaining
-            while (remaining-- > 0) {
-                u64 r = next();
-                u8 die = static_cast<u8>(((r & 0xFF) * 6) >> 8) + 1;
-                saves += (die >= eff_target);
-            }
-        } else {
-            // Poison path: must handle reroll of 6s (less common)
-            u32 sixes_to_reroll = 0;
-
-            // Process 8 dice at a time, track 6s
-            while (remaining >= 8) {
-                u64 r = next();
-                u8 d0 = static_cast<u8>((((r      ) & 0xFF) * 6) >> 8) + 1;
-                u8 d1 = static_cast<u8>((((r >>  8) & 0xFF) * 6) >> 8) + 1;
-                u8 d2 = static_cast<u8>((((r >> 16) & 0xFF) * 6) >> 8) + 1;
-                u8 d3 = static_cast<u8>((((r >> 24) & 0xFF) * 6) >> 8) + 1;
-                u8 d4 = static_cast<u8>((((r >> 32) & 0xFF) * 6) >> 8) + 1;
-                u8 d5 = static_cast<u8>((((r >> 40) & 0xFF) * 6) >> 8) + 1;
-                u8 d6 = static_cast<u8>((((r >> 48) & 0xFF) * 6) >> 8) + 1;
-                u8 d7 = static_cast<u8>((((r >> 56) & 0xFF) * 6) >> 8) + 1;
-                // Count sixes separately for reroll
-                sixes_to_reroll += (d0 == 6) + (d1 == 6) + (d2 == 6) + (d3 == 6)
-                                 + (d4 == 6) + (d5 == 6) + (d6 == 6) + (d7 == 6);
-                // Count non-six saves (branchless: save if >= target AND != 6)
-                saves += (d0 >= eff_target && d0 != 6) + (d1 >= eff_target && d1 != 6)
-                       + (d2 >= eff_target && d2 != 6) + (d3 >= eff_target && d3 != 6)
-                       + (d4 >= eff_target && d4 != 6) + (d5 >= eff_target && d5 != 6)
-                       + (d6 >= eff_target && d6 != 6) + (d7 >= eff_target && d7 != 6);
-                remaining -= 8;
-            }
-            // Handle remaining
-            while (remaining-- > 0) {
-                u64 r = next();
-                u8 die = static_cast<u8>(((r & 0xFF) * 6) >> 8) + 1;
-                sixes_to_reroll += (die == 6);
-                saves += (die >= eff_target && die != 6);
-            }
-
-            // Reroll the 6s
-            saves += roll_d6_target(sixes_to_reroll, eff_target);
-        }
-
-        return hits - saves; // Failed saves = wounds
+        return roll_defense_test_with_ones(hits, defense, ap, modifier, reroll_sixes, reroll_min).wounds;
     }
 
     // Roll defense test with ones tracking (for Shred)
@@ -340,94 +169,19 @@ public:
         effective = std::max(i8(2), std::min(i8(6), effective));
         u8 eff_target = static_cast<u8>(effective);
 
-        u32 saves = 0;
-        u32 ones = 0;
-        u32 remaining = hits;
-
-        // Recording path
-        if (record_rolls_) [[unlikely]] {
-            u32 sixes_to_reroll = 0;
-            for (u32 i = 0; i < hits; ++i) {
-                u8 die = roll_d6();
-                ones += (die == 1);
-                if (reroll_sixes && die == 6) {
-                    sixes_to_reroll++;
-                } else {
-                    saves += (die >= eff_target);
-                }
-            }
-            // Reroll sixes (these also get recorded)
-            for (u32 i = 0; i < sixes_to_reroll; ++i) {
-                u8 die = roll_d6();
-                ones += (die == 1);
-                saves += (die >= eff_target);
-            }
-            return {hits - saves, ones};
+        u32 saves = 0, ones = 0, again = 0;
+        roll_each(hits, [&](u8 die) {
+            ones += die == 1;
+            again += die == 6;
+            saves += die >= eff_target;
+        });
+        if (reroll_sixes && again) {
+            saves -= again;     // a 6 always blocks, until it is rolled again
+            roll_each(again, [&](u8 die) {
+                ones += die == 1;
+                saves += die >= eff_target;
+            });
         }
-
-        // Fast path: no poison rerolls
-        if (!reroll_sixes) {
-            while (remaining >= 8) {
-                u64 r = next();
-                u8 d0 = static_cast<u8>((((r      ) & 0xFF) * 6) >> 8) + 1;
-                u8 d1 = static_cast<u8>((((r >>  8) & 0xFF) * 6) >> 8) + 1;
-                u8 d2 = static_cast<u8>((((r >> 16) & 0xFF) * 6) >> 8) + 1;
-                u8 d3 = static_cast<u8>((((r >> 24) & 0xFF) * 6) >> 8) + 1;
-                u8 d4 = static_cast<u8>((((r >> 32) & 0xFF) * 6) >> 8) + 1;
-                u8 d5 = static_cast<u8>((((r >> 40) & 0xFF) * 6) >> 8) + 1;
-                u8 d6 = static_cast<u8>((((r >> 48) & 0xFF) * 6) >> 8) + 1;
-                u8 d7 = static_cast<u8>((((r >> 56) & 0xFF) * 6) >> 8) + 1;
-                saves += (d0 >= eff_target) + (d1 >= eff_target) + (d2 >= eff_target) + (d3 >= eff_target)
-                       + (d4 >= eff_target) + (d5 >= eff_target) + (d6 >= eff_target) + (d7 >= eff_target);
-                ones += (d0 == 1) + (d1 == 1) + (d2 == 1) + (d3 == 1)
-                      + (d4 == 1) + (d5 == 1) + (d6 == 1) + (d7 == 1);
-                remaining -= 8;
-            }
-            while (remaining-- > 0) {
-                u64 r = next();
-                u8 die = static_cast<u8>(((r & 0xFF) * 6) >> 8) + 1;
-                saves += (die >= eff_target);
-                ones += (die == 1);
-            }
-        } else {
-            // Poison path with reroll tracking
-            u32 sixes_to_reroll = 0;
-            while (remaining >= 8) {
-                u64 r = next();
-                u8 d0 = static_cast<u8>((((r      ) & 0xFF) * 6) >> 8) + 1;
-                u8 d1 = static_cast<u8>((((r >>  8) & 0xFF) * 6) >> 8) + 1;
-                u8 d2 = static_cast<u8>((((r >> 16) & 0xFF) * 6) >> 8) + 1;
-                u8 d3 = static_cast<u8>((((r >> 24) & 0xFF) * 6) >> 8) + 1;
-                u8 d4 = static_cast<u8>((((r >> 32) & 0xFF) * 6) >> 8) + 1;
-                u8 d5 = static_cast<u8>((((r >> 40) & 0xFF) * 6) >> 8) + 1;
-                u8 d6 = static_cast<u8>((((r >> 48) & 0xFF) * 6) >> 8) + 1;
-                u8 d7 = static_cast<u8>((((r >> 56) & 0xFF) * 6) >> 8) + 1;
-                sixes_to_reroll += (d0 == 6) + (d1 == 6) + (d2 == 6) + (d3 == 6)
-                                 + (d4 == 6) + (d5 == 6) + (d6 == 6) + (d7 == 6);
-                saves += (d0 >= eff_target && d0 != 6) + (d1 >= eff_target && d1 != 6)
-                       + (d2 >= eff_target && d2 != 6) + (d3 >= eff_target && d3 != 6)
-                       + (d4 >= eff_target && d4 != 6) + (d5 >= eff_target && d5 != 6)
-                       + (d6 >= eff_target && d6 != 6) + (d7 >= eff_target && d7 != 6);
-                ones += (d0 == 1) + (d1 == 1) + (d2 == 1) + (d3 == 1)
-                      + (d4 == 1) + (d5 == 1) + (d6 == 1) + (d7 == 1);
-                remaining -= 8;
-            }
-            while (remaining-- > 0) {
-                u64 r = next();
-                u8 die = static_cast<u8>(((r & 0xFF) * 6) >> 8) + 1;
-                sixes_to_reroll += (die == 6);
-                saves += (die >= eff_target && die != 6);
-                ones += (die == 1);
-            }
-            // Reroll sixes - count ones from rerolls too
-            for (u32 i = 0; i < sixes_to_reroll; ++i) {
-                u64 r = next();
-                u8 die = static_cast<u8>(((r & 0xFF) * 6) >> 8) + 1;
-                saves += (die >= eff_target);
-                ones += (die == 1);
-            }
-        }
-
         return {hits - saves, ones};
     }
 
@@ -466,6 +220,23 @@ private:
     u64 seed_ = 0;
     bool record_rolls_ = false;
     std::vector<u8> recorded_rolls_;
+
+    // A D6 from 32 random bits: every face is as likely as the others to 1 in a billion.
+    static u8 to_face(u64 bits) { return static_cast<u8>((bits >> 32) * 6 >> 32) + 1; }
+
+    // Rolls dice and hands each to `use`. Two to a random number, unless they are recorded.
+    template <class F> void roll_each(u32 count, F use) {
+        if (record_rolls_) [[unlikely]] {
+            while (count--) use(roll_d6());
+            return;
+        }
+        for (; count >= 2; count -= 2) {
+            const u64 r = next();
+            use(to_face(r));
+            use(to_face(r << 32));
+        }
+        if (count) use(to_face(next()));
+    }
 
     void init_state(u64 seed) {
         // Use splitmix64 to initialize state from seed

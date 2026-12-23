@@ -65,6 +65,21 @@ struct Unit {
     bool is_fatigued     = false;
     u8   alive_count     = 0;  // Cached count of alive models
 
+    // Rules that work model by model and that only some of the models have, from their own
+    // equipment ("1x Impact(3)"). Like other special equipment, those models are removed last.
+    struct Carried { RuleId rule = RuleId::None; u8 models = 0; };
+    std::array<Carried, 3> carried{};
+
+    // How many of `alive` models have this rule, if the unit has it.
+    u8 bearers(RuleId id, u8 alive) const {
+        for (const auto& c : carried) if (c.rule == id) return std::min(c.models, alive);
+        return alive;
+    }
+    bool some_models_only(RuleId id) const {
+        for (const auto& c : carried) if (c.rule == id) return true;
+        return false;
+    }
+
     // Defense while `alive` models are left. The models with shields are removed last.
     u8 defense_of(u8 alive) const {
         return 2 * std::min(shield_count, alive) > alive ? std::min(shield_defense, defense) : defense;
@@ -438,7 +453,8 @@ struct Unit {
             (w.is_ranged() ? shooting_damage : charging_damage) += mean_damage(w) * w.count;
         }
         for (const bool heavy : {false, true}) {     // Impact(X): X dice per model, hits on 2+
-            const int dice = model_count * get_rule_value(heavy ? RuleId::HeavyImpact : RuleId::Impact);
+            const RuleId id = heavy ? RuleId::HeavyImpact : RuleId::Impact;
+            const int dice = bearers(id, model_count) * get_rule_value(id);
             for (int defense : {5,4,3})
                 charging_damage += dice * 5./6 * std::clamp(defense + heavy - 1, 1, 5) / 6. / 3;
         }

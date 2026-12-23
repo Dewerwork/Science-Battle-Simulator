@@ -485,6 +485,7 @@ enum class RuleId : u16 {
     Brace, RapidRush,
     PiercingDebuff, IgnoresRegeneration, Obliterate, Sergeant, SpellAmplifier, RapidAdvance,
     Assault, Pierce, Scourge, Unwieldy, Parry, Artillery, Musician,
+    Banner,                   // +1 to Morale Tests triggered by shooting or melee
     COUNT // Total number of rules
 };
 

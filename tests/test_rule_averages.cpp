@@ -161,7 +161,7 @@ struct P2Scenarios {
             {"Unpredictable Shooter Mark",RuleId::UnpredictableShooter,'u'}, {"Precision Fighting Mark",RuleId::PrecisionFighter,'u'},
             {"Unpredictable Fighter Mark",RuleId::UnpredictableFighter,'u'}, {"Increased Shooting Range Mark",RuleId::IncreasedShootingRange,'u'},
             {"Unique Hero",RuleId::Hero,'u'}, {"Bravery Aura",RuleId::MoraleBoost,'u'}, {"Bravery Buff",RuleId::MoraleBoost,'u'},
-            {"Banner",RuleId::MoraleBoost,'u'}, {"Piercing Debuff",RuleId::PiercingDebuff,'u'}, {"Speed Buff",RuleId::Fast,'u'},
+            {"Banner",RuleId::Banner,'u'}, {"Piercing Debuff",RuleId::PiercingDebuff,'u'}, {"Speed Buff",RuleId::Fast,'u'},
             {"Speed Feat Aura",RuleId::SpeedFeatAura,'u'}, {"Morale Debuff",RuleId::MoraleDebuff,'u'},
             {"Speed Debuff",RuleId::SpeedDebuff,'u'}, {"Sergeant",RuleId::Sergeant,'u'},
             {"Versatile Defense Aura",RuleId::VersatileDefenseAura,'u'}, {"Rapid Advance",RuleId::RapidAdvance,'u'},

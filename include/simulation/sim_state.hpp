@@ -38,7 +38,7 @@ struct TableState {
     u8 morale_quality = 0;      // a Hero's Quality used for morale, 0 for the unit's own
     u32 ignores_cover = 0;      // bit per weapon index
     u8 heroes = 0;              // joined Heroes among the living, who use their unit's Defense
-    u8 crew = 0;                // models the attacking part started with (a joined Hero is its own part)
+    u8 first = 0, crew = 0;     // models the attacking part started with (a joined Hero is its own part)
 };
 
 // Per-unit mutable state (~70 bytes instead of ~3KB)
@@ -49,7 +49,8 @@ struct UnitSimState {
     bool is_fatigued = false;
     bool pending_morale = false;
     bool activated = false;
-    bool moved = false;
+    bool moved = false;         // in its latest activation
+    bool moved_before = false;  // earlier in the round, or outside its own activation
     bool extra_used = false, redeployed = false, takedown_used = false, first_activation = true;
     bool escaped = false, controlled = false, ravaged = false;
     u8 growth = 0, accumulator = 0, ignored = 0, frenzy = 0;
@@ -82,9 +83,19 @@ struct UnitSimState {
     u8 advance_spell = 0, rush_spell = 0, range_spell = 0;
     bool defense_penalty = false, morale_penalty = false;
     bool defense_penalty_spent = false;
+    // Rolled or picked once for a whole attack, see end_attack.
+    enum class Unpredictable : u8 { Unrolled, Piercing, Precise } unpredictable = Unpredictable::Unrolled;
+    enum class Versatile : u8 { Unpicked, HarderToHit, BetterDefense } versatile = Versatile::Unpicked;
+    i16 parry_dice = -1;        // Parry dice left against this attack, -1 before its first hits
+    void forget_attack() {
+        unpredictable = Unpredictable::Unrolled;
+        versatile = Versatile::Unpicked;
+        parry_dice = -1;
+    }
     bool choose_ap = false, instinct = false;
     u32 single_use_events = 0;  // SingleUseEvent bits raised by the resolver since the last check
     u32 limited_weapons_used = 0;  // Bitmask of Limited weapons already used this game
+    std::array<u8, MAX_WEAPONS_PER_MODEL * 2> weapons_lost{};  // copies lost with the models their Hazardous rule killed
     TableState table;
 
     // Spell casting state (Caster(X) rule)
@@ -102,7 +113,7 @@ struct UnitSimState {
         alive_count = unit.model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
-        pending_morale = activated = moved = false;
+        pending_morale = activated = moved = moved_before = false;
         ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
         extra_used = redeployed = takedown_used = false;
@@ -111,6 +122,8 @@ struct UnitSimState {
         shot_used = cast_window = push_pending = defense_penalty = morale_penalty = false;
         resources = {};
         defense_penalty_spent = false;
+        forget_attack();
+        weapons_lost = {};
         shooting_ap = 0;
         single_use_events = 0;
         scourge = 0;
@@ -131,9 +144,11 @@ struct UnitSimState {
         alive_count = model_count;
         status = UnitStatus::Normal;
         is_fatigued = false;
-        pending_morale = activated = moved = false;
+        pending_morale = activated = moved = moved_before = false;
         ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         limited_weapons_used = 0;
+        weapons_lost = {};
+        forget_attack();
         // Note: caster_value is preserved from init_from, tokens reset at round start
         spell_tokens = 0;
         spells_attempted = 0;
@@ -144,10 +159,14 @@ struct UnitSimState {
     }
 
     // An attack with all weapons, by or against this unit. What it uses up lasts to its end.
-    void begin_attack() { modifiers.hold(); }
+    void begin_attack() {
+        if (!modifiers.held()) forget_attack();
+        modifiers.hold();
+    }
     void end_attack() {
         if (!modifiers.release()) return;
         resources.remove_spent();
+        forget_attack();
         if (defense_penalty_spent) defense_penalty = defense_penalty_spent = false;
     }
 
@@ -223,7 +242,7 @@ struct UnitSimState {
     void reset_round_state() {
         modifiers.expire_modifiers(true,true);
         is_fatigued = false;
-        pending_morale = activated = moved = false;
+        pending_morale = activated = moved = moved_before = false;
         ambushed = dashed = escaped = controlled = ravaged = strength_used = choose_ap = instinct = false;
         reset_spell_attempts();  // Spells can be attempted again each round
     }
@@ -232,6 +251,8 @@ struct UnitSimState {
     void reset_activation_state() {
         cast_window = false;
         breath_attack_used = false;  // Can use Breath Attack again
+        moved_before |= moved;
+        moved = false;
     }
 
     // Breath Attack tracking
@@ -286,9 +307,15 @@ struct UnitView {
 
     // How many copies of a weapon attack when `alive` models do. The rarest weapons are
     // on the models removed last, and nobody uses the weapons of the dead.
-    u8 armed(const Weapon& w, u8 alive) const {
-        return w.held(alive, state->table.on ? state->table.crew : unit->model_count);
+    u8 armed(u8 weapon, u8 alive) const {
+        const Weapon& w = unit->weapons[weapon];
+        const u8 held = w.held(alive, state->table.on ? state->table.crew : unit->model_count);
+        const u8 lost = state->weapons_lost[weapon];
+        return lost ? std::min<u8>(held, static_cast<u8>(w.count - std::min(w.count, lost))) : held;
     }
+    u8 bearers(RuleId id) const { return unit->bearers(id, state->alive_count); }
+    // For rules of "a unit where most models have this rule".
+    bool most_have(RuleId id) const { return unit->has_rule(id) && 2 * bearers(id) > state->alive_count; }
 
     // Delegate mutable state to sim state
     u8 alive_count() const { return state->alive_count; }

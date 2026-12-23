@@ -349,6 +349,158 @@ struct P2Scenarios {
         check("Hit & Run does not give up the objective", std::abs(int(s.pos_a)) <= 3, std::to_string(int(s.pos_a)));
     }
 
+    // Counts how often `test` holds.
+    double share(const std::function<bool()>& test, int n = 4000) {
+        int yes = 0;
+        for (int i = 0; i < n; ++i) yes += test();
+        return double(yes) / n;
+    }
+
+    void dice_rolls() {
+        std::array<int, 7> faces{};
+        for (int i = 0; i < 6000; ++i) {
+            dice.enable_roll_recording(true);
+            dice.roll_d6_target(7, 4);
+            for (u8 f : dice.take_recorded_rolls()) ++faces[f];
+            dice.enable_roll_recording(false);
+        }
+        bool even = true;
+        for (int f = 1; f <= 6; ++f) even &= std::abs(faces[size_t(f)] / 42000. - 1 / 6.) < 0.01;
+        check("every face comes up equally often", even);
+    }
+
+    void small_attack_rules() {
+        const Unit big = one("Tough(200)", "Fist (A1)");
+        const Unit squad = unit("Squad [5] Q4+ D4+ | 100pts | 1x Impact(6)", "5x Blade (A1)");
+        expect("only the models with Impact roll it", loss(squad, big, [&](UnitView x, UnitView y) {
+            game.combat_.resolve_melee_phased(x, y, true, 0, WeaponFilter::IMPACT_ONLY); }), 6 * 5 / 6. / 2);
+        const Unit tyrant = one("Tough(200)", "Blade (A6, Rending)");
+        const Unit wall = one("Tough(200), Fortified", "Fist (A1)");
+        // 2 hits with AP(0) and 1 with AP(4 - 1).
+        expect("Fortified also lowers the AP of Rending", loss(tyrant, wall, [&](UnitView x, UnitView y) { strike(x, y, false); }), 2 / 2. + 5 / 6.);
+        const Unit half = unit("Half [4] Q4+ D4+ | 100pts | 2x Fortified, Tough(50)", "4x Fist (A1)");
+        const Unit lance = one("Tough(200)", "Lance (A60, AP(1))");
+        expect("Fortified needs most models", loss(lance, half, [&](UnitView x, UnitView y) { strike(x, y, false); }, 4000), 30 * 4 / 6.);
+        const Unit shield = one("Tough(200)", "Sword (A1, Parry(2))");
+        expect("Parry rolls X dice for all hits together", loss(one("Tough(200)", "Blade (A12, Reliable)"), shield,
+            [&](UnitView x, UnitView y) { strike(x, y, false); }), (10 - 2 / 6.) / 2);
+        const Unit spears = unit("Spears [5] Q4+ D4+ | 100pts | Tough(40)", "5x Spear (A1, Brace(3))");
+        const Unit bull = one("Tough(200), Impact(10)", "Fist (A1)");
+        check("Brace sits on the weapon", RegistryCombatResolver::brace_of((s.init(bull, spears), s.view(false))) == 3);
+        const Unit risky = one("Tough(200)", "24\" Launcher (A6, Hazardous)");
+        double own = 0;
+        for (int i = 0; i < 20000; ++i) {
+            s.init(risky, big);
+            shoot(s.view(true), s.view(false));
+            own += 200 - s.view(true).total_wounds_remaining();
+        }
+        expect("Hazardous wounds its bearer on every 1", own / 20000, 1);
+    }
+
+    void morale_rules() {
+        const Unit plain = one("Tough(12)", "Fist (A1)"), brave = one("Tough(12), Fearless", "Fist (A1)");
+        const Unit banner = one("Tough(12), Banner", "Fist (A1)"), bravery = one("Tough(12), Bravery Aura", "Fist (A1)");
+        const auto passes = [&](const Unit& u, bool forced, bool shaken = false) {
+            return share([&] {
+                s.init(plain, u);
+                if (shaken) s.state_b.become_shaken();
+                return roll_morale_test(s.view(false), dice, nullptr, forced);
+            }, 20000);
+        };
+        expect("a forced Morale Test on Quality 4+", passes(plain, true), 0.5);
+        expect("Fearless counts for it", passes(brave, true), 0.75);
+        expect("Bravery counts for it", passes(bravery, true), 4 / 6.);
+        expect("a Banner only after shooting and melee", passes(banner, true), 0.5);
+        expect("a Banner after shooting", passes(banner, false), 4 / 6.);
+        check("Shaken units always fail", passes(plain, true, true) == 0);
+
+        // Wounds from anything outside melee call for a test at the end of the activation.
+        const Unit weak = unit("Weak [2] Q6+ D6+ | 100pts | Tough(1)", "2x Fist (A1)");
+        const Unit flyer = one("Tough(6), Flying, Crossing Attack(30)", "Fist (A1)");
+        int tested = 0, halved = 0;
+        for (int i = 0; i < 600; ++i) {
+            s.init(flyer, weak);
+            s.pos_a = -3; s.pos_b = 0;
+            game.travel(true, 12);
+            if (s.view(false).alive_count() != 1) continue;
+            ++halved;
+            tested += s.state_b.pending_morale;
+        }
+        check("Crossing Attack wounds lead to a Morale Test", tested == halved);
+
+        const Unit stubborn = unit("Stubborn [10] Q6+ D6+ | 100pts | No Retreat", "10x Fist (A1)");
+        double left = 0;
+        for (int i = 0; i < 4000; ++i) {
+            s.init(plain, stubborn);
+            for (u8 m = 0; m < 5; ++m) s.view(false).apply_wound_to_model(m);
+            game.combat_.check_morale(s.view(false), true, 5, 0, false);
+            left += s.view(false).alive_count();
+            check_quietly(!s.state_b.is_out_of_action() || !s.view(false).alive_count());
+        }
+        expect("No Retreat: one die for each wound left", left / 4000, 2.5 * 5 / 6 + 5 / 6.);   // 1 in 6 passes
+    }
+    void check_quietly(bool ok) { if (!ok) check("No Retreat never routs", false); }
+
+    void order_of_play() {
+        const Unit fighter = one("Tough(12)", "Blade (A4)"), post = one("Tough(12), Immobile", "Fist (A1)");
+        s.init(post, fighter);
+        s.pos_a = -3; s.pos_b = 3;
+        s.view(false).become_shaken();
+        check("a Shaken unit does not contest", (s.update_objective_control(), s.unit_a_controls_objective()));
+        s.move_toward(true, 0, 12);
+        check("Immobile units don't move", s.pos_a == -3);
+        for (u8 w = 0; w < 12; ++w) s.view(false).apply_wound_to_model(0);
+        s.pos_a = -12;
+        s.owner = GameState::Owner::None;
+        check("an Immobile unit wins as the last one standing", GameResult::determine(s).winner == GameWinner::UnitA);
+
+        const Unit scout = one("Tough(12), Scout", "Blade (A4)");
+        s.init(scout, fighter);
+        DeploymentProcessor::apply_deployment(s, scout, fighter);
+        check("Scouts deploy up to 9\" ahead", s.pos_a == -3);
+        const Unit gunner = one("Tough(12), Scout", "24\" Gun (A4)");
+        s.init(gunner, fighter);
+        DeploymentProcessor::apply_deployment(s, gunner, fighter);
+        check("but not further than their guns need", s.pos_a == -12);
+
+        const Unit jumper = one("Tough(12), Teleport", "Blade (A4)");
+        s.init(jumper, fighter);
+        s.pos_a = -12; s.pos_b = 3;
+        check("Teleport counts for the charge", s.can_charge(true));
+        s.pos_b = 4;
+        check("3\" of it", !s.can_charge(true));
+        s.init(fighter, fighter);
+        s.pos_a = -12; s.pos_b = -1;
+        s.move_toward(true, -1, 11);
+        check("only a charge ends within 1\" of an enemy", s.pos_a == -3);
+        s.pos_a = -5; s.pos_b = -3;
+        s.move_toward(true, 0, 3);
+        check("an enemy at the edge does not block the marker", s.pos_a == -2);
+        s.pos_a = -9;
+        s.move_toward(true, 0, 6);
+        check("too far to get around it", s.pos_a == -5);
+
+        const Unit agent = one("Tough(12), Martial Prowess", "24\" Gun (A1)");
+        s.init(agent, post);
+        game.start_game(agent, post);
+        s.pos_a = 0; s.pos_b = 12;
+        s.current_round = 1;
+        game.run_round();
+        check("the side that finished first starts the next round", s.state_a.extra_used && !game.a_goes_first_);
+
+        const Unit copy = one("Tough(12), Reinforcement", "Blade (A4)");
+        s.init(copy, fighter);
+        s.view(true).rout();
+        s.next_round();
+        s.reinforce(true);
+        check("Reinforcement also follows a rout", s.present(true) && s.returned_a);
+        s.init(fighter, post);
+        s.pos_a = 0; s.pos_b = 1;
+        s.state_a.moved = true;
+        s.state_a.reset_activation_state();
+        check("a new activation starts without having moved", !s.state_a.moved && s.state_a.moved_before);
+    }
+
     int run() {
         initialize_faction_rules();
         attacks();
@@ -358,6 +510,10 @@ struct P2Scenarios {
         spells();
         shields();
         decisions();
+        dice_rolls();
+        small_attack_rules();
+        morale_rules();
+        order_of_play();
         std::cout << (failures ? "FAILED " : "All review fixes hold ") << failures << "\n";
         return failures ? 1 : 0;
     }
