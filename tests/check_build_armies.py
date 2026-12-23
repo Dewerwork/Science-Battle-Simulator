@@ -100,6 +100,53 @@ def main():
         wins = [float(r["winning: win % (draws count half)"]) for r in rows]
         assert len(rows) == len(lists) > 2 and wins == sorted(wins, reverse=True) and abs(sum(wins) / len(wins) - 50) < 0.1, wins
         assert "Round 4" in (tmp / "one_replay.txt").read_text(encoding="utf-8")
+
+        # Every unit that fits is in a list, and a stopped run ends like one that wasn't stopped.
+        args = [ROOT / "scripts/build_armies.py", tmp / "f.tsv", "--every-unit", "--rounds", "2", "--foes", "4", "-n", "2"]
+        run(sys.executable, *args, "--bin", battles.parent, "-o", tmp / "whole")
+        assert not (tmp / "whole_progress.pkl").exists()
+        stop = ("import sys, army_games, build_armies\n"
+                "play, calls = army_games.play, []\n"
+                "def stopping(*a, **k):\n"
+                "    calls.append(1)\n"
+                "    if len(calls) == 2: sys.exit(9)\n"
+                "    return play(*a, **k)\n"
+                "army_games.play = stopping\n"
+                "build_armies.main()\n")
+        rest = [str(a) for a in args[1:]] + ["--bin", str(battles.parent), "-o", str(tmp / "stopped")]
+        p = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r})\n{stop}", *rest], capture_output=True, text=True)
+        assert p.returncode == 9 and (tmp / "stopped_progress.pkl").exists(), p.stderr
+        assert "Going on after round 1" in run(sys.executable, *args, "--bin", battles.parent, "-o", tmp / "stopped")
+        for end in (".txt", "_lists.csv", "_units.csv", "_matchups.csv", "_coverage.csv"):
+            assert (tmp / f"whole{end}").read_bytes() == (tmp / f"stopped{end}").read_bytes(), f"{end} differs after a stop"
+        for l in army_games.read_lists([tmp / "whole.txt"]):
+            check(l["name"], l["units"], 2000)
+        with open(tmp / "whole_coverage.csv", encoding="utf-8", newline="") as f:
+            covered = list(csv.DictReader(f))
+        missing = [r["unit"] for r in covered if r["final lists with it"] == "0" and not r["note"].startswith("too big")]
+        assert covered and not missing, missing
+
+        # The survey: legal lists, every loadout that fits, all played equally, and the same after a stop.
+        head, *table = (tmp / "f.tsv").read_text(encoding="utf-8").splitlines(keepends=True)
+        (tmp / "few.tsv").write_text(head + "".join(table[::25]), encoding="utf-8", newline="")
+        args = [ROOT / "scripts/survey_armies.py", tmp / "few.tsv", "--lists", "2", "--bin", battles.parent]
+        run(sys.executable, *args, "--opponents", "2", "-p", "2000,4000", "-o", tmp / "s")
+        run(sys.executable, *args, "--opponents", "1", "-o", tmp / "t")
+        assert "going on after 1" in run(sys.executable, *args, "--opponents", "2", "-o", tmp / "t")
+        for end in ("_factions.csv", "_units.csv", "_loadouts.csv", "_lists.csv", "_lists.txt"):
+            assert (tmp / f"s_2000{end}").read_bytes() == (tmp / f"t{end}").read_bytes(), f"{end} differs after going on"
+        for points in (2000, 4000):
+            surveyed = army_games.read_lists([tmp / f"s_{points}_lists.txt"])
+            for l in surveyed:
+                check(l["name"], l["units"], points)
+            used = {(l["faction"], u["head"], u["weapons"]) for l in surveyed for u in l["units"]}
+            lim = build_armies.limits(points)
+            fit = {(f, b["head"], b["weapons"]) for f, pool in build_armies.read_builds([tmp / "few.tsv"], lim).items()
+                   for b in pool if b["copies"] == 1 and build_armies.fits_alone(b, lim)}
+            assert fit and fit <= used, fit - used
+            with open(tmp / f"s_{points}_lists.csv", encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            assert len(rows) == len(surveyed) and {r["opponents"] for r in rows} == {"2"}
     print(len(lists), "legal lists")
 
 

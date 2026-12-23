@@ -9,6 +9,10 @@
 //   --trace <file>   also write the first game of the first match-up move by move
 //   --simple a|b     that side plays with the baseline AI, to test the real one
 //   --no-terrain     play on an empty table
+//   --styles         play every match-up once per play style of side a (see play_styles() in
+//                    army/army_ai.hpp) with the same dice, against side b playing to win.
+//                    Both outputs get the style's number as last column and one row per style,
+//                    and the units are those of side a only
 // Output: army army games wins_a wins_b draws objectives_a objectives_b lost_a lost_b
 // (objectives and points lost are averages per game)
 // Units: army entry hero_entry games wins destroyed left held (averages per game from
@@ -37,7 +41,7 @@ int run(int argc, char** argv) {
     std::vector<std::string> args;
     std::string units_path, trace_path;
     std::array<bool, 2> simple{false, false};
-    bool terrain = true;
+    bool terrain = true, styled = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         const auto value = [&]() -> std::string {
@@ -48,6 +52,7 @@ int run(int argc, char** argv) {
         else if (a == "--trace") trace_path = value();
         else if (a == "--simple") simple[value() == "b"] = true;
         else if (a == "--no-terrain") terrain = false;
+        else if (a == "--styles") styled = true;
         else if (a.starts_with("--")) throw std::runtime_error("unknown option " + a);
         else args.push_back(a);
     }
@@ -86,8 +91,9 @@ int run(int argc, char** argv) {
         }
     }
     std::vector<std::string> rows(pairs.size());
-    std::vector<std::vector<UnitTotals>> totals(armies.size());
-    for (size_t k = 0; k < armies.size(); ++k) totals[k].resize(armies[k].size());
+    const size_t styles = styled ? play_styles().size() : 1;
+    std::vector<std::vector<UnitTotals>> totals(armies.size() * styles);      // army by army, style by style
+    for (size_t k = 0; k < totals.size(); ++k) totals[k].resize(armies[k / styles].size());
     std::mutex lock;
     ArmyAI::Memory memory;
     std::string error;
@@ -101,47 +107,55 @@ int run(int argc, char** argv) {
             DiceRoller dice(seed * 1000003 + i);
             ArmyBattle battle(dice, a, b, simple, &memory);
             battle.terrain = terrain;
-            int wins[2] = {0, 0}, draws = 0;
-            f64 objectives[2] = {0, 0}, lost[2] = {0, 0};
-            std::vector<UnitTotals> mine[2];
-            mine[0].resize(armies[p.a].size());
-            mine[1].resize(armies[p.b].size());
-            for (u32 g = 0; g < p.games; ++g) {
-                battle.trace = !i && !g && trace.is_open() ? &trace : nullptr;
-                const auto r = battle.play();
-                if (r.winner() < 0) ++draws;
-                else ++wins[r.winner()];
-                for (int k : {0, 1}) {
-                    objectives[k] += r.objectives[k];
-                    lost[k] += r.points_lost[k];
-                }
-                for (const auto& u : r.units) {
-                    auto& t = mine[u.side][size_t(u.entry)];
-                    ++t.games;
-                    t.wins += r.winner() == u.side;
-                    t.destroyed += u.destroyed;
-                    t.left += u.left;
-                    t.held += u.held;
-                }
-            }
             std::ostringstream row;
-            const f64 n = std::max(1u, p.games);
-            row << p.a << '\t' << p.b << '\t' << p.games << '\t' << wins[0] << '\t' << wins[1] << '\t' << draws << '\t'
-                << objectives[0] / n << '\t' << objectives[1] / n << '\t' << lost[0] / n << '\t' << lost[1] / n;
-            rows[i] = row.str();
-            const std::lock_guard hold(lock);
-            for (int k : {0, 1}) {
-                auto& all = totals[k ? p.b : p.a];
-                for (const auto& u : k ? b : a) all[size_t(u.entry)].hero = u.hero_entry;
-                for (size_t e = 0; e < all.size(); ++e) {
-                    const auto& t = mine[k][e];
-                    all[e].games += t.games;
-                    all[e].wins += t.wins;
-                    all[e].destroyed += t.destroyed;
-                    all[e].left += t.left;
-                    all[e].held += t.held;
+            for (size_t style = 0; style < styles; ++style) {
+                if (styled) {
+                    dice = DiceRoller(seed * 1000003 + i);
+                    battle.ai(0).weights = play_styles()[style].weights;
+                }
+                int wins[2] = {0, 0}, draws = 0;
+                f64 objectives[2] = {0, 0}, lost[2] = {0, 0};
+                std::vector<UnitTotals> mine[2];
+                mine[0].resize(armies[p.a].size());
+                mine[1].resize(armies[p.b].size());
+                for (u32 g = 0; g < p.games; ++g) {
+                    battle.trace = !i && !g && !style && trace.is_open() ? &trace : nullptr;
+                    const auto r = battle.play();
+                    if (r.winner() < 0) ++draws;
+                    else ++wins[r.winner()];
+                    for (int k : {0, 1}) {
+                        objectives[k] += r.objectives[k];
+                        lost[k] += r.points_lost[k];
+                    }
+                    for (const auto& u : r.units) {
+                        auto& t = mine[u.side][size_t(u.entry)];
+                        ++t.games;
+                        t.wins += r.winner() == u.side;
+                        t.destroyed += u.destroyed;
+                        t.left += u.left;
+                        t.held += u.held;
+                    }
+                }
+                const f64 n = std::max(1u, p.games);
+                row << p.a << '\t' << p.b << '\t' << p.games << '\t' << wins[0] << '\t' << wins[1] << '\t' << draws << '\t'
+                    << objectives[0] / n << '\t' << objectives[1] / n << '\t' << lost[0] / n << '\t' << lost[1] / n;
+                if (styled) row << '\t' << style << (style + 1 < styles ? "\n" : "");
+                const std::lock_guard hold(lock);
+                for (int k : {0, 1}) {
+                    if (k && styled) break;
+                    auto& all = totals[(k ? p.b : p.a) * styles + style];
+                    for (const auto& u : k ? b : a) all[size_t(u.entry)].hero = u.hero_entry;
+                    for (size_t e = 0; e < all.size(); ++e) {
+                        const auto& t = mine[k][e];
+                        all[e].games += t.games;
+                        all[e].wins += t.wins;
+                        all[e].destroyed += t.destroyed;
+                        all[e].left += t.left;
+                        all[e].held += t.held;
+                    }
                 }
             }
+            rows[i] = row.str();
         }
     };
     std::vector<std::thread> pool;
@@ -167,8 +181,10 @@ int run(int argc, char** argv) {
                 const auto& t = totals[k][e];
                 if (!t.games) continue;
                 const f64 n = f64(t.games);
-                file << k << '\t' << e << '\t' << t.hero << '\t' << t.games << '\t' << t.wins << '\t' << t.destroyed / n << '\t'
-                     << t.left / n << '\t' << t.held / n << '\n';
+                file << k / styles << '\t' << e << '\t' << t.hero << '\t' << t.games << '\t' << t.wins << '\t' << t.destroyed / n << '\t'
+                     << t.left / n << '\t' << t.held / n;
+                if (styled) file << '\t' << k % styles;
+                file << '\n';
             }
         if (!file.flush()) throw std::runtime_error("cannot write " + units_path);
     }
@@ -180,7 +196,7 @@ int run(int argc, char** argv) {
 int main(int argc, char** argv) {
     if (argc < 5) {
         std::cerr << "Usage: " << argv[0] << " <units.txt> <armies.txt> <pairs.txt> <out.tsv> [seed]\n"
-                     "       [--units <file>] [--trace <file>] [--simple a|b] [--no-terrain]\n";
+                     "       [--units <file>] [--trace <file>] [--simple a|b] [--no-terrain] [--styles]\n";
         return 1;
     }
     try {

@@ -25,16 +25,64 @@ The inputs are `.finalists.tsv` tables from `screen_sim`. For the panel's own re
    stays, changed copies of them replace the rest, and it starts again (`--rounds`, default 4).
 3. **Final.** The best list of each kind and faction plays every other one in new games.
 
+The final lists hold only about half of all units, because a unit that is no strong pick
+drops out of the search. `--every-unit` ("A list for every unit" in the app) also searches the
+best list that must hold each unit of a faction, one search per unit that fits the points.
+Those lists play in the final too, and `_coverage.csv` then says for every unit how far its best
+list is behind the faction's best. With `--rounds 12 --foes 100` this takes hours for all
+factions. A stopped run goes on after its last finished round when started again with the same
+settings (`--fresh` starts over); the final itself starts again from its beginning.
+
 | File | Contents |
 |---|---|
 | `armies.txt` | the final lists, best first; `army_games.py` can play them again |
 | `armies_lists.csv` | per list: win rate, objectives, enemy destroyed, own army left |
 | `armies_units.csv` | per unit of each list: enemy points destroyed, share left, rounds on an objective |
 | `armies_matchups.csv` | every pairing |
+| `armies_coverage.csv` | every unit of every faction: how many final lists hold it, its best list, how far that is behind the faction's best |
 | `armies_replay.txt` | one game told move by move |
 
 `scripts/army_games.py lists.txt -o games` plays lists you already have, for example from
 the army builder page (format: [ARMY_BUILDER.md](ARMY_BUILDER.md)).
+
+## Surveying lists instead of searching
+
+`build_armies.py` looks for strong lists: weak ones are dropped and copies of good ones are
+changed, so it says little about units and lists that lost early. `survey_armies.py` ("Survey
+army lists" in the app) drops nothing:
+
+```
+python scripts/survey_armies.py finalists.tsv panel.tsv -o survey -p 2000,4000
+```
+
+- Every loadout that fits gets `--lists` (default 9) legal lists that hold it. The rest of the
+  list is random, every unit of the faction equally likely whatever its duels say. That makes
+  about 55,500 lists at 2,000 points and 61,000 at 4,000.
+- Every list meets `--opponents` (default 30) random lists, every faction equally likely, and
+  plays each four times with the same dice: once per play style of the AI. The opponent always
+  plays to win. So the styles are compared on the same lists and the same opponents.
+- A stopped run goes on after the last opponent it finished. A finished run goes on with a
+  higher `--opponents`.
+
+| Play style | The AI |
+|---|---|
+| winning | the normal AI |
+| damaging | cares less about objectives and not about its own losses |
+| surviving | weighs its own losses as much as what it destroys |
+| balanced | between winning and surviving |
+
+| File | Contents |
+|---|---|
+| `survey_factions.csv` | per faction and style: average win rate, enemy destroyed, army left |
+| `survey_units.csv` | per unit and style: how much better lists with it do than the faction's average list |
+| `survey_loadouts.csv` | the same per loadout, and what it did itself |
+| `survey_lists.csv`, `survey_lists.txt` | every list in every style, and the lists themselves |
+
+"+-" is the 95% margin. A single list has only `--opponents` games per style, so its win rate
+is rough (about +-18 points at 30). Units and loadouts average over all lists that hold them.
+
+`-p 2000,4000` does both sizes in both scripts, each with its own files. At 2,000 points 51
+units are too big for a legal list and are left out; at 4,000 every unit fits.
 
 ## The game
 
@@ -92,5 +140,5 @@ between the same random armies the real AI won 78% against it and lost 11%.
 ## army_battles
 
 `army_battles <units.txt> <armies.txt> <pairs.txt> <out.tsv> [seed]` with `--units <file>`
-(results per unit), `--trace <file>` (one game move by move), `--simple a|b` and `--no-terrain`.
+(results per unit), `--trace <file>` (one game move by move), `--simple a|b`, `--styles` (side a in every play style) and `--no-terrain`.
 `ctest -R army_battle_rules` checks the rules one by one, `ctest -R army_lists` the lists.

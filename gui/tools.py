@@ -30,6 +30,9 @@ COMMAND = "command"    # an external program on PATH (cmake, ctest)
 MODULE = "module"      # `python -m <name>` run from a directory in the repo
 
 
+ARMY_SIZES = {"2,000 points": [], "4,000 points": ["-p", "4000"], "2,000 and 4,000 points": ["-p", "2000,4000"]}
+
+
 @dataclass
 class Field:
     name: str
@@ -436,12 +439,44 @@ TOOLS: List[Tool] = [
                         "round, and a panel table if you have one"),
              Field("out", "Results prefix", TEXT, "-o", default="armies",
                    help="Writes <prefix>.txt (the lists), _lists.csv, _units.csv, "
-                        "_matchups.csv and _replay.txt (one game told move by move)"),
-             Field("points", "Points per army", INT, "-p", help="Default 2000"),
+                        "_matchups.csv, _coverage.csv (every unit and its best list) and "
+                        "_replay.txt (one game told move by move)"),
+             Field("points", "Points per army", MODE, modes=ARMY_SIZES,
+                   help="With both, each size gets its own files: <prefix>_2000... and <prefix>_4000..."),
              Field("faction", "Only this faction", TEXT, "-f", help="Blank: all factions"),
-             Field("rounds", "Rounds of improving the lists", INT, "--rounds", help="Default 4"),
-             Field("foes", "Opponents per list and round", INT, "--foes", help="Default 30"),
+             Field("every_unit", "A list for every unit", FLAG, "--every-unit",
+                   help="Also finds the best list with each unit of a faction, so every unit "
+                        "that fits is tested. Takes hours for all factions"),
+             Field("rounds", "Rounds of improving the lists", INT, "--rounds",
+                   help="Default 4. More rounds find better lists; 12 for a long run"),
+             Field("foes", "Opponents per list and round", INT, "--foes",
+                   help="Default 30; 100 for a long run"),
              Field("games", "Final: games per pair of lists", INT, "-n", help="Default 20"),
+             Field("seed", "Seed", INT, "--seed", help="Default 1"),
+             Field("fresh", "Start over", FLAG, "--fresh",
+                   help="A stopped run otherwise goes on after its last finished round"),
+             Field("bin", "Build folder", DIR, "--bin",
+                   help="Blank: build (or build/Release) in the repository"),
+         ]),
+    Tool("survey_armies", SIM, "Survey army lists", "scripts/survey_armies.py", SCRIPT,
+         "Builds many legal army lists around every loadout and lets all of them play equally "
+         "often. No list is dropped or changed. Every list is played in four styles "
+         "(winning, damaging, surviving, balanced) against the same opponents, so styles, "
+         "units and loadouts can be compared. A stopped run goes on when you start it again.",
+         fields=[
+             Field("builds", "Finalists and panel tables", LIST, None, True,
+                   help="One .tsv file per line, as for 'Build and test armies'"),
+             Field("out", "Results prefix", TEXT, "-o", default="survey",
+                   help="Writes <prefix>_factions.csv, _units.csv, _loadouts.csv, _lists.csv, "
+                        "_lists.txt and _progress.pkl"),
+             Field("points", "Points per army", MODE, modes=ARMY_SIZES,
+                   help="With both, each size gets its own files: <prefix>_2000... and <prefix>_4000..."),
+             Field("faction", "Only this faction", TEXT, "-f", help="Blank: all factions"),
+             Field("lists", "Lists per loadout", INT, "--lists", help="Default 9"),
+             Field("opponents", "Opponents per list", INT, "--opponents",
+                   help="Default 30, each met once per play style. A finished run goes on when "
+                        "you start it again with a higher number"),
+             Field("fresh", "Start over", FLAG, "--fresh"),
              Field("seed", "Seed", INT, "--seed", help="Default 1"),
              Field("bin", "Build folder", DIR, "--bin",
                    help="Blank: build (or build/Release) in the repository"),

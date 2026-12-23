@@ -45,6 +45,25 @@ struct AIWeights {
     int directions = 10;          // ways to go besides towards objectives
 };
 
+// The same army played for different aims. Winning is the normal AI. Damaging cares less about
+// objectives and not about its losses, surviving weighs losses as much as kills, balanced is between.
+struct PlayStyle {
+    const char* name;
+    AIWeights weights;
+};
+inline const std::array<PlayStyle, 4>& play_styles() {
+    static const std::array<PlayStyle, 4> styles = [] {
+        std::array<PlayStyle, 4> s{{{"winning", {}}, {"damaging", {}}, {"surviving", {}}, {"balanced", {}}}};
+        s[1].weights.objective = 60;
+        s[1].weights.danger = 0;
+        s[2].weights.danger = 1;
+        s[3].weights.objective = 160;
+        s[3].weights.danger = 0.3;
+        return s;
+    }();
+    return styles;
+}
+
 class ArmyAI {
 public:
     static constexpr int TRIALS = 16;
