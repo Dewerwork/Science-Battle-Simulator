@@ -1202,18 +1202,19 @@ public:
         return picks_model(w) ? TAKEDOWN_STEP : w.has_rule(RuleId::Deadly) ? DEADLY_STEP : LAST_STEP;
     }
 
-    // Whether a Sergeant carries this weapon: the most common one of its kind in the unit,
-    // and any other that every model has.
-    static bool sergeant_has(UnitView unit, u8 weapon) {
-        if (!unit.has_rule(RuleId::Sergeant)) return false;
+    // How many Sergeants (two in a combined unit) use this weapon: they have the most common
+    // one of its kind in the unit, and any other that every model has.
+    static u8 sergeants_with(UnitView unit, u8 weapon) {
+        const u8 all = unit.unit->holders(RuleId::Sergeant, unit.alive_count());
+        if (!all) return 0;
         const Weapon& mine = unit.get_weapon(weapon);
         const u8 crew = unit.state->table.on ? unit.state->table.crew : unit.model_count();
-        if (mine.count >= crew) return true;
+        if (mine.count >= crew) return all;
         for (u8 i = 0; i < unit.weapon_count(); ++i) {
             const Weapon& w = unit.get_weapon(i);
-            if (i != weapon && w.is_melee() == mine.is_melee() && (w.count > mine.count || (w.count == mine.count && i < weapon))) return false;
+            if (i != weapon && w.is_melee() == mine.is_melee() && (w.count > mine.count || (w.count == mine.count && i < weapon))) return 0;
         }
-        return true;
+        return all;
     }
 
     // Chances of a hit and of an unsaved wound, for picking the better of two effects.
@@ -1328,9 +1329,9 @@ private:
 
     // Each model with a Takedown weapon picks its own target.
     void resolve_takedown(UnitView attacker, UnitView defender, const Weapon& w, u8 index, CombatType type,
-                          u8 distance, bool is_charge, u8 bearers, bool moved, bool sergeant, u8 slayers, CombatResult& result) {
+                          u8 distance, bool is_charge, u8 bearers, bool moved, u8 sergeants, u8 slayers, CombatResult& result) {
         for (u8 b = 0; b < bearers && !defender.is_out_of_action(); ++b) {
-            sergeant_attack_ = sergeant && b == 0;
+            sergeant_attack_ = b < sergeants;
             slayer_attack_ = b < slayers;
             const auto one = resolve_weapon_attack_phased(attacker, defender, w, index, type, distance, is_charge, 1, moved);
             result.wounds_dealt = static_cast<u16>(result.wounds_dealt + one.wounds_dealt);
@@ -2775,20 +2776,20 @@ public:
             u8 models_with_weapon = attacker.armed(i, models_shooting);
             if (models_with_weapon == 0) continue;
 
-            // Sergeant: one model's attacks with this profile get AP(+1).
-            const bool sergeant = sergeant_has(attacker, i);
+            // Sergeant: that model's attacks with this profile get AP(+1).
+            const u8 sergeants = std::min(models_with_weapon, sergeants_with(attacker, i));
             if (takedown) {
                 resolve_takedown(attacker, defender, w, i, CombatType::SHOOTING, static_cast<u8>(distance),
-                                 false, models_with_weapon, moved, sergeant, 0, result);
+                                 false, models_with_weapon, moved, sergeants, 0, result);
                 continue;
             }
-            if (sergeant && models_with_weapon > 1) {
+            if (sergeants && models_with_weapon > sergeants) {
                 resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::SHOOTING,
-                    static_cast<u8>(distance), false, static_cast<u8>(models_with_weapon - 1),
+                    static_cast<u8>(distance), false, static_cast<u8>(models_with_weapon - sergeants),
                     moved, volley.add());
-                models_with_weapon = 1;
+                models_with_weapon = sergeants;
             }
-            sergeant_attack_ = sergeant;
+            sergeant_attack_ = sergeants > 0;
             // Use phased weapon attack resolution
             resolve_weapon_attack_phased(
                 attacker, defender, w, i,
@@ -3006,22 +3007,22 @@ public:
                 continue;
             }
 
-            // Sergeant: one model's attacks with this profile get AP(+1).
-            const bool sergeant = sergeant_has(attacker, i);
+            // Sergeant: that model's attacks with this profile get AP(+1).
+            const u8 sergeants = std::min(models_with_weapon, sergeants_with(attacker, i));
             const u8 slayers = attacker.unit->some_models_only(RuleId::MeleeSlayer) ?
                 std::min(models_with_weapon, attacker.armed(i, attacker.bearers(RuleId::MeleeSlayer))) : u8(0);
             if (step == TAKEDOWN_STEP) {
                 resolve_takedown(attacker, defender, w, i, CombatType::MELEE, charge_distance,
-                                 is_charging, models_with_weapon, false, sergeant, slayers, result);
+                                 is_charging, models_with_weapon, false, sergeants, slayers, result);
                 continue;
             }
-            const u8 special = slayers ? slayers : u8(sergeant);
+            const u8 special = slayers ? slayers : sergeants;
             if (special && models_with_weapon > special) {
                 resolve_weapon_attack_phased(attacker, defender, w, i, CombatType::MELEE,
                     charge_distance, is_charging, static_cast<u8>(models_with_weapon - special), false, volley.add());
                 models_with_weapon = special;
             }
-            sergeant_attack_ = sergeant && !slayers;
+            sergeant_attack_ = sergeants && !slayers;
             slayer_attack_ = slayers > 0;
             // Use phased weapon attack resolution
             // For charging attacks, use charge_distance for rules like Reinforced/Guardian

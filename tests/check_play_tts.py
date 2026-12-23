@@ -43,10 +43,11 @@ def sample_list(name="Test Brothers"):
     """A list in the shape Army Forge serves: a combined unit, a Hero joined to it, a squad where
     one model has a tougher weapon team and two have shields, and a lone vehicle."""
     squad = [weapon("Heavy Rifle", 5, 1, 18, [("AP", 1)]), weapon("Strike", 5, 1)]
+    seer = {"type": "ArmyBookItem", "name": "Seer", "count": 1, "content": [rule("Caster", 1)]}
     return {"gameSystem": "gf", "name": name, "listPoints": 1045, "units": [
-        unit("s1", "bb", "Battle Brothers", 5, 130, 3, 3, [("Fearless", None)], squad, combined=True),
+        unit("s1", "bb", "Battle Brothers", 5, 130, 3, 3, [("Fearless", None)], squad + [seer], combined=True),
         unit("s2", "bb", "Battle Brothers", 5, 130, 3, 3, [("Fearless", None)],
-             [weapon("Heavy Rifle", 4, 1, 18, [("AP", 1)]), weapon("Strike", 5, 1), weapon("Flamer", 1, 1, 12, [("Blast", 3), ("Reliable", None)])],
+             [weapon("Heavy Rifle", 4, 1, 18, [("AP", 1)]), weapon("Strike", 5, 1), weapon("Flamer", 1, 1, 12, [("Blast", 3), ("Reliable", None)]), seer],
              combined=True, joinToUnit="s1", selectedUpgrades=[upgrade("bb", 5)]),
         unit("h1", "mb", "Master Brother", 1, 80, 3, 3, [("Hero", None), ("Tough", 3), ("Fearless", None)],
              [weapon("Hand Weapon", 1, 3), {"type": "ArmyBookItem", "name": "Jetpack", "count": 1, "content": [rule("Flying")]}],
@@ -91,7 +92,7 @@ def check_lists():
     army = forge.read("https://x/share?id=one", opener=opener_for({"one": sample_list()}))
     heads = [("+ " if u["joined"] else "") + u["head"] for u in army["units"]]
     assert heads == [
-        "Battle Brothers [10] Q3+ D3+ | 265pts | Fearless",
+        "Battle Brothers [10] Q3+ D3+ | 265pts | Fearless, 2x Caster(1)",
         "+ Master Brother [1] Q3+ D3+ | 90pts | Hero, Fearless, Flying, Tough(3)",
         "Support Brothers [3] Q4+ D4+ | 150pts | Fearless, Tough(3), 1x Tough(6), 2x Defense(3)",
         "Attack Walker [1] Q3+ D2+ | 410pts | Fearless, Fear(2), Tough(12)"], heads

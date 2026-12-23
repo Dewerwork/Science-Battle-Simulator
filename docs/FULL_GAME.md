@@ -123,6 +123,9 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   Run...) needs the squad and its Hero to have it, and only models with Quick Shot shoot after a
   Rush. A Caster Group and the Hero leading it are two casters. Marks, Buffs, Debuffs and spells can pick any
   legal friend or enemy.
+- **Combined units** have both squads' special models. Two models with Caster(1) are two casters,
+  each with its own tokens and its own try at every spell. Two Sergeants, Spell Accumulators, Spell
+  Drains, Stealth Buffs, Tags or Targets each do their own part too. Those models are removed last.
 - **Objectives.** Taken within 3" at the end of a round by a unit that isn't Shaken, kept
   after leaving, neutral while both sides are there. Most objectives after round 4 wins.
 

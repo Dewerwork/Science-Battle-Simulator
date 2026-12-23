@@ -377,9 +377,11 @@ private:
             if (f.out()) continue;
             f.state.spell_tokens = 0;
             for (int p = 0; p < f.kit->part_count; ++p) {
-                u8& tokens = f.own[size_t(p)].tokens;
-                tokens = static_cast<u8>(std::min(6, tokens + f.caster_level(p)));
-                f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens + tokens);
+                for (int c = 0; c < f.casters(p); ++c) {
+                    u8& tokens = f.own[size_t(p)].tokens[size_t(c)];
+                    tokens = static_cast<u8>(std::min(6, tokens + f.caster_level(p)));
+                    f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens + tokens);
+                }
             }
             if (!f.on_table()) continue;
             // A die for each of them; Honor Code does the same as Steadfast.
@@ -389,7 +391,7 @@ private:
                 f.state.rally();
                 say(name(i), " stops being Shaken");
             }
-            f.state.accumulator = static_cast<u8>(std::min(6, f.state.accumulator + f.value(RuleId::SpellAccumulator)));
+            f.state.accumulator = static_cast<u8>(std::min(6 * f.holders(RuleId::SpellAccumulator), f.state.accumulator + f.total(RuleId::SpellAccumulator)));
             if (!f.state.is_shaken() && (f.has(RuleId::PiercingGrowth) || f.has(RuleId::DefensiveGrowthAura) ||
                                          f.has(RuleId::FortifiedGrowth) || f.has(RuleId::PrecisionGrowth)))
                 f.state.growth = static_cast<u8>(std::min(4, f.state.growth + 1));
@@ -463,8 +465,8 @@ private:
             for (int p = 0; p < f.kit->part_count; ++p) {
                 f.own[size_t(p)].ravaged = false;
                 if (f.part(p).unit->has_rule(RuleId::CasterGroup)) {     // unspent tokens are lost
-                    f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - f.own[size_t(p)].tokens);
-                    f.own[size_t(p)].tokens = 0;
+                    f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - f.own[size_t(p)].tokens[0]);
+                    f.own[size_t(p)].tokens[0] = 0;
                 }
             }
         }
@@ -921,16 +923,12 @@ private:
         auto& f = at(i);
         const int target = plan.kind == Plan::CHARGE ? plan.foe : mind(i).best_volley(i, f.at, plan.kind == Plan::HOLD).foe[0];
         // "Once per activation" is for each model that has it: the squad's, and its Hero's.
-        const auto times = [&](RuleId id) {
-            int n = 0;
-            for (int p = 0; p < f.kit->part_count; ++p) n += f.alive[size_t(p)] && f.part(p).unit->has_rule(id);
-            return n;
-        };
+        const auto times = [&](RuleId id) { return f.holders(id); };
         for (int n = times(RuleId::Mend); n > 0; --n) mend(f);
         if (!f.state.resources.precision_used && f.has(RuleId::PrecisionTag))
-            f.state.resources.precision_used = place_tags(i, f.value(RuleId::PrecisionTag), &Fighter::precision_tags, target);
+            f.state.resources.precision_used = place_tags(i, f.total(RuleId::PrecisionTag), &Fighter::precision_tags, target);
         if (!f.state.resources.piercing_used && f.has(RuleId::PiercingTag))
-            f.state.resources.piercing_used = place_tags(i, f.value(RuleId::PiercingTag), &Fighter::piercing_tags, target);
+            f.state.resources.piercing_used = place_tags(i, f.total(RuleId::PiercingTag), &Fighter::piercing_tags, target);
         for (int n = times(RuleId::IndirectMark); n > 0; --n) {
             int best = -1;
             f64 top = 0;
@@ -946,12 +944,12 @@ private:
             say(name(i), " marks ", name(size_t(best)), " for Indirect shots");
         }
         if (f.has(RuleId::PrecisionTarget) && !f.state.resources.precision_used)
-            for (int n = f.value(RuleId::PrecisionTarget); n > 0; --n) {
+            for (int n = f.total(RuleId::PrecisionTarget); n > 0; --n) {
                 const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.precision_target; }, target);
                 if (g >= 0) at(size_t(g)).precision_target = f.state.resources.precision_used = true;
             }
         if (f.has(RuleId::PiercingTarget) && !f.state.resources.piercing_used)
-            for (int n = f.value(RuleId::PiercingTarget); n > 0; --n) {
+            for (int n = f.total(RuleId::PiercingTarget); n > 0; --n) {
                 const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.piercing_target; }, target);
                 if (g >= 0) at(size_t(g)).piercing_target = f.state.resources.piercing_used = true;
             }
@@ -970,7 +968,7 @@ private:
         }
         for (int n = times(RuleId::SpellDrain); n > 0; --n) {
             const int g = pick_enemy(i, 18, [](const Fighter& e) { return e.state.spell_tokens > 0; });
-            if (g >= 0 && !passes_test(size_t(g))) at(size_t(g)).take_tokens(2);
+            if (g >= 0 && !passes_test(size_t(g))) at(size_t(g)).drain(2);
         }
         for (int n = times(RuleId::FatigueDebuff); n > 0; --n) {
             const int g = pick_enemy(i, 18, [](const Fighter& e) { return !e.state.is_fatigued; }, plan.foe);
@@ -1009,32 +1007,34 @@ private:
     // Single-use Buffs go to a friend within 12", Marks and Debuffs to an enemy within 18".
     void hand_out(size_t i, const Unit& bearer, int target) {
         auto& f = at(i);
-        for (u8 k = 0; k < bearer.single_use_count; ++k) {
-            const size_t id = bearer.single_use[k];
-            const auto& rule = single_use_rules[id];
-            const u64 bit = u64(1) << id;
-            if (rule.on_enemy) {
-                // A mark is for attackers; a debuff hinders an enemy that still has to act.
-                const int g = pick_enemy(i, 18, [&](const Fighter& e) { return !(e.marks & bit); }, shared_by_attackers(id) ? target : -1);
-                if (g >= 0) at(size_t(g)).marks |= bit;
-                continue;
-            }
-            constexpr u32 SHOOTING = USE_SHOOT | USE_SHOOT_FAR | USE_RUSH_SHOT, FIGHTING = USE_MELEE | USE_CHARGE;
-            const bool attack = rule.used_by & (USE_ATTACK | SHOOTING | FIGHTING | USE_SLAY);
-            int best = -1;
-            f64 top = 0;
-            for (size_t j = 0; j < units().size(); ++j) {
-                const auto& g = at(j);
-                if (g.side != f.side || !g.on_table() || (g.buffs & bit)) continue;
-                if (!in_buff_range(f, g)) continue;
-                const auto type = g.kit->body.ai_type;
-                if ((rule.used_by & SHOOTING && type == AIType::Melee) || (rule.used_by & FIGHTING && type == AIType::Shooting)) continue;
-                f64 v = attack ? g.points() * (j == i ? 1.2 : g.done ? 0.3 : 1) : 1 + mind(j).expected_loss(j, g.at);
-                if (g.state.is_shaken()) v *= 0.2;
-                if (v > top) { top = v; best = int(j); }
-            }
-            if (best >= 0) at(size_t(best)).buffs |= bit;
+        for (u8 k = 0; k < bearer.single_use_count; ++k)
+            for (int n = std::min(bearer.single_use_by[k], f.state.alive_count); n > 0; --n) hand_out(i, bearer.single_use[k], target);
+    }
+    void hand_out(size_t i, size_t id, int target) {
+        auto& f = at(i);
+        const auto& rule = single_use_rules[id];
+        const u64 bit = u64(1) << id;
+        if (rule.on_enemy) {
+            // A mark is for attackers; a debuff hinders an enemy that still has to act.
+            const int g = pick_enemy(i, 18, [&](const Fighter& e) { return !(e.marks & bit); }, shared_by_attackers(id) ? target : -1);
+            if (g >= 0) at(size_t(g)).marks |= bit;
+            return;
         }
+        constexpr u32 SHOOTING = USE_SHOOT | USE_SHOOT_FAR | USE_RUSH_SHOT, FIGHTING = USE_MELEE | USE_CHARGE;
+        const bool attack = rule.used_by & (USE_ATTACK | SHOOTING | FIGHTING | USE_SLAY);
+        int best = -1;
+        f64 top = 0;
+        for (size_t j = 0; j < units().size(); ++j) {
+            const auto& g = at(j);
+            if (g.side != f.side || !g.on_table() || (g.buffs & bit)) continue;
+            if (!in_buff_range(f, g)) continue;
+            const auto type = g.kit->body.ai_type;
+            if ((rule.used_by & SHOOTING && type == AIType::Melee) || (rule.used_by & FIGHTING && type == AIType::Shooting)) continue;
+            f64 v = attack ? g.points() * (j == i ? 1.2 : g.done ? 0.3 : 1) : 1 + mind(j).expected_loss(j, g.at);
+            if (g.state.is_shaken()) v *= 0.2;
+            if (v > top) { top = v; best = int(j); }
+        }
+        if (best >= 0) at(size_t(best)).buffs |= bit;
     }
 
     // Is g close enough for f's "friendly unit within 12"" rules?
@@ -1125,15 +1125,17 @@ private:
         return sum;
     }
 
-    // The Hero and a Caster Group he leads are two casters, each with their own tokens.
+    // The Hero, a Caster Group he leads and both casters of a combined unit each have their own
+    // tokens and their own tries.
     void cast_spells(size_t i, int target) {
         auto& f = at(i);
         if (f.state.cast_window) return;
         f.state.cast_window = true;
         for (int p = f.kit->part_count - 1; p >= 0; --p)
-            if (!f.out() && f.caster_level(p)) cast_as(i, p, target);
+            for (int c = f.casters(p) - 1; c >= 0; --c)
+                if (!f.out() && c < f.casters(p) && f.caster_level(p)) cast_as(i, p, c, target);
     }
-    void cast_as(size_t i, int p, int target) {
+    void cast_as(size_t i, int p, int c, int target) {
         auto& f = at(i);
         const Unit* caster = f.part(p).unit;
         f.state.spells_attempted = 0;
@@ -1150,7 +1152,7 @@ private:
         bool amplifier = caster->has_rule(RuleId::SpellAmplifier);
         for (u8 w = 0; w < caster->weapon_count; ++w) amplifier |= caster->weapons[w].count && caster->weapons[w].has_rule(RuleId::SpellAmplifier);
         for (;;) {
-            int tokens = f.own[size_t(p)].tokens;
+            int tokens = f.own[size_t(p)].tokens[size_t(c)];
             for (size_t j : stores) tokens += at(j).state.accumulator;
             struct Choice { int spell = -1; std::vector<size_t> on; size_t from = 0; f64 value = 0; } best;
             for (u8 k = 0; k < book->spell_count; ++k) {
@@ -1181,13 +1183,14 @@ private:
                 at(j).state.accumulator = static_cast<u8>(at(j).state.accumulator - part);
                 due -= part;
             }
-            f.own[size_t(p)].tokens = static_cast<u8>(f.own[size_t(p)].tokens - due);
+            u8& mine = f.own[size_t(p)].tokens[size_t(c)];
+            mine = static_cast<u8>(mine - due);
             f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - due);
             const int bonus = amplifier + std::exchange(f.casting_buff, false) + (best.from != i) + meddling(i, spell.drain ? int(best.on[0]) : -1);
             const bool works = dice_.roll_d6() >= std::clamp(4 - bonus, 2, 6);
             say(name(i), " casts ", spell.name.view(), " on ", name(best.on[0]), works ? "" : ", which fails");
             if (works) for (size_t j : best.on) if (!at(j).out()) resolve_spell(spell, i, best.from, j, *caster);
-            if (!f.caster_level(p)) return;
+            if (c >= f.casters(p)) return;
         }
     }
 

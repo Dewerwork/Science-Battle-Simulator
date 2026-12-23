@@ -43,8 +43,8 @@ struct Fighter {
     bool casting_buff = false;     // +1 to its next casting roll
 
     // What the squad and its Hero each have or use for themselves.
-    struct Own { u8 tokens = 0; bool ravaged = false, takedown = false, shot = false; };
-    std::array<Own, 2> own{};      // state.spell_tokens is the sum of the tokens
+    struct Own { std::array<u8, 2> tokens{}; bool ravaged = false, takedown = false, shot = false; };
+    std::array<Own, 2> own{};      // state.spell_tokens is the sum of the tokens, kept per caster
 
     bool reserve = false;          // waiting to Ambush
     bool scout = false;            // set aside to deploy last
@@ -101,7 +101,20 @@ struct Fighter {
         for (int p = 0; p < kit->part_count; ++p) if (alive[size_t(p)]) v = std::max(v, int(part(p).unit->get_rule_value(id)));
         return v;
     }
-    // Spell tokens one part gets each round: Caster(X), or one for each model of a Caster Group.
+    // Models with a rule that one model of a squad has, two in a combined unit.
+    int holders(int p, RuleId id) const { return part(p).unit->holders(id, alive[size_t(p)]); }
+    int holders(RuleId id) const { return holders(0, id) + (kit->part_count > 1 ? holders(1, id) : 0); }
+    // The ratings of all of them together.
+    int total(RuleId id) const {
+        int sum = 0;
+        for (int p = 0; p < kit->part_count; ++p) sum += holders(p, id) * part(p).unit->get_rule_value(id);
+        return sum;
+    }
+    // Casters in one part. A combined unit can have two, each with its own tokens and tries.
+    int casters(int p) const {
+        return part(p).unit->has_rule(RuleId::CasterGroup) ? alive[size_t(p)] > 0 : std::min(2, holders(p, RuleId::Casting));
+    }
+    // Spell tokens each of them gets a round: Caster(X), or one for each model of a Caster Group.
     int caster_level(int p) const {
         const Unit& u = *part(p).unit;
         if (!alive[size_t(p)]) return 0;
@@ -112,14 +125,24 @@ struct Fighter {
     void sync_tokens() {
         for (const bool group : {true, false})
             for (int p = 0; p < kit->part_count; ++p) {
-                const int over = own[0].tokens + own[1].tokens - state.spell_tokens;
-                u8& mine = own[size_t(p)].tokens;
-                if (over > 0 && part(p).unit->has_rule(RuleId::CasterGroup) == group) mine = static_cast<u8>(mine - std::min<int>(mine, over));
+                if (part(p).unit->has_rule(RuleId::CasterGroup) != group) continue;
+                for (u8& mine : own[size_t(p)].tokens) {
+                    const int over = own[0].tokens[0] + own[0].tokens[1] + own[1].tokens[0] + own[1].tokens[1] - state.spell_tokens;
+                    if (over > 0) mine = static_cast<u8>(mine - std::min<int>(mine, over));
+                }
             }
     }
     void take_tokens(int n) {
         state.spell_tokens = static_cast<u8>(std::max(0, state.spell_tokens - n));
         sync_tokens();
+    }
+    // One of its casters, the one with the most tokens, loses n.
+    void drain(int n) {
+        u8* most = &own[0].tokens[0];
+        for (auto& o : own) for (u8& t : o.tokens) if (t > *most) most = &t;
+        n = std::min<int>(n, *most);
+        *most = static_cast<u8>(*most - n);
+        state.spell_tokens = static_cast<u8>(state.spell_tokens - n);
     }
     // A Hero uses its unit's Defense and rules when attacked, until the rest are dead.
     const Unit& target_unit() const {
@@ -189,10 +212,12 @@ public:
         // A dead caster's tokens are gone.
         int level = 0;
         for (int p = 0; p < f.kit->part_count; ++p) {
-            level += f.caster_level(p);
-            if (!f.alive[size_t(p)] && f.own[size_t(p)].tokens) {
-                f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - std::min(f.state.spell_tokens, f.own[size_t(p)].tokens));
-                f.own[size_t(p)].tokens = 0;
+            const int casters = f.casters(p);
+            level += casters * f.caster_level(p);
+            for (int c = casters; c < 2; ++c) {
+                u8& lost = f.own[size_t(p)].tokens[size_t(c)];
+                f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - std::min(f.state.spell_tokens, lost));
+                lost = 0;
             }
         }
         f.state.caster_value = static_cast<u8>(level);

@@ -85,7 +85,10 @@ are left have it.
 
 - A `*_units.json` made before December 22, 2026 has no `gear`, so its upgrade groups are
   combined freely and most of the loadouts can't really be built. Import again.
-- Any other rule from equipment that one model carries counts for its whole unit.
+- Any other rule from equipment that one model carries counts for its whole unit. Caster, Sergeant,
+  Spell Accumulator, Spell Drain, Stealth Buff and the Tags and Targets are the exception: a squad
+  has them on one model, and lists with combined squads say `2x Caster(1)` (`ONE_MODEL` in
+  `scripts/build_armies.py`).
 - Loadouts expanded before the Dec 22 2026 review gave one model's shield to the whole unit and
   left out Weapon Teams' Tough, and did not add up ratings. Import, run `opr_pipeline --fresh`
   and reduce again.

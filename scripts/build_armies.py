@@ -65,8 +65,17 @@ def doubled(weapons):
     return ", ".join(parts)
 
 
+# What one model of a squad can carry for itself, in all 48 army books (checked December 2026: Army
+# Forge never gives these to every model of a squad). Two combined squads have two such models. What
+# also helps the rest of the unit, such as an Aura, Banner or Musician, or counts at its highest
+# value, such as Fear(X), doesn't add up.
+ONE_MODEL = ("Caster", "Sergeant", "Spell Accumulator", "Spell Drain", "Stealth Buff",
+             "Precision Tag", "Piercing Tag", "Precision Target", "Piercing Target")
+
+
 def doubled_rules(rules):
-    """Combining two squads doubles the equipment that only some models carry, such as "1x Tough(3)"."""
+    """Combining two squads doubles the equipment that only some models carry: "1x Tough(3)", "Caster(1)"."""
+    rules = re.sub(rf"(^|, )((?:{'|'.join(ONE_MODEL)})(?:\([^)]*\))?)(?=,|$)", r"\g<1>1x \2", rules)
     return re.sub(r"(^|, )(\d+)x ", lambda m: f"{m[1]}{2 * int(m[2])}x ", rules)
 
 

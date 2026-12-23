@@ -109,7 +109,10 @@ inline u64 run_fingerprint(const std::vector<Unit>& units_a, const std::vector<U
             add(u.points_cost); add(u.quality); add(u.defense); add(u.model_count); add(u.total_wounds());
             add(u.shield_count); add(u.shield_defense);
             for (size_t i = 0; i < u.model_count; ++i) { add(u.models[i].tough); add(u.models[i].is_hero); }
-            for (const auto& c : u.carried) { add(static_cast<u64>(c.rule)); add(c.models); }
+            for (size_t i = 0; i < u.carried.size(); ++i) {      // the first three always, as in older files
+                const auto& c = u.carried[i];
+                if (i < 3 || c.models) { add(static_cast<u64>(c.rule)); add(c.models); }
+            }
             for (size_t i = 0; i < u.single_use_count; ++i) add(u.single_use[i]);
             rules(u);
             add(u.weapon_count);

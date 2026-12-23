@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 import army_games as ag
+from build_armies import doubled_rules
 
 ROOT = Path(__file__).resolve().parents[1]
 TYPES = ["Hordes", "Infantry", "Elites & cavalry", "Light vehicles & beasts", "Monsters & walkers", "Tanks & titans"]
@@ -164,11 +165,6 @@ def split_weapons(text):
 def doubled(weapons):
     return ", ".join(f"{2 * int(m[1])}x {m[2]}" if (m := re.match(r"(\d+)x (.*)", p)) else f"2x {p}"
                      for p in split_weapons(weapons))
-
-
-def doubled_rules(rules):
-    """Combining two squads doubles the equipment that only some models carry, such as "1x Tough(3)"."""
-    return re.sub(r"(^|, )(\d+)x ", lambda m: f"{m[1]}{2 * int(m[2])}x ", rules)
 
 
 def extra_wounds(rules, tough):
