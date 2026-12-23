@@ -13,16 +13,25 @@ The inputs are the .finalists.tsv tables that screen_sim writes: the finalists, 
    the rest are replaced by changed copies of them, and it starts again (--rounds).
 3. Final. The best list of each kind and faction plays every other one in new games.
 
+With --every-unit, each unit of a faction also gets lists that must hold it, improved for
+winning in the same way, and the best of them plays in the final too. So every unit that
+fits the points is tested in a good list. Takes hours for all factions; a stopped run goes
+on after its last finished round when started again with the same settings.
+
 Writes <output>.txt with the final lists (scripts/army_games.py can play them again), and
-the tables <output>_lists.csv, _units.csv, _matchups.csv and the game in _replay.txt.
+the tables <output>_lists.csv, _units.csv, _matchups.csv, _coverage.csv (every unit of every
+faction: in how many final lists it is, and how far its best one is behind the faction's
+best) and the game in _replay.txt.
 Lists follow OPR's army building limits. Needs the built program army_battles (--bin).
 """
 import argparse
 import csv
 import math
+import pickle
 import random
 import re
 import sys
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -182,6 +191,14 @@ def make_list(start, pool, kind, shape, lim, rnd, tries):
     return best
 
 
+def fits_alone(b, lim):
+    return b["points"] <= lim["largest"] and b["wounds"] <= lim["tough"]
+
+
+def list_name(l):
+    return f"{l['faction']}, {sum(b['points'] for b, _ in l['army'])} points, " + (f"with {l['must']}" if l["must"] else l["kind"])
+
+
 def key(army):
     return tuple(sorted((b["head"], b["weapons"]) for b, _ in army))
 
@@ -195,6 +212,16 @@ def as_text_list(name, faction, army):
             units.append(line(b, False))
             units += [line(h, True) for h, at in army if at == i]
     return dict(name=name, faction=faction, units=units)
+
+
+def room_for(unit, units, builds, lim, rnd):
+    """Puts a build of `unit` into the units of a list, which gives up others until it fits."""
+    build, units = rnd.choice(builds), list(units)
+    while units and (sum(b["points"] for b in units) + build["points"] > lim["points"]
+                     or sum(b["wounds"] for b in units) + build["wounds"] > lim["tough"]
+                     or sum(b["hero"] for b in units) + build["hero"] > lim["heroes"]):
+        units.pop(rnd.randrange(len(units)))
+    return units + [build]
 
 
 # --- Finding the best --------------------------------------------------------
@@ -214,6 +241,23 @@ def random_pairs(n, foes, rnd):
     return sorted(pairs)
 
 
+def coverage(final, results, books, lim):
+    """Per unit of every faction: how many final lists hold it, and its best one against the faction's best."""
+    rows = []
+    for faction, pool in sorted(books.items()):
+        mine = [(r["win"], l) for l, r in zip(final, results) if l["faction"] == faction]
+        best = max(win for win, _ in mine) if mine else None
+        for unit in sorted({b["unit"] for b in pool}):
+            having = [(win, l) for win, l in mine if any(b["unit"] == unit for b, _ in l["army"])]
+            if having:
+                win, l = max(having, key=lambda x: x[0])
+                rows.append([faction, unit, len(having), f"{win:.1f}", f"{best - win:.1f}", list_name(l), ""])
+            else:
+                fits = any(fits_alone(b, lim) for b in pool if b["unit"] == unit)
+                rows.append([faction, unit, 0, "", "", "", "in no final list" if fits else f"too big for {lim['points']} points"])
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("builds", nargs="+", help=".finalists.tsv tables: finalists and panel")
@@ -223,6 +267,8 @@ def main():
     ap.add_argument("--rounds", type=int, default=4, help="rounds of playing and changing the lists (default 4; 0: only the duels decide)")
     ap.add_argument("--foes", type=int, default=30, help="opponents per list and round (default 30)")
     ap.add_argument("-n", "--games", type=int, default=20, help="games per pair of lists in the final (default 20)")
+    ap.add_argument("--every-unit", action="store_true", help="also find the best list with each unit of a faction (takes hours for all factions)")
+    ap.add_argument("--fresh", action="store_true", help="start over instead of going on with a stopped run")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--bin", type=Path, default=ROOT / "build", help="build folder with army_battles")
     args = ap.parse_args()
@@ -237,29 +283,58 @@ def main():
     print(f"{sum(map(len, books.values()))} builds of {len(books)} factions, {args.points} points")
 
     per_shape = 2
-    lists = []                               # dicts: faction, kind, army, shape
-    for faction, pool in sorted(books.items()):
-        for kind in KINDS:
+    # The kinds every faction gets a list of, and the unit those lists must hold, if any.
+    wanted = [(faction, kind, None) for faction in sorted(books) for kind in KINDS]
+    with_unit = defaultdict(list)            # the builds of each unit that a list can hold
+    if args.every_unit:
+        for faction, pool in sorted(books.items()):
+            for b in pool:
+                if fits_alone(b, lim):
+                    with_unit[faction, b["unit"]].append(b)
+        wanted += [(faction, "winning", unit) for faction, unit in with_unit]
+
+    progress = Path(f"{args.output}_progress.pkl")
+    settings = (args.points, args.faction, args.rounds, args.foes, args.seed, args.every_unit, books)
+    saved = None
+    if progress.exists() and not args.fresh:
+        with open(progress, "rb") as f:
+            saved = pickle.load(f)
+        if saved["settings"] != settings:
+            print("The stopped run had other settings or builds: starting over")
+            saved = None
+
+    lists = []                               # dicts: faction, kind, must, army, shape
+    if saved:
+        lists, done = saved["lists"], saved["done"]
+        rnd.setstate(saved["random"])
+        print(f"Going on after round {done} of the stopped run", flush=True)
+    else:
+        done = 0
+        for faction, kind, must in wanted:
             seen = set()
             for shape in SHAPES * per_shape:
-                army = make_list([], pool, kind, shape, lim, rnd, 25)
+                start = [rnd.choice(with_unit[faction, must])] if must else []
+                army = make_list(start, books[faction], kind, shape, lim, rnd, 25)
                 if army and key(army) not in seen:
                     seen.add(key(army))
-                    lists.append(dict(faction=faction, kind=kind, shape=shape, army=army, first=True))
+                    lists.append(dict(faction=faction, kind=kind, must=must, shape=shape, army=army, first=True))
     if len(lists) < 2:
         sys.exit("Not enough builds for two legal lists.")
 
     def results(some, pairs, games, seed, **more):
-        texts = [as_text_list(f"{l['faction']}, {sum(b['points'] for b, _ in l['army'])} points, {l['kind']}", l["faction"], l["army"]) for l in some]
+        texts = [as_text_list(list_name(l), l["faction"], l["army"]) for l in some]
         rows, each = ag.play(exe, texts, pairs, games, seed, **more)
         return texts, rows, each
 
     def best_first(group):
         return sorted(group, key=lambda l: -l["fit"])
 
-    for number in range(args.rounds + 1):
+    speed = None
+    for number in range(done, args.rounds + 1):
         if args.rounds:
-            texts, rows, _ = results(lists, random_pairs(len(lists), args.foes, rnd), 4, args.seed + 100 * (number + 1))
+            pairs, began = random_pairs(len(lists), args.foes, rnd), time.time()
+            texts, rows, _ = results(lists, pairs, 4, args.seed + 100 * (number + 1))
+            speed = 4 * len(pairs) / max(0.1, time.time() - began)
             for l, r in zip(lists, ag.totals(texts, rows)):
                 l["fit"] = fitness(r, l["kind"])
                 l["win"] = r["win"]
@@ -268,28 +343,41 @@ def main():
                 l["fit"] = score([b for b, _ in l["army"]], l["kind"])
         groups = defaultdict(list)
         for l in lists:
-            groups[l["faction"], l["kind"]].append(l)
+            groups[l["faction"], l["kind"], l["must"]].append(l)
         if number == args.rounds:
             break
-        new = []
-        for (faction, kind), group in groups.items():
+        best = {}                            # the lists of each faction that won most, of any kind
+        if args.every_unit:
+            for faction in books:
+                best[faction] = sorted((l for l in lists if l["faction"] == faction), key=lambda l: -l["win"])[:3]
+        new, kept = [], 0
+        for (faction, kind, must), group in groups.items():
             keep = best_first(group)[:max(2, len(group) // 3)]
             seen = {key(l["army"]) for l in keep}
             new += keep
+            kept += len(keep)
             for _ in range(40):
                 if len(seen) >= max(4, len(SHAPES) * per_shape):
                     break
-                parent = rnd.choice(keep)
+                # Lists for winning can also learn from the faction's best ones.
+                learn = args.every_unit and kind == "winning" and rnd.random() < 1 / 3
+                parent = rnd.choice(best[faction] if learn else keep)
                 units = [b for b, _ in parent["army"]]
                 for b in rnd.sample(units, min(len(units), rnd.choice((1, 1, 2, 3)))):
                     units.remove(b)
+                if must and not any(b["unit"] == must for b in units):
+                    units = room_for(must, units, with_unit[faction, must], lim, rnd)
                 shape = rnd.choice(SHAPES)
                 army = make_list(units, books[faction], kind, shape, lim, rnd, 6)
                 if army and key(army) not in seen:
                     seen.add(key(army))
-                    new.append(dict(faction=faction, kind=kind, shape=shape, army=army, first=False))
-        print(f"Round {number + 1} of {args.rounds}: {len(lists)} lists played, {sum(l not in lists for l in new)} new ones")
+                    new.append(dict(faction=faction, kind=kind, must=must, shape=shape, army=army, first=False))
+        print(f"Round {number + 1} of {args.rounds}: {len(lists)} lists played, {len(new) - kept} new ones", flush=True)
         lists = new
+        partial = progress.with_suffix(".tmp")
+        with open(partial, "wb") as f:       # written aside first, so that stopping here leaves the old one whole
+            pickle.dump(dict(settings=settings, lists=lists, done=number + 1, random=rnd.getstate()), f)
+        partial.replace(progress)
 
     final = [best_first(group)[0] for group in groups.values()]
     unique = {}
@@ -299,12 +387,16 @@ def main():
     for l in final:
         assert not problems(l["army"], lim), l
     pairs = [(a, b) for a in range(len(final)) for b in range(a + 1, len(final))]
-    print(f"Final: {len(final)} lists, {len(pairs) * args.games:,} games")
+    print(f"Final: {len(final)} lists, {len(pairs) * args.games:,} games"
+          + (f", about {len(pairs) * args.games / speed / 60:.0f} minutes or less" if speed else ""), flush=True)
     texts, rows, each = results(final, pairs, args.games, args.seed + 7, replay=f"{args.output}_replay.txt")
     for text, l in zip(texts, final):
-        text |= {"faction name": l["faction"], "kind": l["kind"], "units": text["units"],
+        text |= {"faction name": l["faction"], "kind": l["kind"], "must hold": l["must"] or "", "units": text["units"],
                  "from": "duel results" if l["first"] else "improved in full games"}
-    report = ag.write_reports(args.output, texts, rows, each, ("faction name", "kind", "from"))
+    report = ag.write_reports(args.output, texts, rows, each, ("faction name", "kind", "must hold", "from"))
+    covered = coverage(final, ag.totals(texts, rows), books, lim)
+    ag.write_csv(f"{args.output}_coverage.csv", ["faction", "unit", "final lists with it", "win % of the best one", "behind the faction's best list by",
+                                                 "best list with it", "note"], covered)
     order = {r[0]: i for i, r in enumerate(report)}
     with open(f"{args.output}.txt", "w", encoding="utf-8") as f:
         for text in sorted(texts, key=lambda t: order[t["name"]]):
@@ -313,7 +405,10 @@ def main():
                 f.write(f"{'+ ' if u['joined'] else ''}{u['head']}\n{u['weapons']}\n")
             f.write("\n")
     ag.print_reports(report, 20)
-    print(f"\nWrote {args.output}.txt, _lists.csv, _units.csv, _matchups.csv and _replay.txt")
+    print(f"\n{sum(r[2] > 0 for r in covered)} of {len(covered)} units are in a final list, "
+          f"{sum(r[6].startswith('too big') for r in covered)} are too big for {args.points} points")
+    print(f"Wrote {args.output}.txt, _lists.csv, _units.csv, _matchups.csv, _coverage.csv and _replay.txt")
+    progress.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

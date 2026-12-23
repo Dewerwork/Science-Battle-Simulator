@@ -25,12 +25,21 @@ The inputs are `.finalists.tsv` tables from `screen_sim`. For the panel's own re
    stays, changed copies of them replace the rest, and it starts again (`--rounds`, default 4).
 3. **Final.** The best list of each kind and faction plays every other one in new games.
 
+The final lists hold only about half of all units, because a unit that is no strong pick
+drops out of the search. `--every-unit` ("A list for every unit" in the app) also searches the
+best list that must hold each unit of a faction, one search per unit that fits the points.
+Those lists play in the final too, and `_coverage.csv` then says for every unit how far its best
+list is behind the faction's best. With `--rounds 12 --foes 100` this takes hours for all
+factions. A stopped run goes on after its last finished round when started again with the same
+settings (`--fresh` starts over); the final itself starts again from its beginning.
+
 | File | Contents |
 |---|---|
 | `armies.txt` | the final lists, best first; `army_games.py` can play them again |
 | `armies_lists.csv` | per list: win rate, objectives, enemy destroyed, own army left |
 | `armies_units.csv` | per unit of each list: enemy points destroyed, share left, rounds on an objective |
 | `armies_matchups.csv` | every pairing |
+| `armies_coverage.csv` | every unit of every faction: how many final lists hold it, its best list, how far that is behind the faction's best |
 | `armies_replay.txt` | one game told move by move |
 
 `scripts/army_games.py lists.txt -o games` plays lists you already have, for example from

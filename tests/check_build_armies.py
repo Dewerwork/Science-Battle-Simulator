@@ -100,6 +100,31 @@ def main():
         wins = [float(r["winning: win % (draws count half)"]) for r in rows]
         assert len(rows) == len(lists) > 2 and wins == sorted(wins, reverse=True) and abs(sum(wins) / len(wins) - 50) < 0.1, wins
         assert "Round 4" in (tmp / "one_replay.txt").read_text(encoding="utf-8")
+
+        # Every unit that fits is in a list, and a stopped run ends like one that wasn't stopped.
+        args = [ROOT / "scripts/build_armies.py", tmp / "f.tsv", "--every-unit", "--rounds", "2", "--foes", "4", "-n", "2"]
+        run(sys.executable, *args, "--bin", battles.parent, "-o", tmp / "whole")
+        assert not (tmp / "whole_progress.pkl").exists()
+        stop = ("import sys, army_games, build_armies\n"
+                "play, calls = army_games.play, []\n"
+                "def stopping(*a, **k):\n"
+                "    calls.append(1)\n"
+                "    if len(calls) == 2: sys.exit(9)\n"
+                "    return play(*a, **k)\n"
+                "army_games.play = stopping\n"
+                "build_armies.main()\n")
+        rest = [str(a) for a in args[1:]] + ["--bin", str(battles.parent), "-o", str(tmp / "stopped")]
+        p = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r})\n{stop}", *rest], capture_output=True, text=True)
+        assert p.returncode == 9 and (tmp / "stopped_progress.pkl").exists(), p.stderr
+        assert "Going on after round 1" in run(sys.executable, *args, "--bin", battles.parent, "-o", tmp / "stopped")
+        for end in (".txt", "_lists.csv", "_units.csv", "_matchups.csv", "_coverage.csv"):
+            assert (tmp / f"whole{end}").read_bytes() == (tmp / f"stopped{end}").read_bytes(), f"{end} differs after a stop"
+        for l in army_games.read_lists([tmp / "whole.txt"]):
+            check(l["name"], l["units"], 2000)
+        with open(tmp / "whole_coverage.csv", encoding="utf-8", newline="") as f:
+            covered = list(csv.DictReader(f))
+        missing = [r["unit"] for r in covered if r["final lists with it"] == "0" and not r["note"].startswith("too big")]
+        assert covered and not missing, missing
     print(len(lists), "legal lists")
 
 
