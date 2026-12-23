@@ -27,6 +27,7 @@ struct ArmyUnit {
         const Unit* unit = nullptr;       // the whole body's models and weapons, but only this part's armed
         u8 first = 0, count = 0;          // its models
         int advance = 6, rush = 12, charge = 12;
+        u8 move_buffs = 0;                // Buffs it hands out, a bit per army_detail::move_buffs
     };
     Unit body;                            // what enemies attack
     std::array<std::unique_ptr<Unit>, 2> owned;
@@ -47,6 +48,15 @@ struct ArmyUnit {
         return false;
     }
     bool every_part_has(RuleId id) const { return !any_part([&](const Unit& u) { return !u.has_rule(id); }); }
+    // Models with this rule at the start of the game.
+    int bearers(RuleId id) const {
+        int n = 0;
+        for (int p = 0; p < part_count; ++p) {
+            const auto& part = parts[size_t(p)];
+            if (part.unit->has_rule(id)) n += part.unit->bearers(id, part.count);
+        }
+        return n;
+    }
 };
 
 namespace army_detail {
@@ -72,6 +82,29 @@ inline std::vector<std::string> items(const std::string& text) {
     return out;
 }
 
+// "2x Impact(3)" (two of the models have it) and "Impact(3)" are the same rule.
+inline std::string without_count(const std::string& rule) {
+    size_t n = 0;
+    while (n < rule.size() && std::isdigit(static_cast<unsigned char>(rule[n]))) ++n;
+    return n && rule.compare(n, 2, "x ") == 0 ? rule.substr(n + 2) : rule;
+}
+
+// Buffs that make a friendly unit move further. A duel gives them to their bearer for good, so
+// here they are taken out of the rules and handed out one activation at a time.
+enum MoveBuff : u8 { SPEED_BUFF = 1, RAPID_RUSH_BUFF = 2, RAPID_ADVANCE_BUFF = 4, SWIFT_BUFF = 8 };
+inline constexpr std::array<const char*, 4> move_buffs{"Speed Buff", "Rapid Rush Buff", "Rapid Advance Buff", "Swift Buff"};
+inline u8 take_move_buffs(LoadoutLines& lines) {
+    u8 found = 0;
+    std::string rest;
+    for (const auto& r : items(rules_of(lines.header))) {
+        const auto it = std::find(move_buffs.begin(), move_buffs.end(), without_count(r));
+        if (it != move_buffs.end()) found = static_cast<u8>(found | 1u << (it - move_buffs.begin()));
+        else rest += (rest.empty() ? "" : ", ") + r;
+    }
+    if (found) lines.header = lines.header.substr(0, lines.header.rfind('|') + 1) + " " + rest;
+    return found;
+}
+
 inline u64 hash(const LoadoutLines& lines, u64 h) {   // FNV-1a
     for (const std::string* text : {&lines.faction, &lines.header, &lines.weapons}) {
         for (unsigned char c : *text) h = (h ^ c) * 1099511628211ull;
@@ -83,14 +116,19 @@ inline u64 hash(const LoadoutLines& lines, u64 h) {   // FNV-1a
 inline Unit parse(const LoadoutLines& lines) {
     auto u = lines.parse();
     if (!u) throw std::runtime_error("can't read this unit: " + lines.header);
+    if (!u->input_issue.view().empty())
+        throw std::runtime_error("can't play this unit (" + std::string(u->input_issue.view()) + "): " + lines.header);
+    if (u->has_rule(RuleId::Spawn) || u->has_rule(RuleId::Split))      // new units in the middle of a game
+        throw std::runtime_error("can't play this unit (Spawn and Split aren't supported): " + lines.header);
     return *u;
 }
 
-// An aura covers the model's whole unit, so a Hero and the squad it joins share theirs.
+// An aura covers the model's whole unit, so a Hero and the squad it joins share theirs. So do
+// the Musician and the Banner ("this model and its unit").
 inline LoadoutLines with_auras_of(LoadoutLines own, const LoadoutLines& other) {
     const auto mine = items(rules_of(own.header));
     for (const auto& r : items(rules_of(other.header)))
-        if (r.ends_with(" Aura") && std::find(mine.begin(), mine.end(), r) == mine.end()) own.header += ", " + r;
+        if ((r.ends_with(" Aura") || without_count(r) == "Musician" || without_count(r) == "Banner") && std::find(mine.begin(), mine.end(), r) == mine.end()) own.header += ", " + r;
     return own;
 }
 
@@ -104,7 +142,8 @@ inline void set_moves(ArmyUnit::Part& p) {
 
 inline void read_table_rules(ArmyUnit& u, const LoadoutLines& lines, size_t first_weapon, bool is_body) {
     bool all_ignore_cover = false;
-    for (const auto& r : items(rules_of(lines.header))) {
+    for (const auto& item : items(rules_of(lines.header))) {
+        const std::string r = without_count(item);
         if (r.starts_with("Transport(")) u.transport = std::max(u.transport, std::stoi(r.substr(10)));
         all_ignore_cover |= r.starts_with("Ignores Cover");
         if (r == "Grounded Defense" || r == "Grounded Defense Aura") u.grounded_defense |= is_body;
@@ -112,11 +151,23 @@ inline void read_table_rules(ArmyUnit& u, const LoadoutLines& lines, size_t firs
     }
     for (size_t w = first_weapon; w < u.body.weapon_count; ++w)
         if (u.body.weapons[w].has_rule(RuleId::Indirect)) u.indirect |= 1u << w;
-    // The parser keeps no trace of Ignores Cover, so match the profiles by name.
-    for (const auto& item : items(lines.weapons)) {
-        if (item.find("Ignores Cover") == item.npos) continue;
-        for (size_t w = first_weapon; w < u.body.weapon_count; ++w)
-            if (item.find(u.body.weapons[w].name.view()) != item.npos) u.ignores_cover |= 1u << w;
+    // The parser keeps no trace of Ignores Cover, so find the weapon each item of the list became.
+    if (lines.weapons.find("Ignores Cover") != lines.weapons.npos) {
+        u32 taken = 0;
+        for (const auto& item : items(lines.weapons)) {
+            const Unit alone = parse({lines.faction, lines.header, item});
+            for (u8 k = 0; k < alone.weapon_count; ++k) {
+                const Weapon& mine = alone.weapons[k];
+                for (size_t w = first_weapon; w < u.body.weapon_count; ++w) {
+                    const Weapon& other = u.body.weapons[w];
+                    if ((taken >> w & 1) || other.name.view() != mine.name.view() || other.range != mine.range || other.attacks != mine.attacks ||
+                        other.ap != mine.ap || other.count != mine.count || other.rule_count != mine.rule_count) continue;
+                    taken |= 1u << w;
+                    if (item.find("Ignores Cover") != item.npos) u.ignores_cover |= 1u << w;
+                    break;
+                }
+            }
+        }
     }
     if (all_ignore_cover)
         for (size_t w = first_weapon; w < u.body.weapon_count; ++w) u.ignores_cover |= 1u << w;
@@ -128,13 +179,15 @@ inline void read_table_rules(ArmyUnit& u, const LoadoutLines& lines, size_t firs
 inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* hero = nullptr) {
     using namespace army_detail;
     ArmyUnit out;
-    const LoadoutLines own = hero ? with_auras_of(squad, *hero) : squad;
+    LoadoutLines own = hero ? with_auras_of(squad, *hero) : squad;
+    const u8 squad_buffs = take_move_buffs(own);
     out.owned[0] = std::make_unique<Unit>(parse(own));
     out.body = *out.owned[0];
     const u8 squad_models = out.body.model_count, squad_weapons = out.body.weapon_count;
     out.points = out.body.points_cost;
-    out.id = hash(own, hash(hero ? *hero : LoadoutLines{}, 14695981039346656037ull));
+    out.id = hash(hero ? with_auras_of(squad, *hero) : squad, hash(hero ? *hero : LoadoutLines{}, 14695981039346656037ull));
     out.parts[0] = {out.owned[0].get(), 0, squad_models};
+    out.parts[0].move_buffs = squad_buffs;
     read_table_rules(out, own, 0, true);
     // Room in a transport: 1 for each Tough(1) model or Hero up to Tough(6), 3 up to Tough(3).
     const auto space = [](const Unit& u) {
@@ -148,7 +201,8 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
     };
     out.size = space(out.body);
     if (hero) {
-        const LoadoutLines other = with_auras_of(*hero, squad);
+        LoadoutLines other = with_auras_of(*hero, squad);
+        const u8 hero_buffs = take_move_buffs(other);
         out.owned[1] = std::make_unique<Unit>(parse(other));
         Unit& h = *out.owned[1];
         if (squad_models + h.model_count > int(MAX_MODELS_PER_UNIT) || squad_weapons + h.weapon_count > int(out.body.weapons.size()))
@@ -164,6 +218,7 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
         out.body.max_range = std::max(out.body.max_range, lone.max_range);
         out.points += lone.points_cost;
         out.parts[1] = {&h, squad_models, lone.model_count};
+        out.parts[1].move_buffs = hero_buffs;
         out.part_count = 2;
         for (auto& part : out.owned) {        // same models and weapons everywhere, so indexes always agree
             part->models = out.body.models;

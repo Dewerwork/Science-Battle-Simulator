@@ -436,6 +436,287 @@ struct ArmyScenarios {
         CHECK(s.free_spot(mine(), {10, 18 - mine().radius - theirs().radius - 1.1}));
     }
 
+    // A squad and a Hero with different rules.
+    void joined(const LoadoutLines& squad, const LoadoutLines& hero, const Lines& foes) {
+        std::vector<ArmyUnit> mine_;
+        mine_.push_back(make_army_unit(squad, &hero));
+        set(std::move(mine_), army(foes));
+    }
+    template <class F> f64 average(int tries, F once) {
+        const auto start = game->s_.units;
+        f64 sum = 0;
+        for (int t = 0; t < tries; ++t) {
+            game->s_.units = start;
+            sum += once();
+        }
+        game->s_.units = start;
+        return sum / tries;
+    }
+
+    void hero_rules() {
+        const auto grunts = unit(5, "Fearless", "5x CCW (A1)");
+        const Lines foes = {unit(10, "Fearless", "10x CCW (A1)")};
+        // Everyone needs a rule that decides how the unit deploys or moves.
+        for (const std::string rule : {"Scout", "Vanguard", "Teleport", "Ambush", "Bounding", "Speed Feat", "Hit & Run"}) {
+            for (const bool both : {false, true}) {
+                joined(both ? unit(5, rule, "5x CCW (A1)") : grunts, unit(1, "Hero, " + rule, "CCW (A1)"), foes);
+                auto& f = mine();
+                const RuleId id = rule == "Scout" ? RuleId::Scout : rule == "Vanguard" ? RuleId::Fanatic : rule == "Teleport" ? RuleId::Teleport :
+                    rule == "Ambush" ? RuleId::Ambush : rule == "Bounding" ? RuleId::Bounding : rule == "Speed Feat" ? RuleId::SpeedFeatAura : RuleId::HitAndRun;
+                CHECK(f.has(id) && f.all_have(id) == both);
+                if (rule == "Teleport") CHECK(ArmyBattle::extra_inches(f, 0)[1] == (both ? 6 : 0));
+                if (rule == "Bounding") CHECK(ArmyBattle::free_steps(f) == both);
+                if (rule == "Ambush") CHECK(f.all(ArmyBattle::ambushes) == both);
+                if (rule == "Speed Feat") CHECK(ArmyState::advance_of(f) == (both ? 8 : 6));
+                if (rule != "Hit & Run") continue;
+                f.at = {36, 10};
+                game->escape(0, true);
+                CHECK(f.state.escaped == both && f.state.moved_before == both && !f.state.moved);   // not its own activation
+            }
+        }
+        // Only the Hero has Quick Shot, so only he shoots after a Rush.
+        joined(unit(10, "Fearless", "10x 24\" Gun (A9)"), unit(1, "Hero, Quick Shot", "24\" Pistol (A4)"), {unit(1, "Tough(200)", "CCW (A1)")});
+        theirs().at = {10, 25};
+        const auto volley = game->ai_[0].best_volley(0, mine().at, false, true);
+        CHECK(volley.foe[0] == int(foe()) && volley.weapons[0] == 2);
+        CHECK(about(average(4000, [&] { game->shoot(0, true, true); return 200. - theirs().left; }), 1, 0.06));
+        // The Musician and the Banner are for the unit they are in.
+        joined(unit(5, "Musician, Banner", "5x CCW (A1)"), unit(1, "Hero", "CCW (A1)"), foes);
+        CHECK(ArmyState::advance_of(mine()) == 7 && ArmyState::rush_of(mine()) == 13);
+        joined(grunts, unit(1, "Hero, Musician, Banner", "CCW (A1)"), foes);
+        CHECK(ArmyState::advance_of(mine()) == 7);
+        CHECK(about(average(4000, [&] { game->morale(0, foe(), false); return f64(mine().state.is_shaken()); }), 0, 0.001));   // nobody fell
+        CHECK(mine().target_unit().has_rule(RuleId::Banner));
+        // Steadfast: most models, and Reanimation: all of them, Shaken or not.
+        joined(unit(5, "Steadfast", "5x CCW (A1)"), unit(1, "Hero", "CCW (A1)"), foes);
+        CHECK(mine().most_have(RuleId::Steadfast));
+        joined(grunts, unit(1, "Hero, Steadfast", "CCW (A1)"), foes);
+        CHECK(!mine().most_have(RuleId::Steadfast));
+        set(army({unit(5, "Reanimation", "5x CCW (A1)")}), army(foes));
+        game->inflict(foe(), 0, 3);
+        mine().wounded = false;
+        mine().state.become_shaken();
+        CHECK(about(average(3000, [&] { game->activate(0); return f64(mine().left); }), 3, 0.06));
+    }
+
+    void each_part() {
+        const Lines wall = {unit(1, "Tough(200)", "CCW (A1)")};
+        // Ravage, Takedown Strike and Hazardous belong to the models that have them.
+        joined(unit(4, "Ravage(3)", "4x CCW (A1)"), unit(1, "Hero, Ravage(6)", "CCW (A1)"), wall);
+        const auto hit = [&] {
+            game->strikes(0, foe(), [&](UnitView x, UnitView y, u8 step) { return game->combat_.resolve_melee_phased(x, y, false, 0, WeaponFilter::ALL, 0, false, step); });
+            return 200. - theirs().left;
+        };
+        CHECK(about(average(6000, hit), 18 / 6. + 5 * 0.25, 0.08));
+        joined(unit(4, "Tough(3)", "4x CCW (A1)"), unit(1, "Hero, Tough(6)", "24\" Plas (A60, Hazardous)"), wall);
+        theirs().at = {10, 25};
+        mine().wounded = false;
+        game->shoot(0, false, false);
+        CHECK(mine().alive[0] == 4 && mine().alive[1] == 0 && mine().left == 12);
+        CHECK(theirs().destroyed == 0);                                  // its own doing
+        // Retaliate and Self-Destruct, by the part that has them.
+        joined(unit(5, "Fearless", "5x CCW (A1)"), unit(1, "Hero, Tough(3), Self-Destruct(30)", "CCW (A1)"), wall);
+        const f64 blast = average(3000, [&] {
+            theirs().state.is_fatigued = true;
+            game->fight(0, foe(), 5);
+            CHECK(mine().alive[1] == 0 && mine().alive[0] >= 4);
+            return 200. - theirs().left;
+        });
+        CHECK(about(blast, 6 * 0.25 + 30 * 0.5, 0.3));
+        // Crossing Attack rolls X dice for every model that has it.
+        set(army({unit(3, "Flying, Tough(3), Crossing Attack(4)", "3x CCW (A1)")}), army(wall));
+        theirs().at = {10, 18};
+        CHECK(about(average(4000, [&] { game->travel(0, {10, 26}); return 200. - theirs().left; }), 2, 0.07));
+        // One try for each Spotter, and Vengeance for each model with it.
+        set(army({unit(6, "3x Precision Spotter", "6x CCW (A1)")}), army(wall));
+        CHECK(about(average(3000, [&] { game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0}); return f64(theirs().precision_spots); }), 1.5, 0.06));
+        joined(unit(5, "Vengeance", "5x CCW (A1)"), unit(1, "Hero", "CCW (A1)"), wall);
+        game->inflict(foe(), 0, 6);
+        CHECK(mine().out() && theirs().state.resources.vengeance == 5);
+    }
+
+    void order_in_melee() {
+        // Counter-Attack doesn't help a Fatigued or Shaken unit, nor does Brace.
+        for (const std::string state : {"ready", "tired", "shaken"}) {
+            set(army({unit(5, "Fearless", "5x Blade (A40, AP(4))")}), army({unit(5, "Counter-Attack", "5x Blade (A40, AP(4))")}));
+            if (state == "tired") theirs().state.is_fatigued = true;
+            if (state == "shaken") theirs().state.become_shaken();
+            game->fight(0, foe(), 5);
+            CHECK(mine().out() == (state == "ready") && theirs().out() != mine().out());
+            // Whoever struck is Fatigued, whoever didn't is not.
+            CHECK((state == "ready" ? theirs() : mine()).state.is_fatigued);
+        }
+        set(army({unit(5, "Fearless", "5x Blade (A1)")}), army({unit(5, "Fearless", "5x Pike (A40, AP(4), Counter)")}));
+        game->fight(0, foe(), 5);
+        CHECK(mine().out() && theirs().state.is_fatigued);
+        for (const bool tired : {false, true}) {
+            set(army({unit(1, "Tough(100), Impact(12)", "CCW (A1)", "Q6+ D2+")}), army({unit(1, "Tough(200), Brace(12)", "CCW (A1)", "Q6+ D6+")}));
+            theirs().state.is_fatigued = tired;
+            const f64 dealt = average(4000, [&] { game->fight(0, foe(), 5); return 200. - theirs().left; });
+            CHECK(about(dealt, (tired ? 10 * 5. / 6 : 0) + 5. / 36, 0.2));
+        }
+        // What is left of Brace counts against the Hero's Impact, too.
+        joined(unit(1, "Impact(2), Tough(50)", "CCW (A1)", "Q6+ D2+"), unit(1, "Hero, Impact(6), Tough(6)", "CCW (A1)", "Q6+ D2+"), {unit(1, "Tough(200), Brace(5)", "CCW (A1)", "Q6+ D6+")});
+        CHECK(about(average(6000, [&] { game->fight(0, foe(), 5); return 200. - theirs().left; }), 3 * 25. / 36 + 2 * 5. / 36, 0.08));
+        // The unit that took more wounds tests, even when nobody is left on the other side.
+        set(army({unit(10, "Tough(3)", "10x Sword (A6, AP(4))")}), army({unit(1, "Deathstrike(6)", "CCW (A1)")}));
+        const f64 shaken = average(4000, [&] { game->fight(0, foe(), 5); CHECK(theirs().out()); return f64(mine().state.is_shaken()); });
+        CHECK(shaken > 0.3 && shaken < 0.5);                              // 3 wounds against 1, and a failed 4+
+    }
+
+    void tests_and_debuffs() {
+        set(army({unit(5, "Dangerous Terrain Debuff", "5x CCW (A1)"), unit(1, "Tough(6)", "CCW (A1)")}), army({unit(1, "Tough(30), Immobile", "CCW (A1)")}));
+        theirs().at = {10, 22};
+        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        CHECK(theirs().state.modifiers.has_rule(RuleId::DangerousTerrainDebuff));
+        CHECK(about(average(3000, [&] { game->activate(foe()); return 30. - theirs().left; }), 5, 0.12));
+        // The AI sees a minefield on its way.
+        wall(5, 14, 15, 16, Terrain::DANGEROUS);
+        CHECK(game->s_.dangerous_way(mine(0), {10, 20}) && !game->s_.dangerous_way(mine(0), {10, 12}) && !game->s_.dangerous_way(mine(1), {22, 20}));
+        // Tests forced by a rule use every Morale rule; Shaken units fail them.
+        set(army({unit(5, "Courage", "5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        CHECK(about(average(6000, [&] { return f64(game->passes_test(foe())); }), 0.75, 0.03));
+        const f64 usual = average(6000, [&] { return f64(game->passes_test(0)); });
+        CHECK(usual > 0.45);
+        mine().state.morale_penalty = true;
+        CHECK(average(6000, [&] { return f64(game->passes_test(0)); }) < usual - 0.1);
+        mine().state.become_shaken();
+        CHECK(average(100, [&] { return f64(game->passes_test(0)); }) == 0);
+        // Rounds with an objective are counted once, however many it holds.
+        set(army({unit(1, "Tough(24)", "CCW (A1)")}), army({unit(1, "Tough(3)", "CCW (A1)")}));
+        game->s_.table.objectives = {{36, 24}, {36, 27}};
+        game->s_.owner = {-1, -1};
+        mine().at = {36, 25};
+        game->s_.score_objectives();
+        CHECK(game->s_.owner[0] == 0 && game->s_.owner[1] == 0 && mine().held == 1);
+    }
+
+    void move_buffs() {
+        for (const auto& [buff, advance, rush, charge] : {std::tuple{"Speed Buff", 8, 16, 16}, std::tuple{"Rapid Rush Buff", 6, 18, 12}, std::tuple{"Rapid Advance Buff", 10, 12, 12}}) {
+            set(army({unit(1, std::string("Tough(3), ") + buff, "CCW (A1)"), unit(10, "Fearless", "10x CCW (A1)", "Q4+ D4+", 300)}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+            mine(1).at = {18, 10};
+            CHECK(ArmyState::advance_of(mine(0)) == 6 && ArmyState::rush_of(mine(0)) == 12);     // not for its bearer alone
+            game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+            CHECK(ArmyState::advance_of(mine(1)) == advance && ArmyState::rush_of(mine(1)) == rush && ArmyState::charge_of(mine(1), theirs()) == charge);
+            const Plan go{Plan::ADVANCE, {18, 12}, -1, 0}, run{Plan::RUSH, {18, 14}, -1, 0};
+            game->activate(1, &go);
+            CHECK(ArmyState::advance_of(mine(1)) == 6 && (mine(1).move_buffs != 0) == (rush == 18));
+            game->activate(1, &run);
+            CHECK(!mine(1).move_buffs);
+        }
+        set(army({unit(1, "Tough(3), Swift Buff", "CCW (A1)"), unit(10, "Slow", "10x CCW (A1)", "Q4+ D4+", 50)}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        mine(1).at = {18, 10};
+        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        CHECK(!mine(0).move_buffs && ArmyState::advance_of(mine(1)) == 6 && ArmyState::rush_of(mine(1)) == 12);
+        // Increased Shooting Range Mark: the AI knows what is in reach.
+        set(army({unit(1, "Tough(3), Increased Shooting Range Mark", "CCW (A1)"), unit(10, "Fearless", "10x 12\" Gun (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        mine(1).at = {18, 10};
+        theirs().at = {14, 27};
+        CHECK(game->ai_[0].best_volley(1, mine(1).at, true).foe[0] < 0);
+        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        CHECK(game->ai_[0].best_volley(1, mine(1).at, true).foe[0] == int(foe()));
+        CHECK(average(2000, [&] { game->shoot(1, false, false); return 5. - theirs().left; }) > 1);
+        // A Buff covers both targets of one shooting action.
+        set(army({unit(1, "Tough(3)", "24\" Gun (A40), 24\" Cannon (A40, AP(4), Deadly(6))")}), army({unit(1, "Tough(200)", "CCW (A1)", "Q4+ D6+"), unit(1, "Tough(200)", "CCW (A1)", "Q4+ D2+", 300)}));
+        theirs(0).at = {10, 25};
+        theirs(1).at = {20, 22};
+        for (size_t id = 0; id < single_use_rules.size(); ++id) if (single_use_rules[id].grants == RuleId::PrecisionShooterBuff) mine().buffs = u64(1) << id;
+        CHECK(mine().buffs);
+        f64 first = 0;
+        const f64 second = average(3000, [&] {
+            const Volley v = game->ai_[0].best_volley(0, mine().at, true);
+            CHECK(v.foe[1] >= 0);
+            game->shoot(0, false, false);
+            CHECK(!mine().buffs);
+            first += (200. - theirs(0).left) / 3000;
+            return 200. - theirs(1).left;
+        });
+        CHECK(about(first, 40 * 4. / 6 * 5 / 6, 0.6) && about(second, 40 * 4. / 6 * 5 / 6 * 6, 3));
+    }
+
+    void casters() {
+        // A Caster Group counts its own models, and the Hero with it is a caster of his own.
+        const auto coven = unit(5, "Caster Group", "5x CCW (A1)"), mage = unit(1, "Hero, Tough(3), Caster(2)", "CCW (A1)");
+        joined(coven, mage, {unit(5, "Fearless", "5x CCW (A1)")});
+        game->start_round(0);
+        CHECK(mine().own[0].tokens == 5 && mine().own[1].tokens == 2 && mine().state.spell_tokens == 7);
+        mine().take_tokens(6);
+        CHECK(mine().own[0].tokens == 0 && mine().own[1].tokens == 1 && mine().state.spell_tokens == 1);
+        game->end_round();
+        game->start_round(0);
+        CHECK(mine().own[0].tokens == 5 && mine().own[1].tokens == 3);
+        game->end_round();
+        CHECK(mine().state.spell_tokens == 3);
+        const auto& tough = mine().kit->body.models[5].tough;
+        while (mine().state.models[5].is_alive()) mine().state.apply_wound_to_model(5, tough);
+        game->s_.refresh(mine());
+        CHECK(mine().state.spell_tokens == 0 && mine().state.caster_value == 5);
+        game->start_round(0);
+        CHECK(mine().state.spell_tokens == 5);
+
+        // Only spells that say so need line of sight.
+        int seen = 0, blind = 0, marks = 0;
+        auto& registry = SpellRegistry::instance();
+        set(army({unit(1, "Tough(6), Caster(3)", "CCW (A1)"), unit(10, "Tough(6)", "10x 24\" Gun (A2), 10x CCW (A3)")}), army({unit(10, "Tough(9)", "10x 24\" Gun (A2), 10x CCW (A1)")}));
+        mine(1).at = {14, 10};
+        theirs().at = {10, 28};
+        const auto start = game->s_.units;
+        for (const char* faction : {"Alien Hives", "Battle Brothers", "Blood Prime Brothers", "Dark Elf Raiders", "Daemons of War", "Elven Jesters", "Goblin Reclaimers", "High Elf Fleets",
+                                    "Human Defense Force", "Human Inquisition", "Infected Colonies", "Jackals", "Machine Cults", "Orc Marauders", "Rebel Guerrillas", "Robot Legions", "Watch Brothers"}) {
+            const auto* book = registry.get_faction_spells(faction);
+            CHECK(book);
+            for (u8 k = 0; k < book->spell_count; ++k) {
+                const SpellDef& spell = *book->get_spell(k);
+                const std::string text = spell.wording;
+                const bool sight = text.find("line of sight") != text.npos;
+                game->s_.units = start;
+                game->s_.table.terrain.clear();
+                theirs().state.spell_tokens = 2;
+                const size_t on = spell.targets_self() ? 1 : foe();
+                if (spell.targets_self()) mine(1).at = {10, 21};
+                if (game->spell_value(spell, 0, 0, on, -1) > 0) {
+                    wall(0, 15, 72, 17, Terrain::SIGHT);
+                    CHECK(!game->s_.sees(mine(), game->s_.units[on]));
+                    CHECK((game->spell_value(spell, 0, 0, on, -1) == 0) == sight);
+                    ++(sight ? seen : blind);
+                    game->s_.table.terrain.clear();
+                }
+                // A mark is used up by the attack it helps, and only by that.
+                if (spell.targets_self() || text.find("friendly units") == text.npos) continue;
+                ++marks;
+                game->resolve_spell(spell, 0, 0, foe(), *mine().part(0).unit);
+                CHECK(theirs().spell_marks.modifier_count() || theirs().spell_ap || theirs().spell_range);
+                const auto marked = game->s_.units;
+                bool used = false;
+                for (const int how : {0, 1, 2}) {                         // shoot, shoot after a Rush, charge
+                    game->s_.units = marked;
+                    if (how == 2) game->fight(1, foe(), 5);
+                    else game->shoot(1, how, how);
+                    if (theirs().out() || mine(1).out()) continue;
+                    used |= !theirs().spell_marks.modifier_count() && !theirs().spell_ap && !theirs().spell_range;
+                    mine(1).state.modifiers.for_active([&](ActiveModifier& m) { CHECK(m.source_unit_id != ArmyBattle::FROM_MARK); });
+                    if (text.find("in melee") != text.npos && how < 2) CHECK(theirs().spell_marks.modifier_count());
+                    if (text.find("when shooting") != text.npos && how == 2) CHECK(theirs().spell_marks.modifier_count() || theirs().spell_ap || theirs().spell_range);
+                }
+                if (!used) std::cerr << faction << ": " << spell.name.view() << " is never used up\n";
+                CHECK(used);
+            }
+        }
+        CHECK(seen > 5 && blind > 5 && marks > 5);
+    }
+
+    void reading_lists() {
+        const auto cover = [](const std::string& weapons, const std::string& rules = "Fearless") { return make_army_unit(unit(5, rules, weapons)).ignores_cover; };
+        CHECK(cover("5x 24\" Heavy Gun (A1, Ignores Cover), 5x 24\" Gun (A1)") == 1);         // "Gun" is in "Heavy Gun", too
+        CHECK(cover("5x 24\" Gun (A1), 5x 24\" Heavy Gun (A1, Ignores Cover)") == 2);
+        CHECK(cover("5x 24\" Gun (A1), 5x CCW (A1)", "Ignores Cover when Shooting") == 3);
+        for (const std::string rule : {"Aircraft", "Spawn(Spores [5])", "Split", "No Such Rule"}) {
+            bool refused = false;
+            try { make_army_unit(unit(5, rule, "5x CCW (A1)")); } catch (const std::runtime_error&) { refused = true; }
+            CHECK(refused);
+        }
+    }
+
     // Whole games between armies that use most of the special rules.
     void whole_games() {
         const Lines first = {unit(10, "Fearless, Scout", "10x 24\" Gun (A1), 10x CCW (A1)", "Q4+ D4+", 150), unit(1, "Tough(6), Fast, Transport(11)", "24\" Gun (A3)", "Q4+ D3+", 150),
@@ -547,6 +828,13 @@ int main() {
     run("closest target", &ArmyScenarios::closest_target);
     run("half strength", &ArmyScenarios::half_strength);
     run("movement", &ArmyScenarios::movement);
+    run("rules of the squad or its Hero", &ArmyScenarios::hero_rules);
+    run("squad and Hero each on their own", &ArmyScenarios::each_part);
+    run("order in melee", &ArmyScenarios::order_in_melee);
+    run("tests and debuffs", &ArmyScenarios::tests_and_debuffs);
+    run("Buffs for friends", &ArmyScenarios::move_buffs);
+    run("casters", &ArmyScenarios::casters);
+    run("reading lists", &ArmyScenarios::reading_lists);
     run("whole games", &ArmyScenarios::whole_games);
     return failed != 0;
 }

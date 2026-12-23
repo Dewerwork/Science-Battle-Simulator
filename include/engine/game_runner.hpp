@@ -690,7 +690,8 @@ private:
                 is_unit_a ? state_.pos_b : state_.pos_a, reach);
             log_rule_move(is_unit_a, "Teleport", from, reach);
         }
-        if (moving && unit.modifiers().use(RuleId::DangerousTerrainDebuff) &&
+        // "Counts as being in Dangerous terrain": it hurts units that move and those that don't.
+        if (unit.modifiers().use(RuleId::DangerousTerrainDebuff) &&
             !unit.has_rule_with_modifiers(RuleId::Flying)) {
             u32 dice_count = unit.total_wounds_remaining();
             u32 wounds = 0;
@@ -1097,6 +1098,7 @@ private:
 
             // Phase 1: Defender's Counter weapons
             CombatResult counter_result = defender_strikes(WeaponFilter::COUNTER_ONLY);
+            defender_struck = true;
             state_.stats.record_wounds(!is_unit_a, counter_result.wounds_dealt, counter_result.models_killed);
             attacker_wounds += counter_result.wounds_dealt;
 

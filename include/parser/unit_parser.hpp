@@ -777,6 +777,7 @@ inline const std::unordered_map<std::string, RuleId>& UnitParser::get_rule_map()
         {"defensivegrowthaura", RuleId::DefensiveGrowthAura},
         {"machine-fog boost aura", RuleId::MachineFogBoostAura},
         {"machinefogboostaura", RuleId::MachineFogBoostAura},
+        {"reanimation", RuleId::ReanimationAura},
         {"reanimation aura", RuleId::ReanimationAura},
         {"reanimationaura", RuleId::ReanimationAura},
         {"grounded reinforcement aura", RuleId::GroundedReinforcementAura},

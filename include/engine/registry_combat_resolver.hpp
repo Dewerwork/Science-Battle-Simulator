@@ -1325,6 +1325,19 @@ private:
         if (logger_ && taken) logger_->on_rule_triggered("Hazardous", "self_wounds_on_ones", taken);
     }
 
+    // Attacks of a model that carries this weapon, maybe more than one of them.
+    static u32 attacks_per_model(UnitView unit, const Weapon& weapon) {
+        const u32 crew = std::max<u32>(1, unit.state->table.on ? unit.state->table.crew : unit.model_count());
+        return std::max<u32>(1, weapon.attacks * ((weapon.count + crew - 1) / crew));
+    }
+    // Rolls the attacks of a Hazardous weapon only for what they do to the unit itself.
+    void hazard_only(UnitView unit, const Weapon& weapon, u8 weapon_index, u8 models) {
+        std::array<u8, MAX_MODELS_PER_UNIT> ones{};
+        const u32 each = attacks_per_model(unit, weapon);
+        for (u32 i = 0; i < u32(weapon.attacks) * models; ++i) ones[(i / each) % ones.size()] += dice_.roll_d6() == 1;
+        take_hazard(unit, weapon, weapon_index, ones);
+    }
+
     WeaponAttackResult resolve_weapon_attack_phased(
         UnitView attacker,
         UnitView defender,
@@ -1483,8 +1496,7 @@ private:
             if (!hazardous) return dice_.roll_quality_test(attacks, ctx.quality_used, ctx.hit_modifier);
             DiceRoller::QualityResult r{0,0,0};
             const int eff = std::clamp(int(ctx.quality_used) - ctx.hit_modifier, 2, 6);
-            const u32 crew = std::max<u32>(1, attacker.state->table.on ? attacker.state->table.crew : attacker.model_count());
-            const u32 each = std::max<u32>(1, weapon.attacks * ((weapon.count + crew - 1) / crew));
+            const u32 each = attacks_per_model(attacker, weapon);
             for (u32 i = 0; i < attacks; ++i) {
                 const u8 die = dice_.roll_d6();
                 r.hits += die >= eff;
@@ -2863,13 +2875,22 @@ public:
                               " vs " + defender.unit->name.c_str() + charge_str;
         }
 
+        // Destroyed by the Impact hits, which come before either unit attacks.
+        if (is_charging && !impact_done && (steps & TAKEDOWN_STEP) && defender.is_out_of_action()) {
+            result.target_destroyed = true;
+            return result;
+        }
+
         if (!defender.is_out_of_action() && (steps & TAKEDOWN_STEP) && weapon_filter != WeaponFilter::UNWIELDY_ONLY)
             special_strike(attacker,defender,false,result,charge_distance,is_charging);
         // Process each melee weapon using phased resolution
         for (const u8 step : {TAKEDOWN_STEP, DEADLY_STEP, LAST_STEP})
         for (u8 i = 0; i < attacker.weapon_count() && (steps & step); ++i) {
-            if (defender.is_out_of_action()) break;
             const Weapon& w = attacker.get_weapon(i);
+            // The unit attacks with everything at once: when some weapons finish the enemy,
+            // the Hazardous ones have still been used.
+            const bool too_late = defender.is_out_of_action();
+            if (too_late && !w.has_rule(RuleId::Hazardous)) continue;
             if (!w.is_melee() || step_of(w) != step || w.has_rule(RuleId::CrossingStrike)) continue;
 
             // Apply weapon filter for Counter ordering
@@ -2893,6 +2914,10 @@ public:
 
             u8 models_with_weapon = attacker.armed(i, models_fighting);
             if (models_with_weapon == 0) continue;
+            if (too_late) {
+                hazard_only(attacker, w, i, models_with_weapon);
+                continue;
+            }
 
             // Sergeant: one model's attacks with this profile get AP(+1).
             const bool sergeant = sergeant_has(attacker, i);

@@ -45,11 +45,15 @@ the army builder page (format: [ARMY_BUILDER.md](ARMY_BUILDER.md)).
   Units inside a transport that is still in reserve can't act, and count as arriving with it.
 - **Rounds.** Four, one activation at a time. Who finishes first starts the next round.
 - **Moving.** Hold, Advance, Rush and Charge with the unit's own speed; units keep 1" from
-  enemies. Difficult terrain limits a move to 6", Dangerous terrain rolls dice.
+  enemies. Difficult terrain limits a move to 6", Dangerous terrain rolls dice
+  for units that cross it or are activated in it.
 - **Shooting.** Range, line of sight and Cover from where the units are, and up to two targets
   with different weapon types. Every model uses all its weapons.
 - **Melee, morale, fatigue, Shaken, spells.** As in the rules; half strength counts models.
-- **Heroes** join a unit and share its auras. Marks, Buffs, Debuffs and spells can pick any
+- **Heroes** join a unit and share its auras, Musician and Banner. Everything else is each
+  part's own: a rule that decides how a unit deploys or moves (Ambush, Scout, Teleport, Hit &
+  Run...) needs the squad and its Hero to have it, and only models with Quick Shot shoot after a
+  Rush. A Caster Group and the Hero leading it are two casters. Marks, Buffs, Debuffs and spells can pick any
   legal friend or enemy.
 - **Objectives.** Taken within 3" at the end of a round by a unit that isn't Shaken, kept
   after leaving, neutral while both sides are there. Most objectives after round 4 wins.
@@ -57,6 +61,8 @@ the army builder page (format: [ARMY_BUILDER.md](ARMY_BUILDER.md)).
 Attacks, morale and spell effects use the duel engine, so a rule fix there counts here too.
 What only a full game knows (terrain, single models, picking targets) is switched on by
 `GameState::table` and leaves the duels as they were.
+
+Lists with Aircraft, Spawn, Split or a rule the simulator doesn't know are refused.
 
 ## The AI
 
