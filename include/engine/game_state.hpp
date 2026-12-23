@@ -49,6 +49,7 @@ struct CombatResult {
     bool target_destroyed = false;
     bool target_shaken = false;
     bool target_routed = false;
+    u8 brace_left = 0;           // the target's Brace dice that found no Impact roll to cancel
 };
 
 // ==============================================================================
@@ -102,7 +103,6 @@ struct GameStats {
 struct GameState {
     enum class Owner { None, A, B };
     Owner owner = Owner::None;
-    bool captured_a = false, captured_b = false;
     bool returned_a = false, returned_b = false;
     bool moved_a = false, moved_b = false;
 
@@ -148,7 +148,7 @@ struct GameState {
     // Initialization - just sets pointers and resets state (no copying!)
     void init(const Unit& a, const Unit& b) {
         owner = Owner::None;
-        captured_a = captured_b = returned_a = returned_b = false;
+        returned_a = returned_b = false;
         moved_a = moved_b = false;
         unit_a_ptr = &a;
         unit_b_ptr = &b;
@@ -179,26 +179,47 @@ struct GameState {
     }
 
     bool eligible(bool a) const {
-        return present(a) && !(a ? unit_a_deployed_this_round : unit_b_deployed_this_round)
+        return present(a) && !(a ? state_a : state_b).is_shaken() && !(a ? unit_a_deployed_this_round : unit_b_deployed_this_round)
             && std::abs(a ? pos_a : pos_b) <= OBJECTIVE_CONTROL_RANGE;
     }
 
     bool unit_a_controls_objective() const { return owner == Owner::A; }
     bool unit_b_controls_objective() const { return owner == Owner::B; }
     bool is_contested() const {
-        return eligible(true) && eligible(false) && state_a.is_shaken() == state_b.is_shaken();
+        return eligible(true) && eligible(false);
+    }
+
+    static constexpr int CLEARANCE = 2;   // "over 1\"" on the 1" grid
+
+    // Only a charge may end within 1" of an enemy. A line has no sideways, though: on a table
+    // a unit goes around one that stands in front of the marker, and next to it there is room
+    // both beside that enemy and within 3" of the marker.
+    static bool may_stand(int spot, int foe) {
+        return std::abs(spot - foe) >= CLEARANCE || (spot != foe && std::abs(spot) < int(OBJECTIVE_CONTROL_RANGE));
     }
 
     // No invisible position clamp from a reserve, casualty or routed opponent.
     void move_toward(bool a, int target, int allowance) {
-        if (!present(a) || in_melee || allowance <= 0) return;
+        if (!present(a) || in_melee || allowance <= 0 || (a ? unit_a_ptr : unit_b_ptr)->has_rule(RuleId::Immobile)) return;
         auto& pos = a ? pos_a : pos_b;
         int dest = std::clamp(target, pos - allowance, pos + allowance);
         // The arena is one line, but on a real table a unit can skirt around another:
-        // units may move past each other, they just cannot end on the same spot.
+        // units may move past each other. They can't end too close, though.
         if (present(!a)) {
-            int foe = a ? pos_b : pos_a;
-            if (dest == foe) dest += pos < foe ? -1 : pos > foe ? 1 : 0;
+            const int foe = a ? pos_b : pos_a;
+            if (std::abs(dest - foe) < CLEARANCE) {
+                const int side = pos < foe ? -1 : 1;
+                int spot = std::abs(pos - foe) < CLEARANCE ? int(pos) : foe + side * CLEARANCE;
+                if (std::abs(target) <= int(OBJECTIVE_CONTROL_RANGE)) {      // it wants to get to the marker
+                    for (int p : {spot, foe + side * CLEARANCE, foe - side * CLEARANCE, foe + side, foe - side}) {
+                        if (std::abs(p) > int(OBJECTIVE_CONTROL_RANGE) || std::abs(p - pos) > allowance ||
+                            (p != pos && !may_stand(p, foe))) continue;
+                        spot = p;
+                        break;
+                    }
+                }
+                dest = spot;
+            }
         }
         if (pos != dest) {
             (a ? moved_a : moved_b) = true;
@@ -209,7 +230,7 @@ struct GameState {
 
     bool can_return(bool a) const {
         const auto& side = a ? state_a : state_b;
-        return side.is_destroyed() && !side.is_routed() && !(a ? returned_a : returned_b)
+        return side.is_out_of_action() && !(a ? returned_a : returned_b)
             && (a ? unit_a_ptr : unit_b_ptr)->has_rule(RuleId::Reinforcement);
     }
 
@@ -223,6 +244,7 @@ struct GameState {
         (a ? pos_a : pos_b) = static_cast<i8>(edge);
         (a ? state_a : state_b).init_from(*(a ? unit_a_ptr : unit_b_ptr));
         (a ? returned_a : returned_b) = true;
+        (a ? out_round_a : out_round_b) = 0;      // unless the copy is lost, too
         (a ? unit_a_deployed_this_round : unit_b_deployed_this_round) = true;
         in_melee = false;
     }
@@ -278,7 +300,9 @@ struct GameState {
                    2*(actor.speed_spell + enhanced_speed(unit,actor));
         if (target) base = adjusted_range(std::max(0,base),true,unit,*target,
                                           a ? state_b : state_a,&actor);
-        return movement_limit(unit,actor,base);
+        // Teleport places the unit up to 3" away before the charge itself.
+        const bool teleports = unit.has_rule(RuleId::Teleport) || actor.modifiers.has_rule(RuleId::Teleport);
+        return static_cast<u8>(movement_limit(unit,actor,base) + 3 * teleports);
     }
 
     u8 get_effective_shooting_range(const Unit& unit) const {
@@ -303,10 +327,10 @@ struct GameState {
     bool cross(bool a, int allowance) {
         const auto& unit = *(a ? unit_a_ptr : unit_b_ptr);
         if (!present(a) || !present(!a) || in_melee || (!unit.has_rule(RuleId::Flying) && !(a ? state_a : state_b).modifiers.has_rule(RuleId::Flying))
-            || distance_between() + 1 > allowance) return false;
+            || distance_between() + CLEARANCE > allowance) return false;
         auto& pos = a ? pos_a : pos_b;
         int enemy = a ? pos_b : pos_a;
-        pos = enemy + (pos < enemy ? 1 : -1);
+        pos = static_cast<i8>(enemy + (pos < enemy ? CLEARANCE : -CLEARANCE));
         (a ? state_a : state_b).moved = (a ? moved_a : moved_b) = true;
         return true;
     }
@@ -353,10 +377,8 @@ struct GameState {
     void update_objective_control() {
         const bool a = eligible(true), b = eligible(false);
         if (is_contested()) owner = Owner::None;
-        else if (a && (!b || !state_a.is_shaken())) owner = Owner::A;
+        else if (a) owner = Owner::A;
         else if (b) owner = Owner::B;
-        captured_a |= owner == Owner::A;
-        captured_b |= owner == Owner::B;
         if (unit_a_controls_objective()) stats.rounds_holding_a++;
         if (unit_b_controls_objective()) stats.rounds_holding_b++;
     }
@@ -382,6 +404,16 @@ struct GameResult {
     bool a_routed = false;
     bool b_routed = false;
 
+    // How the game ended: 0 = played out, 1/2 = unit A/B destroyed, 3/4 = unit A/B routed,
+    // 5 = draw. With both units gone, the loser's end is the one that counts.
+    u8 ending() const {
+        const bool a_out = a_destroyed || a_routed, b_out = b_destroyed || b_routed;
+        if (winner == GameWinner::Draw) return 5;
+        if (winner == GameWinner::UnitB && a_out) return a_routed ? 3 : 1;
+        if (winner == GameWinner::UnitA && b_out) return b_routed ? 4 : 2;
+        return 0;
+    }
+
     static GameResult determine(const GameState& state) {
         GameResult result;
         result.stats = state.stats;
@@ -397,23 +429,18 @@ struct GameResult {
         bool a_controls = state.unit_a_controls_objective();
         bool b_controls = state.unit_b_controls_objective();
 
-        bool fixed_a = state.unit_a_ptr->has_rule(RuleId::Immobile);
-        bool fixed_b = state.unit_b_ptr->has_rule(RuleId::Immobile);
-        if (fixed_a || fixed_b) {
-            if (fixed_a && !fixed_b && state.captured_b) result.winner = GameWinner::UnitB;
-            else if (fixed_b && !fixed_a && state.captured_a) result.winner = GameWinner::UnitA;
-            else if (fixed_a && state.present(true) && state.state_b.is_out_of_action())
-                result.winner = GameWinner::UnitA;
-            else if (fixed_b && state.present(false) && state.state_a.is_out_of_action())
-                result.winner = GameWinner::UnitB;
-            return result;
-        }
         if (a_controls && !b_controls) {
             result.winner = GameWinner::UnitA;
         } else if (b_controls && !a_controls) {
             result.winner = GameWinner::UnitB;
         } else {
-            result.winner = GameWinner::Draw;
+            // Nobody holds the marker. An Immobile unit can't walk to it, so it wins by
+            // being the only one left.
+            const bool a_left = state.present(true), b_left = state.present(false);
+            if (a_left && !b_left && state.state_b.is_out_of_action() && state.unit_a_ptr->has_rule(RuleId::Immobile))
+                result.winner = GameWinner::UnitA;
+            else if (b_left && !a_left && state.state_a.is_out_of_action() && state.unit_b_ptr->has_rule(RuleId::Immobile))
+                result.winner = GameWinner::UnitB;
         }
 
         return result;
@@ -442,8 +469,14 @@ struct MatchResult {
     u8 rounds_played = 0;
     u8 objective_wins = 0;
     u8 elimination_wins = 0;
+    u8 game_rounds[3] = {};      // rounds played in each game
+    u8 game_endings[3] = {};     // GameResult::ending() of each game
 
     void add_game(const GameResult& game) {
+        if (games_played < 3) {
+            game_rounds[games_played] = game.rounds_played;
+            game_endings[games_played] = game.ending();
+        }
         ++games_played;
         rounds_played += game.rounds_played;
         if (game.winner != GameWinner::Draw) {
@@ -485,6 +518,20 @@ struct MatchResult {
                 overall_winner = GameWinner::Draw;
             }
         }
+    }
+
+    // The same match told from unit B's side
+    MatchResult flipped() const {
+        MatchResult r = *this;
+        std::swap(r.unit_a_id, r.unit_b_id);
+        std::swap(r.games_won_a, r.games_won_b);
+        std::swap(r.total_wounds_dealt_a, r.total_wounds_dealt_b);
+        std::swap(r.total_models_killed_a, r.total_models_killed_b);
+        std::swap(r.total_rounds_holding_a, r.total_rounds_holding_b);
+        if (overall_winner == GameWinner::UnitA) r.overall_winner = GameWinner::UnitB;
+        else if (overall_winner == GameWinner::UnitB) r.overall_winner = GameWinner::UnitA;
+        for (u8& e : r.game_endings) if (e >= 1 && e <= 4) e = static_cast<u8>(((e - 1) ^ 1) + 1);
+        return r;
     }
 };
 

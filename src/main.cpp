@@ -459,6 +459,7 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "Loaded " << parse_result.units.size() << " units" << std::endl;
+    SpellRegistry::instance().warn_about(parse_result.units);
 
     if (!parse_result.errors.empty()) {
         std::cout << "Warnings: " << parse_result.errors.size() << " parse errors" << std::endl;

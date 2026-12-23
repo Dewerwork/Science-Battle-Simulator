@@ -56,6 +56,16 @@ def doubled(weapons):
     return ", ".join(parts)
 
 
+def doubled_rules(rules):
+    """Combining two squads doubles the equipment that only some models carry, such as "1x Tough(3)"."""
+    return re.sub(r"(^|, )(\d+)x ", lambda m: f"{m[1]}{2 * int(m[2])}x ", rules)
+
+
+def extra_wounds(rules, tough):
+    """What single tougher models add, such as a Weapon Team listed as "1x Tough(3)"."""
+    return sum(int(n) * (int(t) - tough) for n, t in re.findall(r"(?:^|, )(\d+)x Tough\((\d+)\)", rules))
+
+
 def read_builds(paths, lim):
     """{faction: [build]}. Squads that may be combined are in it a second time, as two copies in one unit."""
     books, seen = defaultdict(list), set()
@@ -75,7 +85,7 @@ def read_builds(paths, lim):
                 models, points, rules = int(m[2]), int(m[4]), m[5]
                 t = re.search(r"(?:^|, )Tough\((\d+)\)", rules)
                 tough = int(t[1]) if t else 1
-                wounds = models * tough
+                wounds = models * tough + extra_wounds(rules, tough)
                 hero = bool(re.search(r"(?:^|, )(?:Unique )?Hero\b", rules))
                 unique = bool(re.search(r"(?:^|, )Unique\b", rules))
                 b = dict(faction=faction, unit=m[1], points=points, models=models, wounds=wounds, hero=hero, unique=unique, head=head,
@@ -86,7 +96,7 @@ def read_builds(paths, lim):
                 books[faction].append(b)
                 if 1 < models <= 10 and not unique and 2 * points <= lim["largest"]:
                     books[faction].append(b | dict(points=2 * points, models=2 * models, wounds=2 * wounds, weapons=doubled(r["weapons"]),
-                                                   copies=2, head=f"{m[1]} [{2 * models}] {m[3]} | {2 * points}pts | {rules}"))
+                                                   copies=2, head=f"{m[1]} [{2 * models}] {m[3]} | {2 * points}pts | {doubled_rules(rules)}"))
     for builds in books.values():            # 0 to 1 within the faction, so that they can be added up
         for kind in KINDS[:3]:
             values = sorted(b[kind] for b in builds)

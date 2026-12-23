@@ -18,7 +18,8 @@ namespace battle::pipeline {
 
 struct LegalLoadout {
     int points = 0;
-    std::vector<std::string> rules;       // unit rules plus equipment rules, Tough added up
+    // Unit rules plus equipment rules, Tough added up. "1x Tough(3)": only one model has it.
+    std::vector<std::string> rules;
     std::map<std::string, int> weapons;   // weapon key -> count
 };
 

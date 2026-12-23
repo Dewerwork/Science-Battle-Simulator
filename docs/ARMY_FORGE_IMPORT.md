@@ -73,17 +73,24 @@ What the structured path handles that the header heuristics did not:
 - Costs are the unit total, as Army Forge prices them, so "all models" costs aren't multiplied.
 - Replacements can target gear granted by another option (e.g. "Replace Sgt. Pistol").
 
-The unit parser now also applies `Defense(X)` from equipment such as Combat Shields to the
-defense stat.
+`Tough(X)` and `Defense(X)` from equipment belong to the models that carry it. When that isn't
+the whole unit, the loadout says how many: `1x Tough(3)` is one Weapon Team, `2x Defense(3)`
+two models with shields. The same goes for other rules that count model by model: Impact, Heavy
+Impact, Vengeance, Melee Slayer, Fortified, Precision Spotter and Piercing Spotter. Ratings from
+several sources add up: Caster(1) and Caster(2) make Caster(3), and so do Tough, Fear and
+Transport. The simulator uses the better Defense while most of the models that
+are left have it.
 
 ## Known limits
 
 - A `*_units.json` made before December 22, 2026 has no `gear`, so its upgrade groups are
   combined freely and most of the loadouts can't really be built. Import again.
-- A rule from equipment that one model carries counts for its whole unit, except Tough.
-- Several v3.6.1 rule names in Army Forge data are not in the parser's rule map yet (for
-  example Assault, Ignores Cover, Spell Amplifier, Transport). Loadouts with them parse but
-  are flagged as unrankable via `Unit::input_issue`.
+- Any other rule from equipment that one model carries counts for its whole unit.
+- Loadouts expanded before the Dec 22 2026 review gave one model's shield to the whole unit and
+  left out Weapon Teams' Tough, and did not add up ratings. Import, run `opr_pipeline --fresh`
+  and reduce again.
+- Aircraft, Spawn and Split are not simulated. Loadouts with them parse but are flagged as
+  unrankable via `Unit::input_issue`.
 
 ## Tests
 

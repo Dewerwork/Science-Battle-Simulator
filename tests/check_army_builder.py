@@ -42,9 +42,11 @@ def check(army, legal):
         m = HEAD.match(head)
         name, models, cost, rules = m[1], int(m[2]), int(m[4]), m[5]
         # A combined unit is two of the same legal squad.
-        half = f"{name} [{models // 2}] {m[3]} | {cost // 2}pts | {rules}"
+        half = f"{name} [{models // 2}] {m[3]} | {cost // 2}pts | "
         combined = (head, weapons) not in legal
-        assert not combined or any(h == half and bad.doubled(w) == weapons and models > 2 for h, w in legal), (where, head)
+        assert not combined or any(
+            h.startswith(half) and bad.doubled_rules(h[len(half):]) == rules and bad.doubled(w) == weapons and models > 2
+            for h, w in legal), (where, head)
         toughness = re.search(r"(?:^|, )Tough\((\d+)\)", rules)
         units.append((name, models, cost, int(toughness[1]) if toughness else 1, "Hero" in rules, "Unique" in rules))
     host = army["host"]

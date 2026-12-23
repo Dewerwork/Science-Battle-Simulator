@@ -1,4 +1,6 @@
 #include "core/spell_registry.hpp"
+#include <iostream>
+#include <string_view>
 
 namespace battle {
 
@@ -17,6 +19,12 @@ void SpellRegistry::register_spell(const char* faction, const SpellDef& spell) {
 const FactionSpellList* SpellRegistry::get_faction_spells(std::string_view faction) const {
     // merge_all_factions.py names factions after the book file ("GF - Daemons of War").
     if (faction.size() > 5 && faction.substr(0, 5) == "GF - ") faction.remove_prefix(5);
+    // Text files are named after the book: "GF - Daemons of War 3.6.1".
+    if (const auto space = faction.rfind(' '); space != faction.npos && space + 1 < faction.size()) {
+        std::string_view version = faction.substr(space + 1);
+        if (version.front() == 'v') version.remove_prefix(1);
+        if (!version.empty() && version.find_first_not_of("0123456789.") == version.npos) faction = faction.substr(0, space);
+    }
     if (faction == "Wormhole Daemons Change") faction = "Daemons of Change";
     if (faction == "Wormhole Daemons Lust") faction = "Daemons of Lust";
     if (faction == "Wormhole Daemons Plague") faction = "Daemons of Plague";
@@ -33,6 +41,20 @@ const FactionSpellList* SpellRegistry::get_faction_spells(std::string_view facti
 
 bool SpellRegistry::faction_has_spells(std::string_view faction) const {
     return get_faction_spells(faction) != nullptr;
+}
+
+void SpellRegistry::warn_about(const std::vector<Unit>& units) {
+    initialize();
+    u32 count = 0;
+    std::string example;
+    for (const auto& u : units) {
+        if (!u.has_rule(RuleId::Casting) && !u.has_rule(RuleId::CasterGroup)) continue;
+        if (faction_has_spells(u.faction.view())) continue;
+        if (!count++) example = std::string(u.name.view()) + " (\"" + std::string(u.faction.view()) + "\")";
+    }
+    if (count)
+        std::cerr << "Warning: " << count << " casters have no spells because their faction is not known, such as "
+                  << example << ". Name a text file after its faction, or use the merged .json file.\n";
 }
 
 namespace {
@@ -70,7 +92,7 @@ void SpellRegistry::initialize() {
             spell.one_use = has("once (next time");
             if (has("Bane when Shooting")) spell.grants_rule = RuleId::Bane;
             if (has("get +1 to hit rolls when shooting")) spell.grants_rule = RuleId::GoodShot;
-            if (has("gets -1 to hit rolls when attacking")) spell.grants_rule = RuleId::BadShot;
+            if (has("gets -1 to hit rolls when attacking")) spell.grants_rule = RuleId::Imprecise;   // shooting and melee
             if (has("+1 to Morale Test rolls")) spell.grants_rule = RuleId::MoraleBoost;
             if (has("gets +1 to Defense rolls")) spell.grants_rule = RuleId::Shielded;
             if (has("gets AP(1) on their weapons")) spell.ap_modifier = 1;

@@ -7,7 +7,7 @@
 namespace battle {
 // SHA-256 of army_361.tsv followed by spells_361.inc (LF), plus a tag for each later
 // change to how a rule plays, so unfinished runs don't mix results of two rulesets.
-inline constexpr char ruleset_revision[] = "GF-3.6.1/c4602f369ab61316bf974b3d48ffaa77f16561f7ed0e6cdcea66254cbd3c9fc2+single-use-buffs+every-weapon";
+inline constexpr char ruleset_revision[] = "GF-3.6.1/c4602f369ab61316bf974b3d48ffaa77f16561f7ed0e6cdcea66254cbd3c9fc2+single-use-buffs+every-weapon+audit-19+second-check-8+third-check+small-items+fourth-check";
 
 inline void filter_ranked(std::vector<Unit>& units, std::ostream& report) {
     const auto before = units.size();

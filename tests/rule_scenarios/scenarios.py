@@ -63,6 +63,8 @@ def gun(rules="", a=10, ap=0, rng=24):
 
 FIST = "FistB (A2)"
 DUMMY = unit("Def", "", FIST)
+RUNNER = unit("Def", "Fast", FIST)     # charges 16", so it gets a charge in round 1
+SITTER = unit("Def", "Immobile", FIST)  # cannot charge, so nobody keeps out of its reach
 
 # Row sets used again and again.
 A_MELEE = "att WHERE {s} AND weapon = 'BladeA'"
@@ -236,7 +238,7 @@ add("(no rule)", "Baseline movement for a shooting unit: Advance 6\".",
     Check("Advance moves at most 6\"", MOVES + " AND move_type = 'advance'", "ABS(distance_moved) > 6"),
     name="Baseline_advance")
 add("Fast", "Moves +2\" when using Advance, and +4\" when using Rush/Charge.",
-    unit("Att", "Fast", blade()), DUMMY,
+    unit("Att", "Fast", blade()), SITTER,
     Check("Rush and Charge move at most 16\"", MOVES + " AND move_type IN ('rush', 'charge')", "ABS(distance_moved) > 16"),
     Check("The extra 4\" is actually used at least once",
           "(SELECT {s} AS scenario_ok, MAX(ABS(distance_moved)) AS far FROM mv WHERE {s} AND who = 'A' AND move_type IN ('rush', 'charge')) WHERE 1",
@@ -248,7 +250,7 @@ add("Slow", "Moves -2\" when using Advance, and -4\" when using Rush/Charge.",
 # ---------------------------------------------------------------- morale
 add("Fearless", "When a unit where most models have this rule fails a Morale Test, roll one die. On a 4+ it counts as passed instead.",
     unit("Att", "", blade(a=16, ap=2)), unit("Def", "Fearless", FIST, models=10, tough=0, q=5),
-    Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0", "had_fearless_reroll <> 1"),
+    Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0 AND old_status <> 'shaken'", "had_fearless_reroll <> 1"),
     Check("The extra roll passes on 4+", "mor WHERE {s} AND who = 'B' AND had_fearless_reroll = 1",
           "fearless_passed <> (fearless_roll >= 4) OR final_passed <> fearless_passed"),
     Check("No extra roll after a passed test", "mor WHERE {s} AND who = 'B' AND morale_passed = 1", "had_fearless_reroll <> 0"))
@@ -335,7 +337,7 @@ add("Evasive Aura", "This model and its unit get Evasive.",
 add("Dodge", "If most models in this unit have this rule, as long as they aren't Fatigued, enemy units get -1 to hit rolls in melee against them.",
     unit("Att", "", blade()), unit("Def", "Dodge", FIST),
     Check("Charging an unfatigued Dodge unit: hits on 5+", A_CHARGE + " AND fresh = 1 AND enemy_fresh = 1", "hit_target <> 5"),
-    Check("Striking back after it charged (it is now Fatigued): hits on 4+", A_BACK + " AND fresh = 1", "hit_target <> 4"))
+    Check("Striking back after it charged (Fatigued only once the melee ends): hits on 5+", A_BACK + " AND fresh = 1 AND enemy_fresh = 1", "hit_target <> 5"))
 add("Dodge", "As above: melee only.",
     unit("Att", "", gun()), unit("Def", "Dodge", FIST), hits_on(4, A_SHOOT, "Shooting: "), name="Dodge_vs_shooting")
 STILL = "If most models in this unit have this rule, enemy units shooting/charging them get -1 to hit rolls, as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
@@ -343,7 +345,7 @@ for r in ("Changebound", "Machine-Fog", "Screened"):
     add(r, STILL, unit("Att", "", gun()), unit("Def", r, FIST),
         hits_on(5, A_SHOOT + " AND enemy_moved = 0", "Shot before it moved: "),
         hits_on(4, A_SHOOT + " AND enemy_moved = 1", "Shot after it moved: "), name=r + "_shot")
-    add(r, STILL, unit("Att", "", blade()), unit("Def", r, FIST),
+    add(r, STILL, unit("Att", "Fast", blade()), unit("Def", r, FIST),
         hits_on(5, A_CHARGE + " AND enemy_moved = 0", "Charged before it moved: "),
         hits_on(4, A_CHARGE + " AND enemy_moved = 1", "Charged after it moved: "),
         hits_on(4, A_BACK, "Attacker striking back: "), name=r + "_charged")
@@ -514,7 +516,7 @@ add("Enhanced Plaguebound", "If most models in this unit have Plaguebound, they 
 # ------------------------------------------------------------ movement
 def speed(rule, text, rush, extra_used, charge=None, tag=""):
     charge = charge or rush
-    add(rule, text, unit("Att", rule + tag, blade()), DUMMY,
+    add(rule, text, unit("Att", rule + tag, blade()), SITTER,
         Check(f"Rush moves at most {rush}\"", MOVES + " AND move_type = 'rush'", f"ABS(distance_moved) > {rush}"),
         Check(f"Charge moves at most {charge}\"", MOVES + " AND move_type = 'charge'", f"ABS(distance_moved) > {charge}"),
         at_least_once("The bonus is actually used", MOVES + " AND move_type IN ('rush', 'charge')", "MAX(ABS(distance_moved))", extra_used))
@@ -575,17 +577,17 @@ add("Immobile", "May not move or be moved, and may only use Hold actions.",
 
 # ------------------------------------------------------------ weapon range
 RANGE_TEXT = "This model gets +{}\" range when shooting."
-OUTPOST = unit("Def", "Immobile, Scout", "RockB (30\", A1)")   # deploys 6" forward: 18" from an Immobile shooter
-for r, bonus, base in (("Highborn", 4, 14), ("Increased Shooting Range", 6, 12), ("Increased Shooting Range Aura", 6, 12)):
+OUTPOST = unit("Def", "Immobile, Scout", "RockB (30\", A1)")   # deploys 9" forward: 15" from an Immobile shooter
+for r, bonus, base in (("Highborn", 4, 11), ("Increased Shooting Range", 6, 9), ("Increased Shooting Range Aura", 6, 9)):
     add(r, RANGE_TEXT.format(bonus), unit("Att", "Immobile, " + r, gun(rng=base)), OUTPOST,
-        at_least_once(f"A {base}\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
-add("(no rule)", "Baseline range: a 14\" gun cannot shoot a target 18\" away.",
-    unit("Att", "Immobile", gun(rng=14)), OUTPOST,
+        at_least_once(f"A {base}\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
+add("(no rule)", "Baseline range: a 11\" gun cannot shoot a target 15\" away.",
+    unit("Att", "Immobile", gun(rng=11)), OUTPOST,
     never("No shots at all", A_SHOOT), name="Baseline_range")
 DARK = "If most models in this unit have this rule, when they are targeted by an enemy unit for shooting/charging, that unit gets -4\"/-2\" range to a min. of 6\", as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
 for r in ("Darkborn", "Shadowborn"):
-    add(r, DARK, unit("Att", "Immobile", gun(rng=20)), unit("Def", "Immobile, Scout, " + r, "RockB (30\", A1)"),
-        never("A 20\" gun cannot shoot it from 18\" (range counts as 16\")", A_SHOOT))
+    add(r, DARK, unit("Att", "Immobile", gun(rng=17)), unit("Def", "Immobile, Scout, " + r, "RockB (30\", A1)"),
+        never("A 17\" gun cannot shoot it from 15\" (range counts as 13\")", A_SHOOT))
 add("Pierce", "Ignores all positive Defense modifiers on the target, and when attacking units over half of this weapon's range away, this weapon gets AP(+1).",
     unit("Att", "", gun("Pierce")), unit("Def", "Shielded", FIST),
     saves_on(5, A_SHOOT + " AND distance > 12", "Over 12\" with a 24\" gun: Shielded ignored and AP(+1), "),
@@ -804,7 +806,7 @@ variants(("Stealth Buff",), "Pick one friendly unit, which gets Stealth.", unit(
          lambda n: unit("Def", n, FIST), hits_on(5, A_FAR, "Shot from over 9\": "))
 variants(("Fearless Aura",), "This model and its unit get Fearless.",
          unit("Att", "", blade(a=16, ap=2)), lambda n: unit("Def", n, FIST, models=10, tough=0, q=5),
-         Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0", "had_fearless_reroll <> 1"),
+         Check("Every failed Morale Test gets the extra roll", "mor WHERE {s} AND who = 'B' AND morale_passed = 0 AND old_status <> 'shaken'", "had_fearless_reroll <> 1"),
          Check("The extra roll passes on 4+", "mor WHERE {s} AND who = 'B' AND had_fearless_reroll = 1",
                "fearless_passed <> (fearless_roll >= 4) OR final_passed <> fearless_passed"))
 variants(("No Retreat Aura", "No Retreat Buff"), "Gets No Retreat.", BIGGUN, lambda n: unit("Def", n, FIST, **HORDE),
@@ -824,7 +826,7 @@ add("Morale Debuff", "Pick one enemy unit, which gets -1 to Morale Test rolls." 
 
 # Movement and deployment variants
 add("Speed Buff", "Pick one friendly unit, which moves +2\" when using Advance actions and +4\" when using Rush/Charge actions." + ONCE,
-    unit("Att", "Speed Buff", blade()), DUMMY,
+    unit("Att", "Speed Buff", blade()), SITTER,
     Check("Rush moves at most 16\"", MOVES + " AND move_type = 'rush'", "ABS(distance_moved) > 16"),
     at_least_once("The bonus is actually used", MOVES + " AND move_type IN ('rush', 'charge')", "MAX(ABS(distance_moved))", 13))
 add("Speed Debuff", "Pick one enemy model, which moves -2\" when using Advance actions and -4\" when using Rush/Charge actions." + ONCE,
@@ -840,8 +842,8 @@ add("Swift Buff", "Pick one friendly unit, which gets Swift." + ONCE,
     unit("Att", "Slow, Swift Buff", blade()), STATUE,
     at_least_once("A rush longer than Slow's 8\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 9))
 for r in ("Increased Shooting Range Buff", "Increased Shooting Range Mark"):
-    add(r, "Gets +6\" range on its weapons when shooting." + ONCE, unit("Att", "Immobile, " + r, gun(rng=12)), OUTPOST,
-        at_least_once("A 12\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    add(r, "Gets +6\" range on its weapons when shooting." + ONCE, unit("Att", "Immobile, " + r, gun(rng=9)), OUTPOST,
+        at_least_once("A 9\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
 add("Scout Aura", "This model and its unit get Scout.", unit("Att", "Scout Aura", blade()), DUMMY,
     Check("Starts ahead of the normal line but within 9\" of it", ARRIVE + " AND round = 1", "ABS(start_pos) >= 12 OR ABS(start_pos) < 3"))
 add("Infiltrate Aura", "This model and its unit get Infiltrate.", unit("Att", "Infiltrate Aura", blade()), DUMMY,
@@ -1008,7 +1010,7 @@ HR_MELEE, HR_SHOOT = "Hit & Run (after melee)", "Hit & Run (after shooting)"
 HR_ANY = "mv WHERE {s} AND who = 'A' AND move_type = 'rule_move' AND reason LIKE 'Hit & Run%'"
 HR_TEXT = "Once per round, this model may move by up to 3\" after shooting or being in melee."
 for r in ("Hit & Run", "Harassing", "Guerrilla"):
-    add(r, HR_TEXT, unit("Att", r, blade()), DUMMY,
+    add(r, HR_TEXT, unit("Att", r, blade()), STATUE,   # away from the objective, so moving helps
         Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"),
         once_per("round", HR_ANY),
         at_least_once("It is used after melee", rule_moves(HR_MELEE), "COUNT(*)", 20))
@@ -1017,7 +1019,7 @@ for r in ("Hit & Run", "Harassing", "Guerrilla"):
         once_per("round", HR_ANY),
         at_least_once("It is used after shooting", rule_moves(HR_SHOOT), "COUNT(*)", 20), name=r.replace(" ", "_") + "_shooting")
 for r in ("Hit & Run Fighter", "Hit & Run Fighter Aura"):
-    add(r, "Once per round, this model may move by up to 3\" after being in melee.", unit("Att", r, blade()), DUMMY,
+    add(r, "Once per round, this model may move by up to 3\" after being in melee.", unit("Att", r, blade()), STATUE,
         Check("Moves 3\" at most", HR_ANY, "ABS(distance_moved) > 3"), once_per("round", HR_ANY),
         at_least_once("It is used after melee", rule_moves(HR_MELEE), "COUNT(*)", 20))
     add(r, "As above: not after shooting.", unit("Att", r, gun()), DUMMY,
@@ -1131,7 +1133,7 @@ add("Enhanced Scurry Aura", "This model and its unit get Enhanced Scurry: it mov
     at_least_once("A rush longer than 14\" happens", MOVES + " AND move_type = 'rush'", "MAX(ABS(distance_moved))", 15))
 for base, enh in (("Harassing", "Enhanced Harassing Aura"), ("Guerrilla", "Enhanced Guerrilla Aura")):
     add(enh, f"This model and its unit get Enhanced {base}: they may move by up to 6\" from {base} (instead of only 3\").",
-        unit("Att", f"{base}, {enh}", blade()), DUMMY,
+        unit("Att", f"{base}, {enh}", blade()), STATUE,
         Check("Moves 6\" at most", HR_ANY, "ABS(distance_moved) > 6"),
         once_per("round", HR_ANY),
         Check("A move longer than 3\" happens", f"(SELECT MAX(ABS(distance_moved)) AS v FROM {HR_ANY}) WHERE 1", "v IS NULL OR v < 4", min_rows=1))
@@ -1141,8 +1143,9 @@ for base, enh in (("Bloodborn", "Enhanced Bloodborn Aura"), ("Clan Warrior", "En
         unit("Att", f"{base}, {enh}", blade()), DUMMY,
         Check("Unfatigued: one extra attack per 5 or 6 rolled", XTRA + " AND effect = 'attacks_rolled' AND fresh = 1",
               "value <> (SELECT p.hit_sixes + p.hit_fives FROM att p WHERE " + SAME_TRIG + " AND p.attack_seq = trig.attack_seq)"),
-        Check("Fatigued (hits on 6 only): a 5 is a miss and gives nothing", XTRA + " AND effect = 'attacks_rolled' AND fresh = 0 AND "
-              "(SELECT p.hit_target FROM att p WHERE " + SAME_TRIG + " AND p.attack_seq = trig.attack_seq) = 6", "value <> hit_sixes", min_rows=5),
+        Check("Fatigued: its 6s hit but give nothing extra", A_MELEE + " AND fought_earlier = 1 AND total_hits > 0",
+              "EXISTS (SELECT 1 FROM trig p WHERE p.rule_name = 'ExtraAttacks' AND p.owner = 'A' AND " + SAME_TRIG.replace("trig.", "att.")
+              + " AND p.attack_seq = att.attack_seq)", min_rows=5),
         Check("Total hits = first hits + hits from the extra attacks", XTRA + " AND effect = 'hits'", "total_hits <> hits + value"))
 for base, enh in (("Mischievous", "Enhanced Mischievous Aura"), ("Scrapper", "Enhanced Scrapper Aura")):
     add(enh, f"This model and its unit get Enhanced {base}: enemies must re-roll successful unmodified Defense results of 5-6 from {base} (instead of only results of 6).",
@@ -1150,8 +1153,8 @@ for base, enh in (("Mischievous", "Enhanced Mischievous Aura"), ("Scrapper", "En
         Check("Every defense 5 or 6 is re-rolled", A_DEFDICE + " AND roll_value >= 5", "reroll_value IS NULL"),
         Check("Nothing else is re-rolled", A_DEFDICE + " AND roll_value < 5", "reroll_value IS NOT NULL"))
 add("Enhanced Highborn Aura", "This model and its unit get Enhanced Highborn: +8\"/+4\" range when shooting/charging from Highborn (instead of only +4\"/+2\").",
-    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=10)), OUTPOST,
-    at_least_once("A 10\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    unit("Att", "Immobile, Highborn, Enhanced Highborn Aura", gun(rng=7)), OUTPOST,
+    at_least_once("A 7\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
 add("Enhanced Knightborn Aura", "This model and its unit get Enhanced Knightborn: they always ignore shooting/charging wounds on rolls of 6+ from Knightborn (instead of only as long as this unit hasn't moved).",
     unit("Att", "", gun(a=20)), unit("Def", "Knightborn, Enhanced Knightborn Aura", FIST, tough=60),
     rate("After it moved: still ignores roughly 1 wound in 6 (between 12% and 22%)",
@@ -1178,8 +1181,8 @@ add("Melee Evasion Aura", "This model and its unit get Melee Evasion: enemies ge
 add("Melee Evasion Aura", "As above: melee only.", unit("Att", "", gun()), unit("Def", "Melee Evasion Aura", FIST),
     hits_on(4, A_SHOOT, "Shooting: "), name="Melee_Evasion_Aura_shooting")
 add("Ranged Shrouding Aura", "This model and its unit get Ranged Shrouding: enemies shooting at them get -4\" range to a min. of 6\", as long as the unit hasn't activated yet or didn't move during its activation.",
-    unit("Att", "Immobile", gun(rng=20)), unit("Def", "Immobile, Scout, Ranged Shrouding Aura", "RockB (30\", A1)"),
-    never("A 20\" gun cannot shoot it from 18\" (range counts as 16\")", A_SHOOT))
+    unit("Att", "Immobile", gun(rng=17)), unit("Def", "Immobile, Scout, Ranged Shrouding Aura", "RockB (30\", A1)"),
+    never("A 17\" gun cannot shoot it from 15\" (range counts as 13\")", A_SHOOT))
 add("Piercing Marksman Aura", "This model and its unit get Piercing Marksman: when shooting at enemies over 9\" away, weapons get AP(+1).",
     unit("Att", "Piercing Marksman Aura", gun()), DUMMY,
     saves_on(5, A_SHOOT + " AND distance > 9", "Over 9\": "), saves_on(4, A_SHOOT + " AND distance <= 9", "9\" or closer: "))
@@ -1208,8 +1211,8 @@ add("Versatile Defense Aura", "This model and its unit get Versatile Defense: wh
     Check("Target has not moved: exactly one of -1 to hit or +1 Defense", A_SHOOT + " AND enemy_moved = 0", "(hit_target = 5) + (defense_target = 3) <> 1"),
     Check("Target moved: no bonus", A_SHOOT + " AND enemy_moved = 1", "hit_target <> 4 OR defense_target <> 4"))
 add("Versatile Reach Aura", "This model and its unit get Versatile Reach: when activated, pick one effect: +4\" range when shooting or +2\" move when charging.",
-    unit("Att", "Immobile, Versatile Reach Aura", gun(rng=14)), OUTPOST,
-    at_least_once("A 14\" gun reaches a target 18\" away", A_SHOOT + " AND distance = 18", "COUNT(*)", 20))
+    unit("Att", "Immobile, Versatile Reach Aura", gun(rng=11)), OUTPOST,
+    at_least_once("A 11\" gun reaches a target 15\" away", A_SHOOT + " AND distance = 15", "COUNT(*)", 20))
 add("Defense(2)", "Counts as having Defense X+.", unit("Att", "", blade()), unit("Def", "Defense(2)", FIST),
     saves_on(2, A_MELEE, "Defense(2) on a Defense 4+ unit: "))
 add("Sergeant", "This model gets AP(+1) when attacking.",
@@ -1263,22 +1266,22 @@ for r in ("Martial Prowess", "Inquisitorial Agent"):
 NO_GROWTH = "Defensive Growth Aura is recognised but has no effect: the unit never gets its Defense bonus."
 GROWTH = "at the beginning of each round if it's on the table and isn't Shaken, up to a max. of four tokens. For every two tokens, "
 add("Precision Growth", "Place one token on this unit " + GROWTH + "models with this rule in this unit get +1 to hit rolls.",
-    unit("Att", "Precision Growth", blade()), DUMMY,
+    unit("Att", "Precision Growth", blade()), RUNNER,
     hits_on(4, A_MELEE + " AND fresh = 1 AND round = 1", "Round 1 (1 token): "),
     hits_on(3, A_MELEE + " AND fresh = 1 AND round IN (2, 3)", "Rounds 2-3 (2-3 tokens): "),
     hits_on(2, A_MELEE + " AND fresh = 1 AND round = 4", "Round 4 (4 tokens): ", ))
 add("Piercing Growth", "Place one token on this unit " + GROWTH + "models with this rule in this unit get AP(+1) on their weapons.",
-    unit("Att", "Piercing Growth", blade()), DUMMY,
+    unit("Att", "Piercing Growth", blade()), RUNNER,
     saves_on(4, A_MELEE + " AND fresh = 1 AND round = 1", "Round 1 (1 token): "),
     saves_on(5, A_MELEE + " AND fresh = 1 AND round IN (2, 3)", "Rounds 2-3 (2-3 tokens): "),
     saves_on(6, A_MELEE + " AND fresh = 1 AND round = 4", "Round 4 (4 tokens): "))
 add("Fortified Growth", "If most models in this unit have this rule, place one token on it " + GROWTH + "enemies attacking this unit get AP(-1) to a min. of AP(0).",
-    unit("Att", "", blade(a=4, ap=2)), unit("Def", "Fortified Growth, Fearless", "FistB (A10)", tough=60),
+    unit("Att", "Fast", blade(a=4, ap=2)), unit("Def", "Fortified Growth, Fearless", "FistB (A10)", tough=60),
     saves_on(6, A_MELEE + " AND enemy_fresh = 1 AND round = 1", "AP(2), round 1 (1 token): "),
     saves_on(5, A_MELEE + " AND enemy_fresh = 1 AND round IN (2, 3)", "AP(2), rounds 2-3 (2-3 tokens): "),
     saves_on(4, A_MELEE + " AND enemy_fresh = 1 AND round = 4", "AP(2), round 4 (4 tokens): "))
 add("Defensive Growth Aura", "This model and its unit get Defensive Growth: place one token on it " + GROWTH + "this unit gets +1 to Defense rolls.",
-    unit("Att", "", blade(a=4)), unit("Def", "Defensive Growth Aura, Fearless", "FistB (A10)", tough=60),
+    unit("Att", "Fast", blade(a=4)), unit("Def", "Defensive Growth Aura, Fearless", "FistB (A10)", tough=60),
     saves_on(4, A_MELEE + " AND enemy_fresh = 1 AND round = 1", "Round 1 (1 token): "),
     Check("Rounds 2-3 (2-3 tokens): target saves on 3+", A_MELEE + " AND enemy_fresh = 1 AND round IN (2, 3)", "defense_target <> 3"),
     Check("Round 4 (4 tokens): target saves on 2+", A_MELEE + " AND enemy_fresh = 1 AND round = 4", "defense_target <> 2"))
@@ -1362,7 +1365,7 @@ add("Dangerous Terrain Debuff", "Once per activation, before attacking, pick one
     rate("About 1 die in 6 wounds", "trig WHERE {s} AND rule_name = 'Dangerous Terrain Debuff'",
          "SUM(CASE WHEN effect = 'wounds_on_1' THEN value END)", "SUM(CASE WHEN effect = 'dice' THEN value END)", 1.0 / 6, 0.05))
 add("Unwieldy Debuff", "Once per activation, before attacking, pick one enemy unit within 18\" in line of sight, which gets Unwieldy on its weapons in melee once (next time the effect would apply)." + " [Unwieldy: strikes last when charging]",
-    unit("Att", "Unwieldy Debuff", blade()), DUMMY,
+    unit("Att", "Unwieldy Debuff", blade()), RUNNER,
     Check("An enemy that charges right after the bearer's activation strikes after the bearer",
           "att WHERE {s} AND weapon = 'FistB' AND role = 'charge' AND first_act = 0 AND enemy_fresh = 1",
           "NOT EXISTS (SELECT 1 FROM att i WHERE " + SAME_ACT + " AND i.weapon = 'BladeA' AND i.attack_order < att.attack_order)"))
@@ -1394,10 +1397,12 @@ add("Repel Ambushers", "Enemy units using Ambush must be set up over 12\" away f
     unit("Att", "Ambush", blade()), unit("Def", "Repel Ambushers", FIST),
     Check("The ambusher arrives over 12\" away", FIRST_MOVE.format(2), GAP.format(2, 12)))
 add("Ambushing Piercing Shot", "Counts as having Ambush, and its weapons get AP(+1) when shooting on the round in which it deploys via this rule.",
-    unit("Att", "Ambushing Piercing Shot", gun()), DUMMY,
+    unit("Att", "Ambushing Piercing Shot, Slow", gun() + ", SwordA (A20)"), DUMMY,
     never("Does not act in round 1 (in reserve)", "mv WHERE {s} AND who = 'A' AND round = 1"),
-    saves_on(5, A_SHOOT + " AND round = 2", "Shooting on the round it arrives: "),
-    saves_on(4, A_SHOOT + " AND round > 2", "Later rounds: "))
+    saves_on(5, A_SHOOT + " AND round = 2", "Shooting on the round it arrives: "))
+add("Ambushing Piercing Shot", "As above: no bonus for a shooter that starts on the table.",
+    unit("Att", "Ambushing Piercing Shot", gun()), DUMMY,
+    saves_on(4, A_SHOOT, "Any round: "), name="Ambushing_Piercing_Shot_on_the_table")
 add("Infiltrating Precision Strike", "Counts as having Infiltrate, and gets +1 to hit rolls in melee on the round in which it deploys via this rule.",
     unit("Att", "Infiltrating Precision Strike", blade()), DUMMY,
     never("Does not act in round 1 (in reserve)", "mv WHERE {s} AND who = 'A' AND round = 1"),

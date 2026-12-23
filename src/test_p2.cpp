@@ -163,6 +163,9 @@ struct P2Scenarios {
         reset("Martial Prowess, Immobile","Immobile");
         a.weapon_count=b.weapon_count=0;
         game.run_round();
+        CHECK(!s.state_a.extra_used);         // nothing to gain from it yet
+        s.current_round=4;
+        game.run_round();
         CHECK(s.state_a.extra_used && !s.state_b.extra_used);
         source="FR-024 FR-333 FR-352";
         reset("Spell Conduit, Coordinate, Quick Throw");
@@ -214,7 +217,7 @@ struct P2Scenarios {
             enemy=side?4:-4;
             CHECK(!s.eligible(!side));
             s.move_toward(side,enemy,12);   // moving at the enemy stops next to it
-            CHECK(s.distance_between()==1 && s.eligible(side));
+            CHECK(s.distance_between()==2 && s.eligible(side));   // over 1" away
             actor.become_shaken();
             CHECK(RuleAwareAI::decide_action(s,side)==ActionType::Rally);
             game.activate_unit(side);
@@ -273,22 +276,24 @@ struct P2Scenarios {
         CHECK(s.get_move_speed(a)==8 && s.get_charge_distance(a)==16);
         CHECK(MovementCalculator::calculate_move_distance(a,nullptr,MovementContext::MoveType::RUSH)==16);
         s.move_toward(true,s.pos_b,100);
-        CHECK(s.distance_between()==1);
+        CHECK(s.distance_between()==2);
         reset("Rapid Charge");
         CHECK(s.get_move_speed(a)==6 && s.get_charge_distance(a)==16);
         CHECK(MovementCalculator::calculate_move_distance(a,nullptr,MovementContext::MoveType::RUSH)==12);
         source="SR-071 SR-073 SR-074 SR-075 B48 4.05";
         reset("Scout","Scout");
+        a.ai_type=b.ai_type=AIType::Melee;
         DeploymentProcessor::apply_deployment(s,a,b);
-        CHECK(s.pos_a==-6 && s.pos_b==6);
+        CHECK(s.pos_a==-3 && s.pos_b==10);   // B, acting second, stays out of A's 12" charge
         reset("Scout, Ambush, Casting(1)","Immobile");
+        a.ai_type=AIType::Melee;
         DeploymentProcessor::apply_deployment(s,a,b);
         CHECK(!s.present(true) && !s.can_shoot(false));
         game.run_round();
         CHECK(s.state_a.spell_tokens==1 && s.unit_a_in_reserve);
         s.pos_b=12;
         game.deploy_ambush_units();
-        CHECK(s.pos_a==-6 && s.present(true));
+        CHECK(s.pos_a==0 && s.present(true));
         s.pos_a=0;
         CHECK(!s.eligible(true));
         s.next_round(); s.unit_a_deployed_this_round=false;
@@ -393,9 +398,13 @@ struct P2Scenarios {
         s.owner=GameState::Owner::B;
         s.view_a().become_shaken(); s.view_b().become_shaken();
         s.update_objective_control();
-        CHECK(s.owner==GameState::Owner::None);
+        CHECK(s.owner==GameState::Owner::B);   // Shaken units neither seize nor contest
+        game.escape(true,true);
+        CHECK(s.pos_a==-3);                  // Shaken units stay idle
+        s.view_a().rally();
+        s.pos_a=-8;
         game.escape(true,true); game.escape(true,false);
-        CHECK(s.pos_a==-6);
+        CHECK(s.pos_a==-11);                 // once per round; a shooter with time left backs off
         dice.prescribe({1,2,3,4,5,6,6,6,1});
         CHECK(dice.roll_quality_test(9,4).hits==5);
     }
@@ -492,10 +501,10 @@ struct P2Scenarios {
         source="SR-043 SR-044 SR-046 SR-047";
         reset("Tough(3)","Regeneration, Resistance, Tough(4)");
         a.weapons[0].add_rule(RuleId::Deadly,3);
-        CHECK(attack({4,1,5})==0);
-        CHECK(attack({4,1,1,6})==0);
-        CHECK(attack({4,1,1,1})==3 && s.view_b().model_remaining_wounds(0)==1);
-        CHECK(attack({4,1,1,1})==1 && s.view_b().is_destroyed());
+        CHECK(attack({4,1,5,5,5})==0);
+        CHECK(attack({4,1,1,6,5,5})==0);
+        CHECK(attack({4,1,1,1,1,1,1,1})==3 && s.view_b().model_remaining_wounds(0)==1);
+        CHECK(attack({4,1,1,1,1,1,1,1})==1 && s.view_b().is_destroyed());
     }
 };
 }

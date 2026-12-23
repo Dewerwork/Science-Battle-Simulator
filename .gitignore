@@ -33,3 +33,4 @@ batch_test_results/
 # Army Forge importer output
 army_data/
 pipeline_output/
+checkpoint.bin

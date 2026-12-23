@@ -53,10 +53,11 @@ public:
         UnitView& caster,
         UnitView& enemy,
         i8 distance,
-        bool is_caster_unit_a
+        bool is_caster_unit_a,
+        ActionType before = ActionType::Idle   // Advance or Rush: only spells that make that move longer
     ) {
         if (!caster.is_caster() || caster.is_shaken() || caster.state->cast_window) return 0;
-        caster.state->cast_window = true;
+        if (before == ActionType::Idle) caster.state->cast_window = true;
         if (caster.spell_tokens() == 0) return 0;
         if (caster.is_out_of_action()) return 0;
 
@@ -69,9 +70,9 @@ public:
         u8 spells_succeeded = 0;
 
         // AI spell selection loop: keep casting until out of tokens or no valid spells
-        while (caster.spell_tokens() > 0) {
+        while (caster.spell_tokens() > 0 && !caster.is_out_of_action()) {
             // Select best spell using AI priority
-            i8 selected_spell = select_spell_ai(caster, *spell_list, enemy.is_out_of_action() ? 127 : distance);
+            i8 selected_spell = select_spell_ai(caster, *spell_list, enemy.is_out_of_action() ? 127 : distance, before);
             if (selected_spell < 0) break;  // No valid spell found
 
             const SpellDef* spell = spell_list->get_spell(static_cast<u8>(selected_spell));
@@ -102,6 +103,7 @@ public:
     }
 
 private:
+    static constexpr i8 INTERFERENCE_RANGE = 18;   // "Models within 18" of the Caster"
     friend class ArmyBattle;   // chooses its own targets and resolves the effects here
 #ifdef BATTLE_TEST_DICE
     friend struct P1Scenarios;
@@ -117,7 +119,8 @@ private:
     i8 select_spell_ai(
         const UnitView& caster,
         const FactionSpellList& spell_list,
-        i8 distance
+        i8 distance,
+        ActionType before = ActionType::Idle
     ) {
         u8 tokens = caster.spell_tokens();
         i8 best_direct = -1;
@@ -148,8 +151,10 @@ private:
             // Check range for enemy-targeting spells
             bool in_range = (spell->range >= static_cast<u8>(distance));
 
-            if (spell->targets_self() && (spell->speed > 0 || spell->advance || spell->rush)
-                && !caster.state->moved) return i;
+            if (before != ActionType::Idle) {
+                if (helps(*spell, before)) return i;
+                continue;
+            }
             if (spell->is_direct_damage() && in_range) {
                 // Priority 1: Direct damage
                 if (spell->cost > best_direct_cost) {
@@ -176,6 +181,10 @@ private:
         if (best_enemy >= 0) return best_enemy;
         if (best_self >= 0) return best_self;
         return -1;  // No valid spell
+    }
+
+    static bool helps(const SpellDef& spell, ActionType move) {
+        return spell.targets_self() && (spell.speed > 0 || (move == ActionType::Rush ? spell.rush : spell.advance));
     }
 
     // Attempt to cast a spell
@@ -228,7 +237,7 @@ private:
         for (u8 i = 0; !amplifier && i < caster.weapon_count(); ++i)
             amplifier = caster.get_weapon(i).has_rule(RuleId::SpellAmplifier);
         modifier += amplifier;
-        if (!spell.drain && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
+        if (!spell.drain && distance <= INTERFERENCE_RANGE && enemy.is_caster() && enemy.spell_tokens() > 0 && !enemy.is_out_of_action()) {
             // Enemy spends 1 token for -1 to the roll
             enemy.spend_spell_tokens(1);
             modifier -= 1;
@@ -254,6 +263,8 @@ private:
         // Apply spell effect if successful
         if (result.success) {
             apply_spell_effect(caster, enemy, spell, result, is_caster_unit_a, distance);
+            if (result.self_wounds)
+                RegistryCombatResolver(get_default_registry(),dice_,logger_).apply_wounds(caster,result.self_wounds,false,-1,1,true);
         }
 
         return result;
@@ -265,7 +276,8 @@ private:
         mod.source_unit_id = caster.unit->unit_id;
         std::string_view text(spell.wording);
         if (text.find("when shooting") != text.npos || text.find("when Shooting") != text.npos) mod.condition = ModifierCondition::SHOOTING_ONLY;
-        if (spell.grants_rule == RuleId::Shred && text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
+        const bool on_weapons = spell.grants_rule == RuleId::Shred || spell.grants_rule == RuleId::Rending;
+        if (on_weapons && text.find("in melee") != text.npos) mod.condition = ModifierCondition::MELEE_ONLY;
         return mod;
     }
 
@@ -287,25 +299,70 @@ private:
                 // Apply hits to enemy
                 if (spell.hits > 0 && !enemy.is_out_of_action()) {
                     const auto& rules = spell.hit_rules;
-                    auto hits = u32(spell.hits);
-                    if (rules.has_surge) hits += dice_.roll_d6_target(hits,6);
-                    std::string_view text(spell.wording);
-                    if (rules.has_blast && !spell.target_model)
-                        hits *= std::min(enemy.alive_count(),rules.blast_value);
-                    const bool reroll = rules.has_bane || (rules.has_smash && distance * 2 > spell.range);
-                    auto ap = rules.ap;
-                    if (text.find("Purge") != text.npos && (enemy.is_shaken() || enemy.is_fatigued())) ap += 2;
-                    const bool fragment = text.find("Fragment") != text.npos && enemy.defense() >= 4;
-                    const bool disintegrate = text.find("Disintegrate") != text.npos;
-                    const bool decimate = text.find("Decimate") != text.npos && enemy.above_half_for_decimate();
-                    if (disintegrate && RegistryCombatResolver::tough_majority(enemy)) ap += 2;
-                    if (enemy.has_rule(RuleId::Fortified) && ap) --ap;
-                    auto saves = dice_.roll_defense_test_with_ones(hits, enemy.defense(), ap, 0, reroll || decimate, fragment ? 4 : 0);
+                    const std::string_view text(spell.wording);
+                    auto has = [&](std::string_view rule) { return text.find(rule) != text.npos; };
                     RegistryCombatResolver resolver(get_default_registry(),dice_,logger_);
-                    auto target = spell.target_model ? resolver.select_model(enemy,false) : -1;
+                    u32 hits = spell.hits;
+
+                    // "Roll as many dice as hits to see if 'on rolls of 6' (or 1) effects trigger."
+                    const int six_ap = has("Shatter") ? 3 : has("Fracture") ? 2 : 0;
+                    const bool hazardous = has("Hazardous");
+                    u32 sixes = 0, ones = 0;
+                    if (rules.has_surge || six_ap || hazardous)
+                        for (u32 i = 0; i < hits; ++i) {
+                            const u8 die = dice_.roll_d6();
+                            sixes += die == 6;
+                            ones += die == 1;
+                        }
+                    if (rules.has_surge) hits += sixes;
+                    u32 six_hits = six_ap ? sixes : 0;
+                    if (rules.has_blast && !spell.target_model) {
+                        const u32 spread = std::min(enemy.alive_count(),rules.blast_value);
+                        hits *= spread;
+                        six_hits *= spread;
+                    }
+
+                    const u32 deadly = rules.has_deadly ? rules.deadly_value : 1;
+                    const u32 expected = (hits * static_cast<u32>(std::clamp(enemy.defense() + (hazardous ? std::max<int>(rules.ap, 4) : rules.ap) - 1, 1, 5)) + 3) / 6;
+                    const i8 target = spell.target_model ? resolver.select_model(enemy,false,deadly,expected) : i8(-1);
+                    const bool far = distance * 2 > spell.range;
+                    // "Resolved as if the target was a unit of [1]": its own Defense and Tough.
+                    const u8 defense = target < 0 ? enemy.defense() : RegistryCombatResolver::defense_of_model(enemy, u8(target));
+                    const bool tough = target < 0 ? RegistryCombatResolver::tough_majority(enemy) : enemy.unit->models[size_t(target)].tough >= 3;
+                    const bool weakened = enemy.is_shaken() || enemy.is_fatigued();
+                    const bool above_half = target >= 0
+                        ? 2 * enemy.model_remaining_wounds(static_cast<u8>(target)) > enemy.unit->models[size_t(target)].tough
+                        : enemy.above_half_for_decimate();
+                    int ap = hazardous ? std::max<int>(rules.ap, 4) : rules.ap;
+                    ap += 2 * (has("Purge") && weakened);
+                    ap += 2 * (has("Disintegrate") && tough);
+                    ap += 2 * (has("Puncture") && defense <= 3);
+                    ap += has("Pierce") && far;
+                    ap += has("Destructive") && above_half;
+                    ap += has("Demolish") && enemy.state->table.on && enemy.state->table.near_terrain;
+
+                    RegistryCombatResolver::AutomaticHits blow;
+                    blow.spell = true;
+                    blow.defense = defense;
+                    blow.ignores_bonuses = has("Pierce");
+                    blow.reroll_sixes = rules.has_bane || (rules.has_smash && far) || has("Lacerate") ||
+                        (has("Decimate") && above_half);
+                    if ((has("Fragment") && defense >= 4) || (has("Obliterate") && tough) || (has("Reap") && weakened))
+                        blow.reroll_min = 4;
+                    const AttackScope one_spell(*caster.state, *enemy.state);
+                    blow.ap = static_cast<u8>(ap);
+                    auto saves = resolver.roll_automatic_hits(enemy, hits - six_hits, blow);
+                    blow.ap = static_cast<u8>(ap + six_ap);
+                    const auto six_saves = resolver.roll_automatic_hits(enemy, six_hits, blow);
+                    saves.wounds += six_saves.wounds;
+                    saves.ones += six_saves.ones;
+                    if (has("Scourge")) enemy.state->scourge = static_cast<u16>(enemy.state->scourge + 2 * saves.ones);
+
+                    const bool no_regeneration = rules.has_bane || has("Disintegrate") || has("Puncture") || has("Obliterate");
                     const auto outcome = resolver.apply_wounds(enemy,
-                        saves.wounds + (rules.has_shred ? saves.ones : 0),rules.has_bane || disintegrate,target,
-                        rules.has_deadly ? rules.deadly_value : 1,true,rules.has_rupture);
+                        saves.wounds + (rules.has_shred ? saves.ones : 0),no_regeneration,target,
+                        deadly,true,rules.has_rupture);
+                    if (hazardous) result.self_wounds = ones;
                     result.hits_dealt = static_cast<u8>(hits);
                     result.wounds_dealt = static_cast<u8>(outcome.wounds_dealt);
                     result.models_killed = outcome.models_killed;
@@ -380,13 +437,10 @@ private:
             case SpellEffectType::Morale: {
                 effect_type = "morale";
                 // Force morale test on enemy
-                if (!enemy.is_out_of_action() && !enemy.is_shaken()) {
-                    u8 roll = dice_.roll_d6();
-                    if (roll < enemy.quality()) {
-                        if (spell.fatigue) enemy.set_fatigued(true);
-                        else enemy.become_shaken();
-                        buff_applied = spell.fatigue ? "enemy_fatigued" : "enemy_shaken";
-                    }
+                if (!enemy.is_out_of_action() && !roll_morale_test(enemy, dice_, nullptr, true)) {
+                    if (spell.fatigue) enemy.set_fatigued(true);
+                    else enemy.become_shaken();
+                    buff_applied = spell.fatigue ? "enemy_fatigued" : "enemy_shaken";
                 }
                 break;
             }
@@ -394,11 +448,15 @@ private:
             case SpellEffectType::Movement:
                 effect_type = "movement";
                 if (spell.push) {
-                    if (!enemy.state->controlled && !dice_.roll_quality_test(1,enemy.quality()).hits)
+                    if (!enemy.state->controlled && !roll_morale_test(enemy, dice_, nullptr, true))
                         enemy.state->push_pending = true;
                 } else {
                     auto* recipient = spell.targets_self() ? caster.state : enemy.state;
-                    if (spell.speed) recipient->speed_spell = spell.speed;
+                    // Adds to other effects, but the same spell doesn't stack with itself.
+                    if (spell.speed && (recipient->speed_from != &spell || !recipient->speed_spell)) {
+                        recipient->speed_spell = static_cast<i8>(recipient->speed_spell + spell.speed);
+                        recipient->speed_from = &spell;
+                    }
                     if (spell.advance) recipient->advance_spell = spell.advance;
                     if (spell.rush) recipient->rush_spell = spell.rush;
                 }
