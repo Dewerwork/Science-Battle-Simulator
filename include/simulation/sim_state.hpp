@@ -37,6 +37,10 @@ struct TableState {
     bool in_cover = false;      // +1 Defense when shot at
     bool near_terrain = false;  // most models within 1" of terrain (Demolish and the Grounded rules)
     bool grounded_defense = false, grounded_evasion = false;
+    bool save_feats = false;    // Protection Feat waits for wounds that matter
+    bool weaker = false;        // Defense Debuff, for hits that no attacker makes
+    u8 morale_bonus = 0;        // Bravery Buff on a unit with Bravery
+    u64 out_of_reach = 0;       // models that Takedown can't pick now, a bit each
     u8 morale_quality = 0;      // a Hero's Quality used for morale, 0 for the unit's own
     u32 ignores_cover = 0;      // bit per weapon index
     u8 heroes = 0;              // joined Heroes among the living, who use their unit's Defense
@@ -87,7 +91,8 @@ struct UnitSimState {
     } resources;
     bool dashed = false, ambushed = false;
     u8 advance_spell = 0, rush_spell = 0, range_spell = 0;
-    bool defense_penalty = false, morale_penalty = false;
+    bool defense_penalty = false;
+    u8 morale_penalty = 0;      // a bit for each effect that gives -1: 1 Morale Debuff, 2 a spell
     bool defense_penalty_spent = false;
     // Rolled or picked once for a whole attack, see end_attack.
     enum class Unpredictable : u8 { Unrolled, Piercing, Precise } unpredictable = Unpredictable::Unrolled;
@@ -127,7 +132,8 @@ struct UnitSimState {
         extra_used = redeployed = takedown_used = false;
         first_activation = true;
         growth = accumulator = ignored = frenzy = 0;
-        shot_used = cast_window = push_pending = defense_penalty = morale_penalty = false;
+        shot_used = cast_window = push_pending = defense_penalty = false;
+        morale_penalty = 0;
         resources = {};
         defense_penalty_spent = false;
         forget_attack();

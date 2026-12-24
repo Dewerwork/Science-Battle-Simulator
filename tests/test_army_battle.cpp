@@ -279,7 +279,7 @@ struct ArmyScenarios {
         // The bearer marks, another unit uses the mark, and then it is gone.
         set(army({unit(5, "Piercing Shooting Mark", "5x CCW (A1)"), unit(10, "Fearless", "10x 24\" Gun (A1)")}), army({unit(20, "Fearless", "20x CCW (A1)")}));
         theirs().at = {16, 24};
-        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        prepare(0, {Plan::HOLD, mine().at, -1, 0});
         CHECK(theirs().marks != 0);
         f64 with = 0;
         const auto start = game->s_.units;
@@ -293,10 +293,10 @@ struct ArmyScenarios {
         // A Buff goes to a friend within 12".
         set(army({unit(5, "Precision Shooter Buff", "5x CCW (A1)"), unit(10, "Fearless", "10x 24\" Gun (A1)")}), army({unit(20, "Fearless", "20x CCW (A1)")}));
         mine(1).at = {40, 10};
-        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        prepare(0, {Plan::HOLD, mine().at, -1, 0});
         CHECK(mine(1).buffs == 0);
         mine(1).at = {20, 10};
-        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        prepare(0, {Plan::HOLD, mine().at, -1, 0});
         CHECK(mine(1).buffs != 0);
     }
 
@@ -577,7 +577,7 @@ struct ArmyScenarios {
         CHECK(about(average(4000, [&] { game->travel(0, Point{10, 26}); return 200. - theirs().left; }), 2, 0.07));
         // One try for each Spotter, and Vengeance for each model with it.
         set(army({unit(6, "3x Precision Spotter", "6x CCW (A1)")}), army(wall));
-        CHECK(about(average(3000, [&] { game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0}); return f64(theirs().precision_spots); }), 1.5, 0.06));
+        CHECK(about(average(3000, [&] { prepare(0, {Plan::HOLD, mine().at, -1, 0}); return f64(theirs().precision_spots); }), 1.5, 0.06));
         joined(unit(5, "Vengeance", "5x CCW (A1)"), unit(1, "Hero", "CCW (A1)"), wall);
         game->inflict(foe(), 0, 6);
         CHECK(mine().out() && theirs().state.resources.vengeance == 5);
@@ -766,7 +766,7 @@ struct ArmyScenarios {
     void tests_and_debuffs() {
         set(army({unit(5, "Dangerous Terrain Debuff", "5x CCW (A1)"), unit(1, "Tough(6)", "CCW (A1)")}), army({unit(1, "Tough(30), Immobile", "CCW (A1)")}));
         theirs().at = {10, 22};
-        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        prepare(0, {Plan::HOLD, mine().at, -1, 0});
         CHECK(theirs().state.modifiers.has_rule(RuleId::DangerousTerrainDebuff));
         CHECK(about(average(3000, [&] { game->activate(foe()); return 30. - theirs().left; }), 5, 0.12));
         // The AI sees a minefield on its way.
@@ -795,7 +795,7 @@ struct ArmyScenarios {
             set(army({unit(1, std::string("Tough(3), ") + buff, "CCW (A1)"), unit(10, "Fearless", "10x CCW (A1)", "Q4+ D4+", 300)}), army({unit(5, "Fearless", "5x CCW (A1)")}));
             mine(1).at = {18, 10};
             CHECK(ArmyState::advance_of(mine(0)) == 6 && ArmyState::rush_of(mine(0)) == 12);     // not for its bearer alone
-            game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+            prepare(0, {Plan::HOLD, mine().at, -1, 0});
             CHECK(ArmyState::advance_of(mine(1)) == advance && ArmyState::rush_of(mine(1)) == rush && ArmyState::charge_of(mine(1), theirs()) == charge);
             const Plan go{Plan::ADVANCE, {18, 12}, -1, 0}, run{Plan::RUSH, {18, 14}, -1, 0};
             game->activate(1, &go);
@@ -805,14 +805,14 @@ struct ArmyScenarios {
         }
         set(army({unit(1, "Tough(3), Swift Buff", "CCW (A1)"), unit(10, "Slow", "10x CCW (A1)", "Q4+ D4+", 50)}), army({unit(5, "Fearless", "5x CCW (A1)")}));
         mine(1).at = {18, 10};
-        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        prepare(0, {Plan::HOLD, mine().at, -1, 0});
         CHECK(!mine(0).move_buffs && ArmyState::advance_of(mine(1)) == 6 && ArmyState::rush_of(mine(1)) == 12);
         // Increased Shooting Range Mark: the AI knows what is in reach.
         set(army({unit(1, "Tough(3), Increased Shooting Range Mark", "CCW (A1)"), unit(10, "Fearless", "10x 12\" Gun (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
         mine(1).at = {18, 10};
         theirs().at = {14, 27};
         CHECK(game->ai_[0].best_volley(1, mine(1).at, true).foe[0] < 0);
-        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        prepare(0, {Plan::HOLD, mine().at, -1, 0});
         CHECK(game->ai_[0].best_volley(1, mine(1).at, true).foe[0] == int(foe()));
         CHECK(average(2000, [&] { game->shoot(1, false, false); return 5. - theirs().left; }) > 1);
         // A Buff covers both targets of one shooting action.
@@ -908,9 +908,10 @@ struct ArmyScenarios {
         theirs(0).at = {10, 25};
         theirs(1).at = {20, 22};
         const u32 lance = 1u << 1;
+        const auto aimed = [&](size_t y, u32 weapons) { game->shoot_at(0, y, weapons, game->take_aim(0, y, weapons, false, false), false, false); };
         CHECK(game->s_.units[0].kit->body.weapons[1].name.view() == "Lance");
-        CHECK(average(500, [&] { game->shoot_at(0, foe(0), ~lance & 3, false, false); return f64(mine().own[1].shot); }) == 0);
-        CHECK(average(500, [&] { game->shoot_at(0, foe(1), lance, false, false); return f64(mine().own[1].shot); }) == 1);
+        CHECK(average(500, [&] { aimed(foe(0), ~lance & 3); return f64(mine().own[1].shot); }) == 0);
+        CHECK(average(500, [&] { aimed(foe(1), lance); return f64(mine().own[1].shot); }) == 1);
     }
 
     void half_of_them() {
@@ -1093,7 +1094,7 @@ struct ArmyScenarios {
             if (why != "open") wall(0, 15, 20, 17, Terrain::SIGHT);
             mine(0).done = why == "done";
             CHECK((game->spell_value(*bots, 1, 1, foe(), -1) > 0) == (why == "hidden"));
-            game->before_attacking(1, {Plan::HOLD, mine(1).at, -1, 0});
+            prepare(1, {Plan::HOLD, mine(1).at, -1, 0});
             CHECK(theirs().spell_marks.has_rule(RuleId::Indirect) == (why == "hidden"));
         }
     }
@@ -1111,7 +1112,7 @@ struct ArmyScenarios {
             set(army({tagger, gun, gun}), army({foe_, foe_, foe_, foe_}));
             for (size_t j : {0u, 1u, 2u, 3u}) theirs(j).at = {6 + 9. * f64(j), 26};
             if (!many) mine(1).done = mine(2).done = true;
-            game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+            prepare(0, {Plan::HOLD, mine().at, -1, 0});
             std::vector<int> tags;
             for (size_t j : {0u, 1u, 2u, 3u}) tags.push_back(theirs(j).piercing_tags);
             std::sort(tags.begin(), tags.end());
@@ -1120,7 +1121,7 @@ struct ArmyScenarios {
         // "Once per activation" for the squad's model and for its Hero.
         joined(unit(1, "Tough(3), Speed Debuff", "CCW (A1)"), unit(1, "Hero, Tough(3), Speed Debuff", "CCW (A1)"), {foe_, foe_, foe_});
         for (size_t j : {0u, 1u, 2u}) theirs(j).at = {6 + 9. * f64(j), 22};
-        game->before_attacking(0, {Plan::HOLD, mine().at, -1, 0});
+        prepare(0, {Plan::HOLD, mine().at, -1, 0});
         CHECK((theirs(0).state.speed_spell < 0) + (theirs(1).state.speed_spell < 0) + (theirs(2).state.speed_spell < 0) == 2);
     }
 
@@ -1145,6 +1146,13 @@ struct ArmyScenarios {
         CHECK(about(lost(), 3, 0.1));
         mine(1).at = {10 - mine(1).radius + 0.3, 24};
         CHECK(about(lost(), 2, 0.1));
+    }
+
+    // What comes before attacking, as if the unit had done none of it yet.
+    void prepare(size_t i, const Plan& plan) {
+        game->prepared_ = false;
+        game->given_ = {};
+        game->before_attacking(i, plan);
     }
 
     void model_by_model() {
@@ -1185,7 +1193,7 @@ struct ArmyScenarios {
         for (const bool most : {true, false}) {
             set(army({unit(1, "Tough(3)", "24\" Gun (A12)")}), army({unit(10, "Fearless", "10x CCW (A1)")}));
             theirs().at = {10, 25};
-            most ? wall(0, 24.5, 20, 40, Terrain::COVER) : wall(8, 23, 11, 25.5, Terrain::COVER);
+            most ? wall(0, 23.8, 20, 40, Terrain::COVER) : wall(8, 23, 11, 25.5, Terrain::COVER);
             CHECK(game->s_.table.inside({10, 25}, Terrain::COVER));
             CHECK(game->s_.most_in_cover(theirs(), theirs().at) == most);
             CHECK(about(lost(), most ? 2 : 3, 0.1));
@@ -1401,7 +1409,7 @@ struct ArmyScenarios {
                 mine().own[0].tokens = {6, u8(two ? 6 : 0)};
                 mine().state.spell_tokens = two ? 12 : 6;
                 said.str("");
-                game->before_attacking(0, stay);
+                prepare(0, stay);
                 std::map<std::string, size_t> tries;
                 std::istringstream lines(said.str());
                 for (std::string line; std::getline(lines, line);)
@@ -1436,7 +1444,7 @@ struct ArmyScenarios {
         const auto spent = [&](const std::string& rules, auto read) {
             set(army({pair(rules), pair("Fearless")}), army({pair("Fearless"), pair("Fearless")}));
             mine().at = {10, 10}; mine(1).at = {18, 10}; theirs(0).at = {10, 24}; theirs(1).at = {18, 24};
-            game->before_attacking(0, stay);
+            prepare(0, stay);
             return read(theirs(0)) + read(theirs(1));
         };
         const auto piercing = [](const Fighter& f) { return int(f.piercing_tags); };
@@ -1463,7 +1471,7 @@ struct ArmyScenarios {
             CHECK(about(average(3000, [&] {
                 game->s_.units = start;
                 theirs().own[0].tokens[0] = theirs().state.spell_tokens = 6;
-                game->before_attacking(0, stay);
+                prepare(0, stay);
                 return 6. - theirs().state.spell_tokens;
             }), n, 0.08));
         }
@@ -1557,7 +1565,7 @@ struct ArmyScenarios {
     }
 
     void reading_lists() {
-        const auto cover = [](const std::string& weapons, const std::string& rules = "Fearless") { return make_army_unit(unit(5, rules, weapons)).ignores_cover; };
+        const auto cover = [](const std::string& weapons, const std::string& rules = "Fearless") { return make_army_unit(unit(5, rules, weapons)).together.ignores_cover; };
         CHECK(cover("5x 24\" Heavy Gun (A1, Ignores Cover), 5x 24\" Gun (A1)") == 1);         // "Gun" is in "Heavy Gun", too
         CHECK(cover("5x 24\" Gun (A1), 5x 24\" Heavy Gun (A1, Ignores Cover)") == 2);
         CHECK(cover("5x 24\" Gun (A1), 5x CCW (A1)", "Ignores Cover when Shooting") == 3);
@@ -1573,14 +1581,18 @@ struct ArmyScenarios {
         std::vector<Order> orders;
         std::vector<std::optional<Point>> places;
         std::vector<int> choices;
-        bool yes = true;
+        bool yes = true, delays = false;
         std::string refused;
         std::vector<std::vector<size_t>> offered;
         std::vector<Options> options;
         std::vector<std::string>* diary = nullptr;     // shared by both sides
         std::string label;
         template <class V> static auto next(V& from) { CHECK(!from.empty()); auto out = from.front(); from.erase(from.begin()); return out; }
-        size_t pick(bool, const std::vector<size_t>& units) override { offered.push_back(units); return choices.empty() ? units[0] : size_t(next(choices)); }
+        Pick pick(bool, const std::vector<size_t>& units, const std::vector<size_t>& can_delay) override {
+            offered.push_back(units);
+            if (delays && !can_delay.empty()) return {can_delay[0], true};
+            return {choices.empty() ? units[0] : size_t(next(choices)), false};
+        }
         Point spot(size_t, f64) override { return *next(places); }
         Order order(size_t, const Options& o) override { options.push_back(o); return next(orders); }
         std::array<int, 2> targets(size_t, const std::vector<int>& units) override { offered.emplace_back(units.begin(), units.end()); return {units.empty() ? -1 : units[0], -1}; }
@@ -1840,7 +1852,7 @@ struct ArmyScenarios {
         game->s_.units = start;                                            // no tokens
         me.orders = {cast, {}};
         game->activate(0);
-        CHECK(me.said("can't cast"));
+        CHECK(me.said("nothing to cast"));
         // The AI does the same when it would lose sight of everyone.
         game->players[0] = nullptr;
         game->s_.units = start;
@@ -1946,6 +1958,491 @@ struct ArmyScenarios {
         me.places = {std::nullopt};
         game->vanguard(0);
         CHECK(mine().at.x == 15);
+    }
+
+    // ---- the second review ---------------------------------------------------------
+    void small_moves() {
+        const std::string none = "CCW (A1)";
+        const auto dummy = unit(1, "Tough(30)", none, "Q4+ D2+");
+        // Difficult ground: up to its edge, or 6" if that is further.
+        set(army({unit(1, "Tough(3)", none)}), army({dummy}));
+        theirs().at = {60, 40};
+        const f64 w = mine().width;
+        for (const auto& [edge, end] : {std::pair{20.0, 20 - w}, std::pair{12.0, 16.0}, std::pair{40.0, 22.0}}) {
+            game->s_.table.terrain.clear();
+            wall(0, edge, 30, 45, Terrain::DIFFICULT);
+            const f64 y = game->s_.reach_toward(mine(), {10, 40}, 12).y;
+            CHECK(y <= end + 1e-6 && y > end - 0.2);
+        }
+        // Speed Feat is spent only when the move needs it, a longer way round included.
+        for (const auto& [length, spent] : {std::pair{11.9, false}, std::pair{12.1, true}}) {
+            set(army({unit(1, "Tough(3), Speed Feat", none)}), army({dummy}));
+            const Plan rush{Plan::RUSH, {10, 18}, -1, 0, {{10, 10}, {12, 14}, {10, 18}, length, true}};
+            CHECK(ArmyState::feat_ready(mine()));
+            game->activate(0, &rush);
+            CHECK(mine().state.resources.speed_feat_used == spent && mine().at.y == 18);
+        }
+        for (const bool buffed : {false, true}) {
+            set(army({unit(1, "Tough(3), Speed Feat", none)}), army({dummy}));
+            if (buffed) mine().move_buffs = army_detail::SPEED_BUFF;
+            const Plan rush{Plan::RUSH, {10, 24}, -1, 0, {{10, 10}, {}, {10, 24}, 14}};
+            game->activate(0, &rush);
+            CHECK(mine().state.resources.speed_feat_used == !buffed);
+        }
+        // A charge through difficult ground: 6" for those at the back, too.
+        int striking[2];
+        for (const bool slow : {false, true}) {
+            set(army({unit(20, "Fearless", "20x CCW (A1)")}), army({dummy}));
+            theirs().at = {10, 10 + mine().radius + theirs().radius + 5};
+            if (slow) wall(0, 10 + mine().radius + 1, 30, 40, Terrain::DIFFICULT);
+            Way way;
+            CHECK(game->s_.charge_way(0, foe(), 0, way) && game->s_.slowed(mine(), way) == slow);
+            const Plan charge{Plan::CHARGE, way.to, int(foe()), 0, way};
+            const auto start = game->s_.units;
+            striking[slow] = 0;
+            game->watch = [&](const ArmyState& s, size_t) { striking[slow] = s.units[0].strikers; };
+            game->activate(0, &charge);
+            game->s_.units = start;
+        }
+        CHECK(striking[1] < striking[0] && striking[1] > 0);
+        // Pushed away: 6", or less when there is no room for that.
+        set(army({unit(1, "Tough(3)", none)}), army({unit(1, "Tough(3)", none)}));
+        game->s_.table.objectives = {{69.5, 45.5}};
+        theirs().at = {69.5, 45.5};
+        mine().at = {69.5, 38.5};
+        for (const Point p : {Point{63.5, 45.5}, Point{65.2, 41.3}}) wall(p.x - 0.1, p.y - 0.1, p.x + 0.1, p.y + 0.1, Terrain::COVER);
+        game->shove(foe());
+        CHECK(distance(theirs().at, {69.5, 45.5}) > 1.9);
+        set(army({unit(1, "Tough(3)", none), unit(1, "Tough(24)", none), unit(1, "Tough(24)", none)}), army({unit(1, "Tough(3)", none)}));
+        game->s_.table.objectives = {{1, 1}};
+        theirs().at = {1, 1};                                               // hemmed in: 6" is taken, 4" is free
+        mine(0).at = {1, 7.5};
+        mine(1).at = {10.5, 1};
+        mine(2).at = {8.2, 8.2};
+        for (int k : {0, 1, 2}) CHECK(k == 0 || !game->s_.free_spot(theirs(), Point{k == 1 ? 7. : 1 + 6 * std::sqrt(0.5), k == 1 ? 1. : 1 + 6 * std::sqrt(0.5)}));
+        CHECK(!game->s_.can_move_to(theirs(), {1, 7}));
+        game->shove(foe());
+        CHECK(distance(theirs().at, {1, 1}) > 1.9 && distance(theirs().at, {1, 1}) < 4.1);
+        // Objectives can be anywhere outside the deployment zones.
+        f64 low = 99, side = 99;
+        for (int t = 0; t < 4000; ++t) {
+            const Point p = Table::random_objective(dice);
+            CHECK(p.y > Table::ZONE && p.y < Table::DEPTH - Table::ZONE);
+            low = std::min(low, p.y);
+            side = std::min(side, p.x);
+        }
+        CHECK(low < Table::ZONE + 0.5 && side < 1);
+    }
+
+    void step_back() {
+        const std::string none = "CCW (A1)";
+        const auto big = unit(1, "Tough(100)", none, "Q6+ D2+");
+        // The charger steps back 1", over 1" from everyone else if it can.
+        set(army({big, unit(1, "Tough(3)", none)}), army({big}));
+        mine(0).state.is_fatigued = theirs().state.is_fatigued = true;
+        theirs().at = {30, 30};
+        const f64 touch = mine(0).radius + theirs().radius;
+        mine(0).at = {30, 30 - touch};
+        mine(1).at = {30, 30 - touch - 1 - mine(0).radius - mine(1).radius - 0.5};
+        game->fight(0, foe(), 5);
+        CHECK(distance(mine(0).at, theirs().at) > touch + 0.99);
+        CHECK(ArmyState::gap(mine(0), mine(1)) > 1);
+        // And rolls for dangerous terrain it steps through.
+        set(army({big}), army({big}));
+        mine().state.is_fatigued = theirs().state.is_fatigued = true;
+        theirs().at = {30, 30};
+        mine().at = {30, 30 - touch};
+        const f64 safe = average(300, [&] { game->fight(0, foe(), 5); return 100. - mine().left; });
+        wall(0, 0, 72, 28, Terrain::DANGEROUS);
+        const f64 hurt = average(300, [&] { game->fight(0, foe(), 5); return 100. - mine().left; });
+        CHECK(safe < 1 && hurt > 12);
+    }
+
+    void in_transports() {
+        const std::string none = "CCW (A1)";
+        // Only the living take room.
+        set(army({unit(1, "Tough(6), Transport(6)", none), unit(10, "Fearless", "10x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        Way way;
+        mine(1).at = {10, 16};
+        CHECK(ArmyState::spaces(mine(1)) == 10 && !game->s_.board_way(1, 0, {}, way));
+        game->inflict(foe(), 1, 4);
+        CHECK(ArmyState::spaces(mine(1)) == 6 && game->s_.board_way(1, 0, {}, way));
+        mine(1).carrier = 0;
+        CHECK(game->s_.room_in(0) == 0);
+        joined(unit(3, "Tough(3)", "3x CCW (A1)"), unit(1, "Hero, Tough(6)", none), {unit(5, "Fearless", "5x CCW (A1)")});
+        CHECK(ArmyState::spaces(mine()) == 10 && ArmyState::spaces(mine()) == mine().kit->size);
+        set(army({unit(1, "Hero, Tough(6)", none)}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        CHECK(ArmyState::spaces(mine()) == 1);
+        // A big squad can charge out although it ends close to its transport.
+        set(army({unit(1, "Tough(12), Transport(21)", none), unit(20, "Fearless", "20x CCW (A1)")}), army({unit(1, "Tough(6)", none)}));
+        mine(1).carrier = 0;
+        theirs().at = {10, 10 + mine(0).radius + theirs().radius + 2 * mine(1).radius - 1.5};
+        CHECK(game->s_.charge_from_transport(1, foe(), way));
+        CHECK(distance(way.to, mine(0).at) < mine(0).radius + mine(1).radius);
+        // Reinforcement: also withdrawn when it gets Shaken by losing its transport.
+        set(army({unit(1, "Tough(6), Transport(11)", none), unit(10, "Reinforcement", "10x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        mine(1).carrier = 0;
+        game->inflict(foe(), 0, 6);
+        CHECK(mine(1).returning && mine(1).carrier < 0);
+        // Re-Deployment works from inside a transport on the table, not from one in reserve.
+        for (const bool reserve : {false, true}) {
+            set(army({unit(1, "Tough(6), Transport(11)", none), unit(1, "Hero, Tough(3), Re-Deployment", none), unit(5, "Fearless", "5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+            mine(1).carrier = 0;
+            mine(0).reserve = reserve;
+            Script me;
+            game->players[0] = &me;
+            game->redeploy();
+            CHECK(me.offered.size() == size_t(!reserve));
+        }
+    }
+
+    void aiming() {
+        const std::string none = "CCW (A1)";
+        // Cover: the bases have to be inside.
+        set(army({unit(1, "Tough(3)", "24\" Gun (A1)")}), army({unit(2, "Fearless", "2x CCW (A1)"), unit(1, "Tough(12)", none)}));
+        const Point first = ArmyState::model_at(theirs(0), theirs(0).at, 0), second = ArmyState::model_at(theirs(0), theirs(0).at, 1);
+        const f64 low = std::min(first.y, second.y), r = theirs(0).base;
+        wall(0, low - r - 0.1, 20, 48, Terrain::COVER);
+        CHECK(game->s_.most_in_cover(theirs(0), theirs(0).at));
+        game->s_.table.terrain.clear();
+        wall(0, low - 0.1, 20, 48, Terrain::COVER);
+        CHECK(!game->s_.most_in_cover(theirs(0), theirs(0).at));
+        CHECK(first.x != second.x || first.y != second.y);
+        CHECK(game->s_.table.inside({10, 40}, Terrain::COVER) && !game->s_.table.inside({10, low}, Terrain::COVER, r));
+        // Both targets are measured before the first shot: one that dies doesn't uncover the other.
+        set(army({unit(1, "Tough(3)", "24\" Lance (A20, AP(4)), 24\" Gun (A40)")}), army({unit(1, "", none, "Q4+ D6+", 400), unit(1, "Tough(200)", none, "Q4+ D4+", 100)}));
+        theirs(0).at = {10, 20};
+        theirs(1).at = {10.5, 31};
+        const auto view = game->s_.view(mine(), mine().at, theirs(1));
+        if (view.near[0] > 100) {                                          // hidden behind the first one
+            const auto aim = game->take_aim(0, foe(1), ~0u, false, false);
+            game->s_.units[foe(0)].state.rout();
+            const auto then = game->take_aim(0, foe(1), ~0u, false, false);
+            CHECK(!aim.in_reach[1] && then.in_reach[1]);
+        }
+        // Takedown picks among the models it can reach.
+        set(army({unit(1, "Tough(3)", "24\" Rifle (A1, AP(4), Takedown)", "Q2+ D4+")}), army({unit(5, "Fearless", "1x Banner Sword (A9), 4x CCW (A1)", "Q4+ D6+")}));
+        const auto all = game->take_aim(0, foe(), 1, false, false);
+        CHECK(!all.out_of_reach);
+        const f64 edge = 10 + mine().base + 24;                            // some of them just out of range
+        theirs().at = {10, edge + theirs().base};
+        const auto some = game->take_aim(0, foe(), 1, false, false);
+        CHECK(some.in_reach[0] == 1 && some.out_of_reach && std::popcount(some.out_of_reach) < 5);
+        for (int t = 0; t < 300; ++t) {
+            const auto start = game->s_.units;
+            game->shoot(0, false, false);
+            for (u8 m = 0; m < 5; ++m) CHECK(theirs().state.models[m].is_alive() || !(some.out_of_reach >> m & 1));
+            CHECK(!theirs().state.table.out_of_reach);
+            game->s_.units = start;
+        }
+        // A closer enemy counts as closer when bonuses put it in range.
+        set(army({unit(1, "Tough(3)", "12\" Gun (A1)")}), army({unit(1, "Tough(6)", none), unit(1, "Tough(6)", none)}));
+        theirs(0).at = {10, 10 + mine().base + theirs(0).base + 14};
+        theirs(1).at = {10 + mine().base + theirs(1).base + 15, 10};
+        CHECK(!game->take_aim(0, foe(1), 1, false, false).far);
+        mine().state.range_spell = 6;
+        CHECK(game->take_aim(0, foe(1), 1, false, false).far && !game->take_aim(0, foe(0), 1, false, false).far);
+        // Versatile Reach and a spell's range add up.
+        for (const bool aura : {false, true}) {
+            set(army({unit(1, aura ? "Tough(3), Versatile Reach Aura" : "Tough(3)", "12\" Gun (A1)")}), army({unit(1, "Tough(6)", none)}));
+            const int plain = ArmyAI::weapon_range(mine(), 0, theirs());
+            mine().state.range_spell = 6;
+            CHECK(ArmyAI::weapon_range(mine(), 0, theirs()) == plain + 6);
+            theirs().at = {10, 10 + mine().base + theirs().base + plain + 5};
+            CHECK(lost(300) > 0);
+        }
+        // Instinctive: the closest to a fraction of an inch.
+        set(army({unit(1, "Tough(3), Instinctive", "24\" Gun (A3)")}), army({unit(1, "Tough(6)", none, "Q4+ D4+", 900), unit(1, "Tough(6)", none, "Q4+ D4+", 10)}));
+        theirs(0).at = {10, 25.6};
+        theirs(1).at = {25.4, 10};
+        CHECK(ArmyState::range_to(mine(), mine().at, theirs(0)) == ArmyState::range_to(mine(), mine().at, theirs(1)));
+        CHECK(game->ai_[0].best_volley(0, mine().at, true).foe[0] == int(foe(1)) && game->ai_[0].must_attack(0, 0).shoot == int(foe(1)));
+        // What a Hero's aura gives the squad's weapons ends with him.
+        joined(unit(5, "Fearless", "5x 24\" Gun (A2)"), unit(1, "Hero, Tough(3), Ignores Cover when Shooting Aura", none), {unit(10, "Fearless", "10x CCW (A1)")});
+        CHECK((mine().table_rules().ignores_cover & 1) == 1);
+        game->inflict(foe(), 0, 5);
+        CHECK(mine().alive[1] == 1);
+        joined(unit(5, "Fearless", "5x 24\" Gun (A2)"), unit(1, "Hero, Tough(3), Ignores Cover when Shooting Aura", none), {unit(10, "Fearless", "10x CCW (A1)")});
+        game->inflict(foe(), 0, 3, static_cast<i8>(mine().part(1).first));
+        CHECK(mine().alive[0] == 5 && !mine().alive[1] && !(mine().table_rules().ignores_cover & 1));
+        for (const std::string aura : {"Rending in Melee Aura", "Shred when Shooting Aura", "Bane in Melee Aura"}) {
+            joined(unit(5, "Fearless", "5x 24\" Gun (A2), 5x CCW (A1)"), unit(1, "Hero, Tough(3), " + aura, "Sword (A3)"), {unit(10, "Fearless", "10x CCW (A1)")});
+            const RuleId id = aura[0] == 'R' ? RuleId::Rending : aura[0] == 'S' ? RuleId::Shred : RuleId::Bane;
+            const auto has = [&] { const Unit& u = *mine().part(0).unit; for (u8 w = 0; w < u.weapon_count; ++w) if (u.weapons[w].count && u.weapons[w].has_rule(id)) return true; return false; };
+            CHECK(has());
+            game->inflict(foe(), 0, 3, static_cast<i8>(mine().part(1).first));
+            CHECK(!mine().alive[1] && !has());
+        }
+    }
+
+    void blow_by_blow() {
+        const std::string none = "CCW (A1)";
+        // Retaliate hits before the charge is answered, Deathstrike too: the charger may be gone by then.
+        for (const std::string rule : {"Retaliate(6)", "Deathstrike(12)"}) {
+            set(army({unit(5, "Fearless", "5x Sword (A3, AP(4))", "Q2+ D6+")}), army({unit(6, rule, "6x CCW (A1)", "Q4+ D6+")}));
+            Script me;
+            me.yes = false;                                                // doesn't strike back
+            game->players[1] = &me;
+            CHECK(average(500, [&] { game->fight(0, foe(), 5); return 5. - mine().left; }) > 3);
+            set(army({unit(5, "Fearless", "5x Sword (A1, AP(4))", "Q2+ D6+")}), army({unit(6, rule, "6x CCW (A1)", "Q4+ D6+")}));
+            // The charger's own death ends the melee: nobody is left to be struck.
+            game->players[1] = nullptr;
+            int gone = 0;
+            const auto start = game->s_.units;
+            for (int t = 0; t < 300; ++t) {
+                game->s_.units = start;
+                game->fight(0, foe(), 5);
+                if (mine().out() && !theirs().out() && !theirs().state.is_fatigued) ++gone;
+            }
+            game->s_.units = start;
+            CHECK(gone > 20);
+        }
+        // Retaliate answers attacks, not other Retaliate hits.
+        set(army({unit(1, "Tough(200), Retaliate(3)", none, "Q6+ D6+")}), army({unit(1, "Tough(200), Retaliate(3)", none, "Q6+ D6+")}));
+        CHECK(average(2000, [&] { game->fight(0, foe(), 5); return 400. - mine().left - theirs().left; }) < 4);
+        // Self-Destruct: those who live go off at the end, once.
+        set(army({unit(1, "Tough(100)", none, "Q6+ D6+")}), army({unit(5, "Self-Destruct(2)", "5x CCW (A1)", "Q6+ D2+")}));
+        mine().state.is_fatigued = theirs().state.is_fatigued = true;
+        CHECK(about(average(3000, [&] { game->fight(0, foe(), 5); CHECK(theirs().out()); return 100. - mine().left; }), 10 * 5. / 6 + 5. / 6 * 5 / 6, 0.8));
+        set(army({unit(1, "Tough(100)", none, "Q6+ D6+")}), army({unit(5, "Self-Destruct(1)", "5x Sword (A6, AP(4))", "Q2+ D2+")}));
+        mine().state.is_fatigued = true;
+        CHECK(average(500, [&] { game->fight(0, foe(), 5); return 100. - mine().left; }) > 18);     // they strike first
+        // Shaken and not willing to strike back: not Fatigued by it.
+        for (const bool tired : {false, true}) {
+            set(army({unit(1, "Tough(30)", none, "Q6+ D2+")}), army({unit(1, "Tough(30)", none, "Q4+ D2+")}));
+            Script me;
+            me.yes = false;
+            game->players[1] = &me;
+            theirs().state.become_shaken();
+            theirs().state.is_fatigued = tired;
+            game->fight(0, foe(), 5);
+            CHECK(theirs().out() || theirs().state.is_fatigued == tired);
+        }
+        // A player may keep their Counter back.
+        for (const std::string rule : {"Counter-Attack", "Fearless"}) for (const bool yes : {false, true}) {
+            set(army({unit(5, "Fearless", "5x Blade (A1)", "Q6+ D2+")}), army({unit(5, rule, rule == "Fearless" ? "5x Pike (A1, Counter)" : "5x CCW (A1)", "Q4+ D2+")}));
+            Script me;
+            me.yes = yes;
+            game->players[1] = &me;
+            game->fight(0, foe(), 5);
+            CHECK(theirs().out() || theirs().state.is_fatigued == yes);
+        }
+        // Wounds from a Dash through dangerous terrain are tested for in the same activation.
+        set(army({unit(1, "Tough(30), Dash", none, "Q6+ D2+")}), army({unit(1, "Tough(6)", none)}));
+        theirs().at = {60, 40};
+        game->s_.table.objectives = {{10, 16.5}};
+        for (int k = 0; k < 20; ++k) mine().state.apply_wound_to_model(0, 30);
+        game->s_.refresh(mine());
+        wall(0, 10 + mine().width + 0.2, 72, 48, Terrain::DANGEROUS);
+        const Plan stay{Plan::HOLD, mine().at, -1, 0, {mine().at, {}, mine().at}};
+        CHECK(average(500, [&] { game->activate(0, &stay); CHECK(!mine().wounded && mine().state.dashed); return f64(mine().state.is_shaken()); }) > 0.5);
+    }
+
+    void adding_up() {
+        const std::string none = "CCW (A1)";
+        const auto dummy = unit(1, "Tough(6)", none);
+        const auto passes = [&] { return average(8000, [&] { return f64(game->passes_test(0)); }); };
+        const auto bit = [&](RuleId id) { u64 bits = 0; for (size_t k = 0; k < single_use_rules.size(); ++k) if (single_use_rules[k].grants == id && !bits) bits = u64(1) << k; return bits; };
+        // Bravery and a Bravery Buff add up.
+        for (const bool brave : {false, true}) for (const bool buff : {false, true}) {
+            set(army({unit(5, brave ? "Courage" : "", "5x CCW (A1)")}), army({dummy}));
+            if (buff) mine().buffs = bit(RuleId::MoraleBoost);
+            CHECK(about(passes(), (3 + brave + buff) / 6., 0.03));
+        }
+        // A Morale Debuff and a spell's -1 add up; two of one kind don't.
+        for (const u8 penalty : {u8(1), u8(2), u8(3)}) {
+            set(army({unit(5, "", "5x CCW (A1)")}), army({dummy}));
+            mine().state.morale_penalty = penalty;
+            CHECK(about(passes(), (penalty == 3 ? 1 : 2) / 6., 0.03));
+        }
+        // Protection Feat waits for a hit that matters.
+        for (const bool big : {false, true}) {
+            set(army({dummy}), army({unit(1, "Tough(30), Protection Feat", none, "Q4+ D4+")}));
+            theirs().state.resources.protection_used = false;
+            u32 hits = big ? 60 : 1;
+            const u32 wounds = game->automatic_hits(0, foe(), hits, 0, false);
+            game->inflict(0, foe(), wounds);
+            theirs().state.resources.remove_spent();
+            CHECK(big ? theirs().state.resources.protection_used : !theirs().state.resources.protection_used);
+        }
+        // Precision Debuff on the shooter protects both of its targets.
+        set(army({unit(1, "Tough(3)", "24\" Gun (A40), 24\" Cannon (A40, AP(4), Deadly(6))")}), army({unit(1, "Tough(200)", none, "Q4+ D6+"), unit(1, "Tough(200)", none, "Q4+ D2+", 300)}));
+        theirs(0).at = {10, 25};
+        theirs(1).at = {20, 22};
+        mine().marks = bit(RuleId::PrecisionDebuff);
+        f64 first = 0;
+        const f64 second = average(2000, [&] {
+            CHECK(game->ai_[0].best_volley(0, mine().at, true).foe[1] >= 0);
+            game->shoot(0, false, false);
+            CHECK(!mine().marks);
+            first += (200. - theirs(0).left) / 2000;
+            return 200. - theirs(1).left;
+        });
+        CHECK(about(first, 40 * 2. / 6 * 5 / 6, 0.6) && about(second, 40 * 2. / 6 * 5 / 6 * 6, 3));
+        // Defense Debuff helps the hits of a spell, once, and Guarded Buff is used up by them.
+        const FactionSpellList* book = SpellRegistry::instance().get_faction_spells("Alien Hives");
+        const SpellDef* bolt = nullptr;
+        for (u8 k = 0; book && k < book->spell_count; ++k)
+            if (const auto* s = book->get_spell(k); s->is_direct_damage() && (!bolt || s->hits > bolt->hits)) bolt = s;
+        CHECK(bolt);
+        f64 hurt[2];
+        for (const bool marked : {false, true}) {
+            set(army({unit(1, "Tough(6), Caster(3)", none)}), army({unit(1, "Tough(200)", none, "Q4+ D3+")}));
+            theirs().at = {10, 20};
+            hurt[marked] = average(5000, [&] {
+                theirs().marks = marked ? bit(RuleId::DefenseDebuff) : 0;
+                game->resolve_spell(*bolt, 0, 0, foe(), *mine().part(0).unit);
+                CHECK(!theirs().marks && !theirs().state.table.weaker);
+                return 200. - theirs().left;
+            });
+        }
+        CHECK(hurt[1] > 1.15 * hurt[0]);
+        theirs().buffs = bit(RuleId::Sturdy);
+        theirs().state.activated = theirs().state.moved = false;
+        game->resolve_spell(*bolt, 0, 0, foe(), *mine().part(0).unit);
+        CHECK(!theirs().buffs);
+        // Striking back doesn't use up an effect on ranges.
+        for (const bool charging : {false, true}) {
+            set(army({unit(1, "Tough(30)", none)}), army({unit(1, "Tough(30)", none)}));
+            grant(mine(), RuleId::EnhancedDarkborn);
+            grant(theirs(), RuleId::EnhancedDarkborn);
+            if (charging) game->fight(0, foe(), 5);
+            else game->combat_.resolve_melee_phased(UnitView(&game->attacker_unit(foe(), 0, 0), &theirs().state), UnitView(&game->defender_unit(0, int(foe())), &mine().state), false);
+            CHECK(mine().state.modifiers.has_rule(RuleId::EnhancedDarkborn));
+            CHECK(theirs().state.modifiers.has_rule(RuleId::EnhancedDarkborn) != charging);
+        }
+    }
+
+    // What is done "before attacking" may come before the move.
+    void before_moving() {
+        const std::string none = "CCW (A1)";
+        const auto far = unit(1, "Tough(6)", none);
+        // The AI gives itself Speed Buff before it runs to the objective, with nobody better around.
+        set(army({unit(1, "Tough(3), Speed Buff", none)}), army({far}));
+        theirs().at = {60, 44};
+        mine().at = {36, 5};
+        game->s_.table.objectives = {{36, 25}};
+        game->activate(0);
+        CHECK(mine().at.y > 20.5 && !mine().move_buffs);
+        // One Buff for each activation, before or after the move.
+        set(army({unit(1, "Tough(3), Speed Buff", none), unit(5, "Fearless", "5x CCW (A1)", "Q4+ D4+", 500), unit(5, "Fearless", "5x CCW (A1)", "Q4+ D4+", 400)}), army({far}));
+        mine(1).at = {18, 10};
+        mine(2).at = {10, 18};
+        theirs().at = {60, 44};
+        game->activate(0);
+        CHECK(mine(1).move_buffs && !mine(2).move_buffs && !mine(0).move_buffs);
+        // A player does all of it before moving, or else after it, not twice.
+        for (const auto& [early, y] : {std::pair{false, 4.}, std::pair{true, 4.}, std::pair{true, 11.}}) {
+            set(army({unit(1, "Tough(3), Breath Attack, Piercing Tag(2)", none)}), army({unit(1, "Tough(100)", none, "Q4+ D6+")}));
+            theirs().at = {10, 17};
+            Script me;
+            game->players[0] = &me;
+            ArmyPlayer::Order cast;
+            cast.cast = true;
+            const auto start = game->s_.units;
+            f64 hurt = 0;
+            for (int t = 0; t < 300; ++t) {
+                game->s_.units = start;
+                me.orders.clear();
+                if (early) me.orders.push_back(cast);
+                me.orders.push_back({Plan::ADVANCE, {10, y}});
+                game->activate(0);
+                hurt += 100. - theirs().left;
+                CHECK(me.refused.empty() && theirs().piercing_tags == 2);
+            }
+            CHECK(early ? about(hurt / 300, 5 / 6. * 5 / 6, 0.15) : hurt == 0);
+        }
+        // Into a transport: everything first.
+        set(army({unit(1, "Tough(12), Transport(6)", none, "Q4+ D2+", 200), unit(1, "Hero, Tough(3), Piercing Tag(2)", none)}), army({unit(1, "Tough(100)", none, "Q4+ D6+")}));
+        theirs().at = {10, 25};
+        mine(1).at = {16, 10};
+        Way way;
+        CHECK(game->s_.board_way(1, 0, {}, way));
+        const Plan board{Plan::RUSH, way.to, -1, 0, way, 0};
+        game->activate(1, &board);
+        CHECK(mine(1).carrier == 0 && theirs().piercing_tags == 2);
+    }
+
+    void more_questions() {
+        const std::string none = "5x CCW (A1)";
+        // Coordinate: anyone near who hasn't gone, Shaken or not, or nobody.
+        for (const int pick : {2, -1}) {
+            set(army({unit(5, "Coordinate", none), unit(5, "Fearless", none), unit(5, "Fearless", none), unit(5, "Fearless", none), unit(5, "Fearless", none)}), army({unit(5, "Fearless", none)}));
+            mine(1).at = {20, 10};
+            mine(2).at = {10, 20};
+            mine(3).at = {60, 10};
+            mine(4).at = {20, 20};
+            mine(4).done = true;
+            mine(2).state.become_shaken();
+            Script me;
+            me.choices = {pick};
+            game->players[0] = &me;
+            game->coordinate(0);
+            CHECK(me.offered.size() == 1 && me.offered[0] == (std::vector<size_t>{1, 2}));
+            CHECK(mine(2).done == (pick == 2) && mine(2).state.is_shaken() == (pick < 0) && !mine(1).done);
+        }
+        // Delayed Action, once each round and only while the other side has more to do.
+        set(army({unit(5, "Delayed Action", none)}), army({unit(5, "Fearless", none), unit(5, "Fearless", none)}));
+        Script me;
+        me.delays = true;
+        game->players[0] = &me;
+        me.orders = {{}, {}};
+        CHECK(game->take_turn(0) && mine().delayed && !mine().done && me.orders.size() == 2);
+        CHECK(game->take_turn(0) && mine().done);
+        mine().done = mine().delayed = false;
+        mine().state.first_activation = true;
+        theirs(1).done = true;
+        me.orders = {{}};
+        CHECK(game->take_turn(0) && !mine().delayed && mine().done);
+        // Off the table again to Ambush, and back in the next round for sure.
+        for (const bool yes : {false, true}) {
+            set(army({unit(5, "Ambush, Ambush Re-Deployment", none)}), army({unit(5, "Fearless", none)}));
+            Script who;
+            who.yes = yes;
+            game->players[0] = &who;
+            who.orders = {{}};
+            game->activate(0);
+            CHECK(mine().reserve == yes);
+            if (!yes) continue;
+            who.places = {std::nullopt, Point{60, 6}};
+            game->s_.round = 3;
+            game->start_round(0);
+            CHECK(who.said("has to come back") && mine().on_table() && mine().at.x == 60);
+        }
+        set(army({unit(5, "Ambush, Ambush Re-Deployment", none)}), army({unit(5, "Fearless", none)}));
+        game->ai(0).weights.wait = 1e6;                                    // it would always rather wait
+        for (const bool left : {false, true}) {
+            mine().reserve = true;
+            mine().state.redeployed = left;
+            game->start_round(0);
+            CHECK(mine().on_table() == left);
+        }
+        // Reinforcement: whether to take it off.
+        for (const bool yes : {false, true}) {
+            set(army({unit(6, "Reinforcement", "6x CCW (A1)")}), army({unit(5, "Fearless", none)}));
+            Script who;
+            who.yes = yes;
+            game->players[0] = &who;
+            mine().state.become_shaken();
+            game->withdraw(0);
+            CHECK(mine().returning == yes && mine().out() == yes);
+        }
+        // A second activation is worth it to stop being Shaken on an objective.
+        const auto agent = unit(5, "Inquisitorial Agent", none);
+        for (const bool holding : {false, true}) {
+            set(army({agent, agent, agent}), army({unit(5, "Fearless", none)}));
+            game->s_.round = MAX_ROUNDS;
+            game->extra_left_ = {1, 0};
+            theirs().at = {70, 46};
+            for (int k : {0, 1, 2}) mine(size_t(k)).done = true;
+            mine(1).at = {60, 4};
+            mine(2).at = {4, 4};
+            mine(0).at = holding ? Point{36, 24} : Point{36, 5};
+            mine(0).state.become_shaken();
+            mine(1).immobile = mine(2).immobile = true;
+            const bool went = game->take_turn(0);
+            CHECK((went && mine(0).state.extra_used) == holding);
+        }
     }
 
     // Whole games between armies that use most of the special rules.
@@ -2091,6 +2588,14 @@ int main() {
     run("spells before the move", &ArmyScenarios::early_spells);
     run("second activations", &ArmyScenarios::second_activations);
     run("helping and hindering spells", &ArmyScenarios::meddling);
+    run("small moves", &ArmyScenarios::small_moves);
+    run("stepping back", &ArmyScenarios::step_back);
+    run("in and out of transports", &ArmyScenarios::in_transports);
+    run("aiming", &ArmyScenarios::aiming);
+    run("blow by blow", &ArmyScenarios::blow_by_blow);
+    run("effects that add up", &ArmyScenarios::adding_up);
+    run("before moving", &ArmyScenarios::before_moving);
+    run("more questions", &ArmyScenarios::more_questions);
     run("asking players", &ArmyScenarios::asking_players);
     run("reading lists", &ArmyScenarios::reading_lists);
     run("whole games", &ArmyScenarios::whole_games);

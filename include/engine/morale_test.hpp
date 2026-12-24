@@ -24,8 +24,8 @@ inline bool roll_morale_test(UnitView unit, DiceRoller& dice, MatchLogger* logge
 
     if (state.morale_penalty) {
         note("Spell", "morale_penalty", 1);
-        state.morale_penalty = false;
-        --roll;
+        roll -= (state.morale_penalty & 1) + (state.morale_penalty >> 1 & 1);
+        state.morale_penalty = 0;
     }
     // Bravery and a spell's "+1 to Morale Test rolls" are different rules, so they add up.
     for (const bool from_spell : {false, true}) {
@@ -33,6 +33,7 @@ inline bool roll_morale_test(UnitView unit, DiceRoller& dice, MatchLogger* logge
         ++roll;
         note("MoraleBoost", "morale_bonus", 1);
     }
+    roll += state.table.morale_bonus;
     if (!forced && unit.has_rule(RuleId::Banner)) {   // "tests triggered by shooting/melee"
         ++roll;
         note("Banner", "morale_bonus", 1);

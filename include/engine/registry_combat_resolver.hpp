@@ -1141,8 +1141,11 @@ public:
             const int left = defender.model_remaining_wounds(i);
             return std::tuple(takedown && defender.unit->models[i].is_hero, std::min(left, punch), -left);
         };
-        for (u8 i=0; i<defender.unit->model_count; ++i)
-            if (defender.model_is_alive(i) && (best < 0 || rank(i)>rank(best))) best = i;
+        for (const u64 skip : {defender.state->table.out_of_reach, u64(0)}) {
+            for (u8 i=0; i<defender.unit->model_count; ++i)
+                if (defender.model_is_alive(i) && !(skip >> i & 1) && (best < 0 || rank(i)>rank(best))) best = i;
+            if (best >= 0 || !skip) break;
+        }
         return best;
     }
 
@@ -1923,11 +1926,14 @@ private:
         }
         for (auto id : {RuleId::EnhancedMischievous,RuleId::EnhancedScrapper,RuleId::EnhancedDevout,
                         RuleId::EnhancedTargetingVisor,RuleId::EnhancedHavocbound,RuleId::EnhancedWarbound,
-                        RuleId::EnhancedWatchborn,RuleId::EnhancedFerocious,RuleId::EnhancedHighborn})
+                        RuleId::EnhancedWatchborn,RuleId::EnhancedFerocious})
             attacker.modifiers().use(id);
-        for (auto id : {RuleId::EnhancedGuardian,RuleId::EnhancedChangebound,RuleId::EnhancedSturdy,
-                        RuleId::EnhancedDarkborn,RuleId::EnhancedShadowborn})
+        for (auto id : {RuleId::EnhancedGuardian,RuleId::EnhancedChangebound,RuleId::EnhancedSturdy})
             defender.modifiers().use(id);
+        if (shooting || is_charge) {       // these change ranges, so striking back doesn't use them up
+            attacker.modifiers().use(RuleId::EnhancedHighborn);
+            for (auto id : {RuleId::EnhancedDarkborn,RuleId::EnhancedShadowborn}) defender.modifiers().use(id);
+        }
 
 
         // ============================================
@@ -2638,7 +2644,7 @@ public:
         bonus += ground.near_terrain && (ground.grounded_defense || target.modifiers().use(RuleId::GroundedDefense));
         bonus += h.shooting && ground.in_cover;
         if (h.ignores_bonuses) bonus = 0;
-        if (h.attacker && h.attacker->has_rule(RuleId::DefenseDebuff)) --bonus;
+        if (ground.weaker || (h.attacker && h.attacker->has_rule(RuleId::DefenseDebuff))) --bonus;
         if (state.defense_penalty) {
             --bonus;
             if (state.modifiers.held()) state.defense_penalty_spent = true;
@@ -3043,6 +3049,12 @@ public:
         return result;
     }
 
+    static u32 wounds_left(UnitView unit) {
+        u32 left = 0;
+        for (u8 i = 0; i < unit.unit->model_count; ++i) if (unit.model_is_alive(i)) left += unit.model_remaining_wounds(i);
+        return left;
+    }
+
     // Apply wounds to a unit with proper wound allocation
     // deadly_value: each unsaved wound deals this much damage (no carry-over between models)
     // Knightborn blocks on 2+ against spells and 6+ otherwise.
@@ -3054,7 +3066,7 @@ public:
         const AttackScope one_use(*unit.state, *unit.state);   // one-use effects cover all of these wounds
         // Deadly multiplies a wound before the target rolls to ignore wounds ("takes wounds"),
         // so every multiplied wound gets its own roll. A Deadly wound stays on one model.
-        const bool feat = unit.has_rule(RuleId::ProtectionFeat) && !unit.state->resources.protection_used;
+        const bool feat = unit.has_rule(RuleId::ProtectionFeat) && !unit.state->resources.protection_used && !(unit.state->table.save_feats && 5 * wounds * deadly_value < wounds_left(unit));
         if (feat) unit.state->resources.protection_spent = true;   // it lasts for the whole attack
         const bool protect = !bypass_protected && unit.has_rule_with_modifiers(RuleId::Protected);
         const bool regen = !bypass_regeneration && unit.has_rule_with_modifiers(RuleId::Regeneration);

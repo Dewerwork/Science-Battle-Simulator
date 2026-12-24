@@ -81,6 +81,9 @@ struct Fighter {
     bool on_table() const { return !reserve && !scout && carrier < 0 && !out(); }
     f64 points() const { return kit->points; }
     f64 per_wound() const { return kit->points / kit->body.total_wounds(); }
+    const ArmyUnit::TableRules& table_rules() const {
+        return kit->part_count > 1 && !(alive[0] && alive[1]) ? kit->apart[alive[0] ? 0 : 1] : kit->together;
+    }
     const ArmyUnit::Part& part(int p) const { return (kit->part_count > 1 && !alive[size_t(1 - p)] ? kit->alone : kit->parts)[size_t(p)]; }
     template <class F> bool any(F f) const {
         for (int p = 0; p < kit->part_count; ++p) if (alive[size_t(p)] && f(*part(p).unit)) return true;
@@ -192,7 +195,7 @@ public:
     bool most_near_terrain(const Fighter& f) const { return most_spots(f, f.at, [&](Point p, f64 base) { return table.near_terrain(p, base + 1); }); }
     bool most_in_cover(const Fighter& f, Point p) const {
         if (f.spots == 1) return table.inside(p, Terrain::COVER);
-        return table.touches(p, p, f.radius, Terrain::COVER) && most_spots(f, p, [&](Point m, f64) { return table.inside(m, Terrain::COVER); });
+        return table.touches(p, p, f.radius, Terrain::COVER) && most_spots(f, p, [&](Point m, f64 base) { return table.inside(m, Terrain::COVER, base); });
     }
 
     void refresh(Fighter& f) const {
@@ -212,6 +215,8 @@ public:
                 }
         f.state.alive_count = static_cast<u8>(f.alive[0] + f.alive[1]);
         f.state.table.heroes = f.alive[0] ? f.alive[1] : u8(0);
+        f.state.table.grounded_defense = f.table_rules().grounded_defense;
+        f.state.table.grounded_evasion = f.table_rules().grounded_evasion;
         // A dead caster's tokens are gone.
         int level = 0;
         for (int p = 0; p < f.kit->part_count; ++p) {
@@ -290,7 +295,9 @@ public:
         std::array<f64, MAX_MODELS_PER_UNIT> near, blind;   // inches to the closest enemy model it sees, and to the closest at all
         bool hidden = false;       // most of the target's models are behind something, from the middle of f
     };
-    View view(const Fighter& f, Point from, const Fighter& g) const {
+    // `each`: set to the inches from each model of g to the closest model of f that sees it.
+    View view(const Fighter& f, Point from, const Fighter& g, std::array<f64, MAX_MODELS_PER_UNIT>* each = nullptr) const {
+        if (each) each->fill(1e9);
         View v;
         v.near.fill(1e9);
         v.blind.fill(1e9);
@@ -337,7 +344,10 @@ public:
                 const int m = marks[n].model;
                 const f64 inches = std::max(0.0, distance(p, model_at(g, g.at, m)) - own - model_base(g, m));
                 blind = std::min(blind, inches);
-                if (inches < near && (!(wall_count + other_count) || clear(p, marks[n].at))) near = inches;
+                if (inches >= near && !(each && inches < (*each)[size_t(m)])) continue;
+                if (wall_count + other_count && !clear(p, marks[n].at)) continue;
+                near = std::min(near, inches);
+                if (each) (*each)[size_t(m)] = std::min((*each)[size_t(m)], inches);
             }
         }
         return v;
@@ -404,6 +414,10 @@ public:
             ? table.touches(way.start, way.bend, f.width, Terrain::DANGEROUS) || table.touches(way.bend, way.to, f.width, Terrain::DANGEROUS)
             : table.touches(way.start, way.to, f.width, Terrain::DANGEROUS));
     }
+    // Does difficult ground on the way hold it to 6"?
+    bool slowed(const Fighter& f, const Way& way) const {
+        return way.bent ? slowed(f, way.start, way.bend) || slowed(f, way.bend, way.to) : slowed(f, way.start, way.to);
+    }
     bool dangerous_way(const Fighter& f, Point to) const { return dangerous_way(f, Way{f.at, {}, to}); }
 
     static Point toward(Point from, Point to, f64 amount) {
@@ -420,7 +434,14 @@ public:
     Point reach_toward(const Fighter& f, Point from, Point to, f64 amount, f64 extra) const {
         to = on_table(f, to);
         const Point p = toward(from, to, amount + extra);
-        return amount <= 6 || !slowed(f, from, p) ? p : toward(from, to, 6 + extra);
+        if (amount <= 6 || !slowed(f, from, p)) return p;
+        // Not more than 6" into it, but it may stop at the edge.
+        f64 free = 0, far = distance(from, p);
+        for (int k = 0; k < 7; ++k) {
+            const f64 half = (free + far) / 2;
+            (slowed(f, from, toward(from, to, half)) ? far : free) = half;
+        }
+        return toward(from, to, std::max(free, 6 + extra));
     }
     Point reach_toward(const Fighter& f, Point to, f64 amount, f64 extra = 0) const { return reach_toward(f, f.at, to, amount, extra); }
     // Units end over 1" from every other unit, and never move through them.
@@ -538,11 +559,11 @@ public:
 
     // Room for a unit in contact with, or stepping back from, `except`: squads can bend
     // around others a little, but not stand on them.
-    bool fits(const Fighter& f, Point p, int except) const {
+    bool fits(const Fighter& f, Point p, int except, int also = -1) const {
         if (p.x < f.base || p.y < f.base || p.x > Table::WIDTH - f.base || p.y > Table::DEPTH - f.base) return false;
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
-            if (&g != &f && int(j) != except && g.on_table() && distance(p, g.at) < f.radius + g.radius - 0.25 * f.radius) return false;
+            if (&g != &f && int(j) != except && int(j) != also && g.on_table() && distance(p, g.at) < f.radius + g.radius - 0.25 * f.radius) return false;
         }
         return true;
     }
@@ -565,17 +586,25 @@ public:
         if (f.immobile || f.cumbersome) return false;
         return contact_way(i, foe, charge_of(f, units[foe]) + extra, extra, teleport(f, false), true, way);
     }
-    // Into contact with a transport to get in, with a Rush or else an Advance.
-    int room_in(size_t transport) const {
-        int room = units[transport].kit->transport;
-        for (const auto& f : units) if (f.carrier == int(transport) && !f.out()) room -= f.kit->size;
+    // Room it takes in a transport: 1 for each Tough(1) model or Hero, 3 for the others.
+    static int spaces(const Fighter& f) {
+        const auto& body = f.kit->body;
+        int room = 0;
+        for (u8 m = 0; m < body.model_count; ++m)
+            if (f.state.models[m].is_alive()) room += body.models[m].tough == 1 || body.models[m].is_hero || (f.kit->part_count == 1 && body.has_rule(RuleId::Hero)) ? 1 : 3;
         return room;
     }
+    int room_in(size_t transport) const {
+        int room = units[transport].kit->transport;
+        for (const auto& f : units) if (f.carrier == int(transport) && !f.out()) room -= spaces(f);
+        return room;
+    }
+    // Into contact with a transport to get in, with a Rush or else an Advance.
     bool board_way(size_t i, size_t transport, const std::array<f64, 3>& extra, Way& way) const {
         const auto &f = units[i], &t = units[transport];
         const bool rush = !f.cumbersome;
         if (i == transport || t.side != f.side || f.kit->transport || !t.on_table() || !t.kit->transport || f.carrier >= 0 || f.immobile || !f.kit->size ||
-            f.kit->size > room_in(transport)) return false;
+            spaces(f) > room_in(transport)) return false;
         return contact_way(i, transport, (rush ? rush_of(f) : advance_of(f)) + extra[rush], extra[rush], teleport(f, rush), false, way);
     }
     bool contact_way(size_t i, size_t foe, f64 reach, f64 extra, f64 placing, bool charging, Way& way) const {
@@ -635,7 +664,7 @@ public:
         if (f.cumbersome) return false;
         const f64 reach = exit_reach(f);
         for (const Point p : contacts(f, t.at, units[foe])) {
-            if (distance(p, t.at) > reach || !fits(f, p, int(foe)) || in_the_way(f, t.at, p, int(foe), true) >= 0) continue;
+            if (distance(p, t.at) > reach || !fits(f, p, int(foe), f.carrier) || in_the_way(f, t.at, p, int(foe), true) >= 0) continue;
             way = {t.at, {}, p, distance(t.at, p)};
             return true;
         }

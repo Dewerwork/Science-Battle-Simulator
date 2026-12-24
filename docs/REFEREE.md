@@ -25,25 +25,29 @@ It writes one JSON object per line and reads one line for each question.
 | `{"t":"roll","n":3,"why":"hit","need":4}` | roll three dice; each one that reaches 4 hits | `dice 2 4 6` |
 | `{"t":"ask","what":"deploy_unit","side":0,"units":[..]}` | which unit to deploy | `unit 3` |
 | `{"t":"ask","what":"deploy_spot","unit":3,"depth":12}` | where its middle goes | `at 30.5 6` |
-| `{"t":"ask","what":"activate_unit","side":0,"units":[..]}` | which unit goes next | `unit 3` |
+| `{"t":"ask","what":"activate_unit","side":0,"units":[..],"delay":[..]}` | which unit goes next, or which one of `delay` passes with its Delayed Action | `unit 3`, `delay 3` |
 | `{"t":"ask","what":"order","unit":3,"reach":[6,12,12],"free":0,"carried":false,"cast":false,"board":[]}` | what it does; see below | `hold`, `advance 30 14`, `rush 30 20`, `charge 9`, `stay`, `cast`, `board 4`, `hold 30 14` |
 | `{"t":"ask","what":"targets","unit":3,"units":[9,11]}` | what it shoots at | `shoot 9`, `shoot 9 11`, `shoot none` |
 | `{"t":"ask","what":"ambush","unit":3}`, `"scout"` | set this unit aside to Ambush, or to deploy last with Scout? | `yes`, `no` |
 | `{"t":"ask","what":"load","unit":4,"units":[..]}` | who starts inside transport 4; asked again until `none` | `unit 3`, `none` |
 | `{"t":"ask","what":"redeploy","side":0,"units":[..]}` | Re-Deployment: which unit deploys again | `unit 3`, `none` |
 | `{"t":"ask","what":"vanguard","unit":3}` | where it is placed with Vanguard, within 9" | `at 30.5 6`, `none` |
-| `{"t":"ask","what":"arrive","unit":3}` | where it comes in from Ambush; `none` waits for a later round | `at 30.5 6`, `none` |
+| `{"t":"ask","what":"arrive","unit":3}` | where it comes in from Ambush; `none` waits for a later round, but not after `leave` | `at 30.5 6`, `none` |
 | `{"t":"ask","what":"return","unit":3}` | where the Reinforcement copy comes in, within 9" of an edge | `at 30.5 6`, `none` |
 | `{"t":"ask","what":"activate_again","side":0,"units":[..]}` | only second activations are left: who takes one | `unit 3`, `none` |
 | `{"t":"ask","what":"strike_back","unit":3,"foe":9}` | strike back at 9, and be Fatigued? | `yes`, `no` |
+| `{"t":"ask","what":"coordinate","unit":4,"units":[..]}` | Coordinate of unit 4: who activates right after it | `unit 3`, `none` |
+| `{"t":"ask","what":"leave","unit":3}` | Ambush Re-Deployment: leave the table and come back next round? | `yes`, `no` |
+| `{"t":"ask","what":"withdraw","unit":3}` | Reinforcement: take it off now that it is Shaken? | `yes`, `no` |
 | `{"t":"refused","why":...}` | the answer can't be done; the question comes again | |
 | `{"t":"end",...}` | objectives held, the winner, points lost | |
 
 `why` on a roll is `hit`, `block`, `test` (any other roll where each die that reaches `need`
 counts) or `roll` (a die read some other way, such as who goes first).
 
-In an order, `reach` is how far the unit can Advance, Rush and Charge. `cast` casts its spells
-before it moves (possible when `"cast"` is true) and the same question comes again. `board 4` moves
+In an order, `reach` is how far the unit can Advance, Rush and Charge. `cast` does everything
+"before attacking" from where the unit stands (spells, Buffs, Marks, Breath Attack), possible
+when `"cast"` is true, and the same question comes again. Otherwise it happens after the move. `board 4` moves
 into transport 4, one of those in `board`. When `free` is over 0, `hold 30 14` first moves up to that
 many inches (Bounding, Wolfborn, Rapid Blink) and still counts as a Hold. While other units wait,
 `activate_unit` also lists units that can activate a second time.
