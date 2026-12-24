@@ -3,7 +3,9 @@
 Footfalls are read from the finished animation, not guessed. Shots that open in
 mid-charge get the dust of the steps before the cut, laid back along the run.
 """
+import json
 import math
+import os
 import random
 
 import bpy
@@ -104,7 +106,7 @@ def footfalls(cast):
             sc.frame_set(f)
             for k, (side, i, o, v) in enumerate(feet):
                 w = (np.array(o.matrix_world) @ v.T).T
-                low = w[:, 2].min() < (.03 if side == "bro" else .05)
+                low = bool(w[:, 2].min() < (.03 if side == "bro" else .05))
                 if low and was.get(k) is False:
                     out.append((shot, f, side, i, Vector(w[:, :3].mean(0))))
                 elif not low and was.get(k):           # kicked off
@@ -130,6 +132,8 @@ def raise_dust(cast):
                               R.uniform(.62, .85) * (1.15 if off else .85), (-way * R.uniform(.5, 2.2), R.uniform(-.5, .5), .5)))
 
     falls = footfalls(cast)
+    with open(os.path.join(G.HERE, "cues.json"), "w") as out:       # for sound.py
+        json.dump([[shot, f, side, i, *(round(v, 2) for v in p)] for shot, f, side, i, p in falls], out)
     falls = [e for e in falls if e[2][:3] in SEEN.get(e[0], ("bro", "gru"))]
     for e in falls:
         step(*e)

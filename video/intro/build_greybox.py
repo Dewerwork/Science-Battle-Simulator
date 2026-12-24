@@ -29,7 +29,7 @@ SHOTS = [
 IDLE = 13.0            # distance of each squad from the beacon at the start
 V_BRO, V_GRUNT = 5.5, 8.0
 STEP_BRO, STEP_GRUNT = 1.5, 2.6   # run cycles per second
-TITLE_Y = -500.0
+TITLE_Y = -4000.0         # clear of the salt flat
 
 # formation offsets: (metres behind the leader, sideways)
 BRO_FORM = [(0, 0), (1.5, 1.3), (1.9, -1.2), (3.3, .3), (3.7, 2.2)]

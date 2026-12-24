@@ -3,7 +3,7 @@
 20-second intro: 5 Assault Brothers against 10 Assault Grunts, 160 points each,
 cutting to the title on the moment they collide. Timing and cameras are locked
 (grey-box). The approved figures, the Ram and the Hopper, now run in it,
-with dusk light, dust and sparks. Final sound is still to come.
+with dusk light, dust and sparks. The sound is synthesised by `sound.py`, cued from the picture (`cues.json`).
 
 ```bash
 pip install bpy numpy scipy pillow opencv-python-headless
@@ -12,8 +12,8 @@ python check_feet.py out/charge.blend                # sinking or sliding feet
 python check_pops.py                                  # joints that jump between frames
 for i in 0 1 2 3; do python render.py out/charge.blend out/frames --shard $i/4 --width 960 --samples 12 --denoise & done; wait
 python grade.py out/frames out/graded
-python sound.py out/guide.wav
-python assemble.py out/graded out/guide.wav out/charge.mp4
+python sound.py out/final.wav
+python assemble.py out/graded out/final.wav out/charge.mp4   # --clean drops the labels
 ```
 
 `bpy` 5.3 needs Python 3.13; `assemble.py` needs `ffmpeg`. `render.py` skips
