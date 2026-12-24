@@ -37,6 +37,8 @@ class Sketch:
         self.far = np.zeros((self.h, self.w))
         self.gloss = np.zeros((self.h, self.w))
         self.n = 0
+        self.flip = False        # mirror, to face right
+        self.tint, self.halo = (1, .52, .13), (1, .33, .06)
         self.place()
         self.rng = np.random.default_rng(seed)
         r = self.rng.standard_normal((self.h, self.w))
@@ -50,7 +52,8 @@ class Sketch:
     def _t(self, p):
         p = np.asarray(p, float) - self.about
         c, d = np.cos(self.rot), np.sin(self.rot)
-        return np.stack([p[:, 0] * c - p[:, 1] * d, p[:, 0] * d + p[:, 1] * c], -1) * self.k + self.about + self.move
+        q = np.stack([p[:, 0] * c - p[:, 1] * d, p[:, 0] * d + p[:, 1] * c], -1) * self.k + self.about + self.move
+        return q * (-1, 1) if self.flip else q
 
     def px(self, p):
         p = np.asarray(p, float)
@@ -121,13 +124,52 @@ class Sketch:
         yy, xx = np.mgrid[sl]
         if tex == "rays":        # growth lines fanning from the first point
             a = np.arctan2(yy - q[0, 1], xx - q[0, 0])
-            h = h + amt * bulge * np.sin(a * k + self.mid[sl] * .5) * e
+            h = h + amt * bulge * np.sin(a * k + (self.mid[sl] * .5 if amt < .2 else self.big[sl] * .9)) * e
         elif tex == "rings":
             r = np.hypot(yy - q[0, 1], xx - q[0, 0]) / PPM
             h = h + amt * bulge * (((r * k) % 1) - .5) * e
         elif tex == "pit":
             h = h + amt * bulge * self.mid[sl] * e
         self._put(sl, m, h, base, col, far, glow, gloss)
+
+    def plate(self, pts, base=0.0, col=(.1, .3, .32), t=.03, bevel=.03, far=0.0, wear=1.0, gloss=.55, glow=0.0):
+        """Flat armour plate: straight edges, a chamfer all round, rubbed corners."""
+        from PIL import ImageDraw
+        q = self.px(self._t(pts))
+        base, far, t, bevel = base * self.k + self.depth, max(far, self.haze), t * self.k, bevel * self.k
+        x0, y0 = np.maximum(q.min(0).astype(int) - 3, 0)
+        x1, y1 = q.max(0).astype(int) + 3
+        if min(y1, self.h) - y0 < 2 or min(x1, self.w) - x0 < 2:
+            return
+        sl = (slice(y0, min(y1, self.h)), slice(x0, min(x1, self.w)))
+        im = Image.new("L", (sl[1].stop - x0, sl[0].stop - y0))
+        ImageDraw.Draw(im).polygon([tuple(p - (x0, y0)) for p in q], fill=255)
+        m = np.asarray(im) > 0
+        d = nd.distance_transform_edt(m) / PPM
+        self._put(sl, m, t * np.clip(d / bevel, 0, 1), base, col, far, glow, gloss)
+        mine = self.id[sl] == self.n
+        rub = np.exp(-((d - .3 * bevel) / (.0045 * self.k + .001)) ** 2) * np.clip(self.mid[sl] * .8 + .35, 0, 1) * wear
+        chips = (self.fine[sl] + self.mid[sl] * 1.2 > 2.5) * .55 * wear
+        grime = np.clip(self.big[sl] * .22 + self.mid[sl] * .10, 0, .5) * wear
+        c = self.col[sl]
+        c[mine] = (c * (1 - grime[..., None]))[mine]
+        a = np.clip(rub + chips, 0, .85)[..., None]
+        c[mine] = (c * (1 - a) + np.array([.52, .55, .54]) * a)[mine]
+
+    def mark(self, pts, w, col=(.02, .025, .03), a=.85, last=True):
+        """Paint a line on what is already there: seams, stripes, scratches."""
+        q = self.px(self._t(pts))
+        q = np.concatenate([np.linspace(u, v, max(2, int(np.hypot(*(v - u)) / 2))) for u, v in zip(q, q[1:])])
+        r = w * self.k * PPM
+        x0, y0 = np.maximum((q.min(0) - r - 2).astype(int), 0)
+        x1, y1 = (q.max(0) + r + 3).astype(int)
+        sl = (slice(y0, min(y1, self.h)), slice(x0, min(x1, self.w)))
+        yy, xx = np.mgrid[sl]
+        if yy.size == 0:
+            return
+        d = cKDTree(q).query(np.stack([xx, yy], -1).reshape(-1, 2))[0].reshape(xx.shape)
+        k = np.clip(r - d + .5, 0, 1) * a * ((self.id[sl] == self.n) if last else 1)
+        self.col[sl] = self.col[sl] * (1 - k[..., None]) + np.array(col) * k[..., None]
 
     def render(self, scale=.5, figure=None):
         z = np.where(self.id > 0, self.z - self.dep, 0)
@@ -173,9 +215,9 @@ class Sketch:
         img = bg * (1 - a) + np.clip(img, 0, 1) * a
         img *= 1 - .75 * np.clip(ink * 1.2, 0, 1)[..., None]
         g = self.em * on
-        img = img * (1 - np.clip(g, 0, 1)[..., None]) + np.array([1, .52, .13]) * np.clip(g, 0, 1)[..., None]
+        img = img * (1 - np.clip(g, 0, 1)[..., None]) + np.array(self.tint) * np.clip(g, 0, 1)[..., None]
         for s, k in ((7, .55), (30, .65), (80, .5)):
-            img += nd.gaussian_filter(g, s)[..., None] * np.array([1, .33, .06]) * k
+            img += nd.gaussian_filter(g, s)[..., None] * np.array(self.halo) * k
         img = np.clip(img, 0, 1) ** (1 / 1.35)
         img += self.rng.standard_normal(on.shape)[..., None] * .014
         im = Image.fromarray((np.clip(img, 0, 1) * 255).astype("uint8"))
