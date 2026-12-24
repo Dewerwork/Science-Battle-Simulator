@@ -198,49 +198,65 @@ def clear(a, body, lift, sc):
             a["claw" + s] -= .04
 
 
+MIDS = .13               # and with the middle feet down
 PUSH = .34                # part of the cycle with the hind feet down
 
 
 def hop_run(t, i, speed=V_GRUNT, fly=None):
-    """One bound per cycle. fly (0..1) overrides it with a single long leap."""
+    """One bound per cycle. fly = (seconds since take-off, length) fits in one long leap."""
     sc = scale("gru", i)
     rate = HOP * (1 + .05 * math.sin(i * 5.3))
     p = (rate * t + i * .381) % 1
-    if fly is not None:
-        p = PUSH + (1 - PUSH) * min(max(fly, .02), .98)
+    airborne = False
+    if fly is not None:       # line the bounds up with the long leap: seconds since take-off, its length
+        since, last = fly
+        airborne = 0 <= since < last
+        p = PUSH + (since * rate if since < 0 else (1 - PUSH) * since / last if airborne else 1 - PUSH + (since - last) * rate)
+        p %= 1
     sweep = speed / rate * PUSH / sc
     x0 = -.26              # planted behind the hip, so the leg never over-folds
-    air = max(0, (p - PUSH) / (1 - PUSH))
-    hi = 4 * air * (1 - air)
-    lift = .50 * hi if p >= PUSH else -.23 * math.sin(math.pi * p / PUSH) ** 1.2
-    if fly is not None:
-        lift = 0
-    body = loop([(0, .16), (.14, .02), (PUSH, -.36), (.62, -.10), (.86, .20)], p)[0]
+    msw = speed / rate * MIDS / sc
+
+    def trunk(p):
+        """Lift and pitch of the body at any point of the cycle."""
+        p %= 1
+        air = max(0, (p - PUSH) / (1 - PUSH))
+        z = .50 * 4 * air * (1 - air) if p >= PUSH else -.15 * math.sin(math.pi * p / PUSH) ** 1.2
+        return z, loop([(0, .16), (.14, .02), (PUSH, -.36), (.62, -.10), (.86, .20)], p)[0]
+
+    def planted(kind, u, lag):
+        """Joint angles with the foot on the ground, u through its contact."""
+        z, b = trunk((u * PUSH if kind == "hind" else u * MIDS - .10) + lag)
+        g, out = -z / sc, {}
+        w = .5 * max(0, u - .6) / .4
+        toe = (x0 - sweep * u, T0[1] + g + .20 * math.sin(w)) if kind == "hind" else (T0[0], T0[1])
+        tip = (.52 - msw * u, g + .015) if kind == "mid" else M4
+        hop_legs(out, b, (toe, toe), (w, w), (tip, tip))
+        return [out[k] for k in (("thighL", "shinL", "footL") if kind == "hind" else ("flegL", "fshinL"))]
+
+    if fly is None or not airborne:
+        lift, body = trunk(p)
+    else:
+        lift, body = 0, trunk(p)[1]
+    hi = 4 * max(0, (p - PUSH) / (1 - PUSH)) * (1 - max(0, (p - PUSH) / (1 - PUSH)))
     a = {"body": (.05 * math.sin(i + t * 3), body, 0)}
-    floor = -lift / sc
-    toes, feet, mids = [], [], []
-    for lag in (0, .035):
-        q = (p - lag) % 1
-        if q < PUSH:
-            u = q / PUSH
-            feet.append(.5 * max(0, u - .6) / .4)
-            toes.append((x0 - sweep * u, T0[1] + floor + .20 * math.sin(feet[-1])))
-        else:
-            u = (q - PUSH) / (1 - PUSH)
-            keys = ((x0 - sweep, T0[1] + .096, .5), (x0 - sweep - .10, .34, 1.0), (-1.15, .60, .9), (-.55, .46, .3), (x0 + .16, .22, -.1), (x0, T0[1], 0))
-            x, z, w = (at([k[j] for k in keys], u) for j in range(3))
-            toes.append((x, z + floor * abs(2 * u - 1) ** 3))
-            feet.append(w)
-    for lag in (0, .05):
-        q = (p + .10 - lag) % 1          # mid legs catch the landing just before
-        msw = speed / rate * .24 / sc
-        if q < .24:
-            mids.append((.52 - msw * q / .24, floor + .015))
-        else:
-            u = (q - .24) / .76
-            x, z = (at([k[j] for k in ((.52 - msw, 0), (-.42, .42), (-.05, .62), (.40, .52), (.62, .22), (.52, 0))], u) for j in range(2))
-            mids.append((x, z + floor * abs(2 * u - 1) ** 4))
-    hop_legs(a, body, toes, feet, mids)
+    for s, l1, l2 in (("L", 0, 0), ("R", .035, .05)):
+        for kind, q, n, lag, names, mid in (("hind", (p - l1) % 1, PUSH, l1, ("thigh", "shin", "foot"), ((-.45, 1.25, .45), (-.30, .45, .30))),
+                                            ("mid", (p + .10 - l2) % 1, MIDS, l2, ("fleg", "fshin"), ((.85, -1.25), (.10, -.95)))):
+            if q < n:
+                v = planted(kind, q / n, lag)
+            else:           # in the air: trail, tuck, reach
+                u = (q - n) / (1 - n)
+                v = [at(list(c), u) for c in zip(planted(kind, .999, lag), *mid, planted(kind, 0, lag))]
+            for k, r in zip(names, v):
+                a[k + s] = r
+        hip = turn(sub(M0, PIV), body)      # fold a middle leg that would dip underground
+        for _ in range(80):
+            th = body + a["fleg" + s]
+            if (PIV[1] + hip[1] + turn(MUP, th)[1] + turn(MLOW, th + a["fshin" + s])[1]) * sc + lift > .012 or airborne:
+                break
+            a["fleg" + s] -= .012
+            a["fshin" + s] -= .012
     for s, lag in (("L", 0), ("R", .06)):    # blades thrown up in flight, driven down on landing
         ua, fa, cl = loop([(0, -.12, -.05, .05), (.16, -.05, .0, .05), (PUSH, -.40, -.25, .05), (.60, -1.00, -.45, .30), (.84, -.55, -.10, -.05)], p - lag)
         a["uarm" + s], a["farm" + s], a["claw" + s] = ua, fa, cl
@@ -250,7 +266,7 @@ def hop_run(t, i, speed=V_GRUNT, fly=None):
     a["tail"] = .10 - .42 * hi + .22 * (p < PUSH) * math.sin(math.pi * p / PUSH)
     for s, y in (("L", 1), ("R", -1)):
         a["feeler" + s] = (.08 * y * math.sin(t * 8 + i), -.22 - .20 * math.sin(math.tau * p - .8), 0)
-    if fly is None:
+    if not airborne:
         clear(a, body, lift, sc)
     return lift, a
 
@@ -336,9 +352,8 @@ def pose(side, i, f):
     fly = None
     if shot == "06_swarm":
         back, y = GRUNT_FORM[i]
-        u = (10 - (15.3 - V_GRUNT * t + back)) / 8
-        if abs(y) < .5 and 0 < u < 1:
-            fly = u
+        if abs(y) < .5:
+            fly = t - (5.3 + back) / V_GRUNT, 8 / V_GRUNT
     if shot == "08b_jaws" and lead:      # hold the bound where the face fills the lens
         t = 15 / FPS + (t - 15 / FPS) * .25
     z, a = hop_run(t, i, fly=fly)

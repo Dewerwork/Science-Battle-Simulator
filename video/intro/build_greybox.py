@@ -386,7 +386,7 @@ def act(side, i, parts, motion, frames):
     face = 0 if side == "bro" else math.pi
     st = [(stage(side, i, f)[:4], motion.pose(side, i, f)) for f in frames]
     bake(root, "location", frames, [(x + dx, y, z + lift + dz) for ((x, y, z, _), (lift, _)), (dx, dz) in zip(st, (motion.cheat(side, i, f) for f in frames))])
-    bake(root, "rotation_euler", frames, [(0, p, face) for (_, _, _, p), _ in st])
+    bake(root, "rotation_euler", frames, [(0, 0, face) for _ in st])
     for key, ob in parts.items():
         if key == "root":
             continue
