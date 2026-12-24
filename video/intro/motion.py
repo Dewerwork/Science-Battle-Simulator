@@ -17,11 +17,15 @@ from motion_ram import ram_shot
 
 
 def cheat(side, i, f):
-    """Nudge a leader (x, z) in a close-up whose feet are out of frame, so the
-    locked camera finds the part it was aimed at."""
-    if i == 0 and side == "bro" and RANGES["08a_visor"][0] <= f <= RANGES["08a_visor"][1]:
-        return -.42, .38
-    return 0, 0
+    """Shift (x, y, z) of a figure for one shot, so the locked camera sees it."""
+    shot = next(s for s, (a, b) in RANGES.items() if a <= f <= b)
+    if shot == "01_wide" and side == "gru":          # the pack bunches up inside the frame
+        return -.32 * GRUNT_FORM[i][0], 0, 0
+    if shot == "02_brothers":                        # nobody hides behind the Sergeant
+        return [(0, 0, 0), (.85, 2.0, 0), (-.1, -.15, 0), (-.1, .3, 0), (3.8, 3.8, 0)][i] if side == "bro" else (0, 0, 0)
+    if shot == "08a_visor" and side == "bro" and i == 0:
+        return -.42, 0, .38
+    return 0, 0, 0
 
 
 def pose(side, i, f):

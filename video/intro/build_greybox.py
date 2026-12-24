@@ -46,6 +46,7 @@ def ranges():
 
 
 RANGES, LAST = ranges()
+CUTS = {a for a, _ in RANGES.values()}
 
 
 def smooth(a, b, x):
@@ -363,13 +364,17 @@ def bake(ob, path, frames, rows):
         ad.action = bpy.data.actions.new(ob.name)
     for ch in range(len(rows[0])):
         col = [r[ch] for r in rows]
+        if path == "rotation_euler":        # shortest way round, so motion blur never spins a joint
+            for k in range(1, len(col)):
+                if frames[k] not in CUTS:
+                    col[k] -= math.tau * round((col[k] - col[k - 1]) / math.tau)
         if ch and max(col) - min(col) < 1e-6 and abs(col[0] - getattr(ob, path)[ch]) < 1e-6:
             continue
         fc = ad.action.fcurve_ensure_for_datablock(ob, path, index=ch)
         fc.keyframe_points.add(len(frames))
         fc.keyframe_points.foreach_set("co", [v for p in zip(frames, col) for v in p])
         for k in fc.keyframe_points:
-            k.interpolation = "CONSTANT"    # hard cuts between shots
+            k.interpolation = "CONSTANT" if k.co[0] + 1 in CUTS else "LINEAR"     # hard cuts between shots
         fc.update()
 
 
@@ -388,8 +393,8 @@ def act(side, i, parts, motion, frames):
     v3 = lambda q: q if isinstance(q, tuple) else (0, q, 0)
     rows = []
     for ((x, y, z, _), (lift, a)), f in zip(st, frames):
-        (dx, dz), (sx, sy, sz) = motion.cheat(side, i, f), a.get("root@loc", (0, 0, 0))
-        rows.append((x + dx + sx, y + sy, z + lift + dz + sz))
+        (dx, dy, dz), (sx, sy, sz) = motion.cheat(side, i, f), a.get("root@loc", (0, 0, 0))
+        rows.append((x + dx + sx, y + dy + sy, z + lift + dz + sz))
     bake(root, "location", frames, rows)
     bake(root, "rotation_euler", frames, [(r, p, w + face) for r, p, w in (v3(a.get("root", 0)) for _, (_, a) in st)])
     for key, ob in parts.items():
@@ -416,32 +421,11 @@ def act(side, i, parts, motion, frames):
 
 
 # ---------------------------------------------------------------- scene
-def build(designs=False):
-    """designs=True swaps the box figures for the Ram and the Hopper."""
-    global BRO_FORM, GRUNT_FORM
-    random.seed(7)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
-    sc.render.fps = FPS
-    sc.frame_start, sc.frame_end = 1, LAST
-    sc.view_settings.view_transform = "Standard"
-
-    frames = list(range(1, LAST + 1))
-    M = {
-        "ground": material("ground", (.42, .40, .38)),
-        "rock": material("rock", (.30, .29, .28)),
-        "wreck": material("wreck", (.20, .20, .21)),
-        "bro": material("brothers", (.10, .36, .38)), "bro_d": material("brothers dark", (.06, .18, .19)),
-        "gru": material("grunts", (.30, .13, .08)), "gru_d": material("grunts dark", (.15, .07, .05)),
-        "steel": material("weapon", (.62, .62, .62)),
-        "visor": material("visor", (.65, .95, 1), 4), "glow": material("glow", (1, .35, .08), 3),
-        "lamp": material("beacon", (1, 1, .85), 8), "sun": material("sun", (1, .55, .25), 1),
-    }
+def plain_set(sc, M):
+    """Grey-box surroundings: boxes, flat sky, one sun."""
     box("Ground", (0, 0, -.5), (600, 600, 1), M["ground"])
     box("Beacon.pole", (0, 0, .55), (.18, .18, 1.1), M["wreck"])
     box("Beacon.base", (0, 0, .1), (.8, .8, .2), M["wreck"])
-    lamp = box("Beacon.lamp", (0, 0, 0), (.3, .3, .3), M["lamp"], pivot=(0, 0, 1.25))
-
     for x, y, sx, sz, rot in ((-46, 75, 26, 9, .12), (38, 95, 34, 13, -.16), (78, 80, 14, 7, .3), (-100, 110, 30, 16, -.1)):
         w = box("Wreck", (0, 0, 0), (sx, 10, sz), M["wreck"], pivot=(x, y, sz * .3), taper=.55)
         w.rotation_euler = (0, rot, .3)
@@ -466,6 +450,35 @@ def build(designs=False):
     w.node_tree.nodes["Background"].inputs[1].default_value = .9
     w.color = (.50, .47, .46)
     sc.world = w
+
+
+def build(designs=False):
+    """designs=True swaps the box figures for the Ram and the Hopper."""
+    global BRO_FORM, GRUNT_FORM
+    random.seed(7)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.fps = FPS
+    sc.frame_start, sc.frame_end = 1, LAST
+    sc.view_settings.view_transform = "Standard"
+
+    frames = list(range(1, LAST + 1))
+    M = {
+        "ground": material("ground", (.42, .40, .38)),
+        "rock": material("rock", (.30, .29, .28)),
+        "wreck": material("wreck", (.20, .20, .21)),
+        "bro": material("brothers", (.10, .36, .38)), "bro_d": material("brothers dark", (.06, .18, .19)),
+        "gru": material("grunts", (.30, .13, .08)), "gru_d": material("grunts dark", (.15, .07, .05)),
+        "steel": material("weapon", (.62, .62, .62)),
+        "visor": material("visor", (.65, .95, 1), 4), "glow": material("glow", (1, .35, .08), 3),
+        "lamp": material("beacon", (1, 1, .85), 8), "sun": material("sun", (1, .55, .25), 1),
+    }
+    lamp = box("Beacon.lamp", (0, 0, 0), (.3, .3, .3), M["lamp"], pivot=(0, 0, 1.25))
+    if designs:
+        import look
+        look.dress(sc, M, box)
+    else:
+        plain_set(sc, M)
 
     # beacon: one short blink a second
     reveal(lamp, lambda f: 1 if (f - 1) % 24 < 9 else .25)
@@ -496,7 +509,12 @@ def build(designs=False):
         for side, i, parts in cast:
             act(side, i, parts, motion, frames)
         import detail
+        import dust
         detail.animate(cast, frames)
+        for m in {*M.values(), *MC.values()}:
+            if m.name not in ("sun", "beacon") and not m.name.startswith("title"):
+                look.haze(m)
+        dust.animate(cast)
         cast = []
     for side, i, parts in cast:
         st = [stage(side, i, f) for f in frames]
