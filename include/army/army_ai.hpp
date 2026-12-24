@@ -5,7 +5,7 @@
 // For every unit it could activate it lists places to go to and enemies to charge, and
 // scores each in army points: enemy points it expects to destroy (measured beforehand by
 // trial attacks with the real combat rules), what the spot does for holding objectives at
-// the end of the game, and the points it expects to lose there. The best one is played.
+// the end of the game, and, in the careful styles, the points it expects to lose there. The best one is played.
 
 #include "army/army_state.hpp"
 #include "core/single_use.hpp"
@@ -39,12 +39,12 @@ struct Volley {
 
 struct AIWeights {
     f64 objective = 260;          // points an objective is worth
-    f64 danger = 0.05;            // points expected to be lost against points destroyed
+    f64 danger = 0;               // points expected to be lost against points destroyed
     f64 progress = 0.6;           // value kept for each turn an objective is away
     f64 fresh = 0.3;              // extra for hurting a unit that has yet to activate
-    f64 urgency = 0.5;            // how much the first guess counts when choosing who goes
+    f64 urgency = 0.25;           // how much the first guess counts when choosing who goes
     int look = 3;                 // units considered closely each turn
-    int directions = 10;          // ways to go besides towards objectives
+    int directions = 20;          // ways to go besides towards objectives
     int ambush_range = 99;        // units that could Ambush but shoot this far deploy normally
     f64 spread = 1;               // places its objectives far apart when it has more units than the enemy, else close together
     f64 wait = 0.1;               // Ambushers wait when their best spot isn't worth this share of an objective
@@ -62,7 +62,6 @@ inline const std::array<PlayStyle, 4>& play_styles() {
     static const std::array<PlayStyle, 4> styles = [] {
         std::array<PlayStyle, 4> s{{{"winning", {}}, {"damaging", {}}, {"surviving", {}}, {"balanced", {}}}};
         s[1].weights.objective = 60;
-        s[1].weights.danger = 0;
         s[2].weights.danger = 1;
         s[3].weights.objective = 160;
         s[3].weights.danger = 0.3;
@@ -364,7 +363,7 @@ public:
         f64 value = objective_worth() * (now + later);
         if (inside) return value;
         if (!f.flying && s_.table.touches(p, p, f.width, Terrain::DANGEROUS)) value -= f.points() / 6;
-        return value - weights.danger * expected_loss(i, p);
+        return weights.danger ? value - weights.danger * expected_loss(i, p) : value;
     }
 
     // Points unit i can expect to lose at p before it acts again.

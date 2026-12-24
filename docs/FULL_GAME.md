@@ -66,7 +66,7 @@ python scripts/survey_armies.py finalists.tsv panel.tsv -o survey -p 2000,4000
 
 | Play style | The AI |
 |---|---|
-| winning | the normal AI |
+| winning | the normal AI: it goes for kills and objectives and does not weigh its own losses |
 | damaging | cares less about objectives and not about its own losses |
 | surviving | weighs its own losses as much as what it destroys |
 | balanced | between winning and surviving |
@@ -156,7 +156,8 @@ Lists with Aircraft, Spawn, Split or a rule the simulator doesn't know are refus
 
 For every unit it could activate, the AI compares places to go and enemies to charge. Each
 gets a score in army points: enemy points it expects to destroy, what the spot does for
-holding objectives at the end, and the points it expects to lose there. How much a unit does
+holding objectives at the end, and for the surviving and balanced styles the points it expects to
+lose there. The normal AI leaves those out: it wins more games that way against itself. How much a unit does
 to another comes from 16 trial attacks with the real combat rules before the game.
 
 Besides that it places objectives far apart when it has more units than the enemy and close
@@ -168,8 +169,8 @@ It looks one activation ahead. It does not plan a whole round, and a strong play
 better. Both sides use the same AI, so lists that need clever play are underrated.
 
 `army_battles ... --simple a` plays side A with a simple AI (nearest objective, nearest
-enemy). Over 60,000 games
-between final lists the real AI won 84% against it and lost 7%.
+enemy). Over 3,840 games with
+the same list on both sides the real AI won 86% against it and lost 5%.
 
 ## Simplified
 
