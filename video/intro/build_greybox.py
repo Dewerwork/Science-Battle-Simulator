@@ -385,13 +385,20 @@ def act(side, i, parts, motion, frames):
     root.scale = (motion.scale(side, i),) * 3
     face = 0 if side == "bro" else math.pi
     st = [(stage(side, i, f)[:4], motion.pose(side, i, f)) for f in frames]
-    bake(root, "location", frames, [(x + dx, y, z + lift + dz) for ((x, y, z, _), (lift, _)), (dx, dz) in zip(st, (motion.cheat(side, i, f) for f in frames))])
-    bake(root, "rotation_euler", frames, [(0, 0, face) for _ in st])
+    v3 = lambda q: q if isinstance(q, tuple) else (0, q, 0)
+    rows = []
+    for ((x, y, z, _), (lift, a)), f in zip(st, frames):
+        (dx, dz), (sx, sy, sz) = motion.cheat(side, i, f), a.get("root@loc", (0, 0, 0))
+        rows.append((x + dx + sx, y + sy, z + lift + dz + sz))
+    bake(root, "location", frames, rows)
+    bake(root, "rotation_euler", frames, [(r, p, w + face) for r, p, w in (v3(a.get("root", 0)) for _, (_, a) in st)])
     for key, ob in parts.items():
         if key == "root":
             continue
-        rows = [v if isinstance(v, tuple) else (0, v, 0) for v in (a.get(key, 0) for _, (_, a) in st)]
-        bake(ob, "rotation_euler", frames, rows)
+        bake(ob, "rotation_euler", frames, [v3(a.get(key, 0)) for _, (_, a) in st])
+        if any(key + "@loc" in a for _, (_, a) in st):
+            rest = tuple(ob.location)
+            bake(ob, "location", frames, [tuple(r + d for r, d in zip(rest, a.get(key + "@loc", (0, 0, 0)))) for _, (_, a) in st])
         if side == "bro":     # visors light one by one, the Sergeant last
             on = RANGES["02_brothers"][0] + [35, 9, 15, 21, 27][i]
         else:                 # embers come up in shot 3, the Alpha's last
@@ -488,6 +495,8 @@ def build(designs=False):
     if designs:
         for side, i, parts in cast:
             act(side, i, parts, motion, frames)
+        import detail
+        detail.animate(cast, frames)
         cast = []
     for side, i, parts in cast:
         st = [stage(side, i, f) for f in frames]
