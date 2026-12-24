@@ -1,5 +1,7 @@
 # Intro video
 
+The finished video is `science_battle_simulator_intro.mp4`.
+
 20-second intro: 5 Assault Brothers against 10 Assault Grunts, 160 points each,
 cutting to the title on the moment they collide. Timing and cameras are locked
 (grey-box). The approved figures, the Ram and the Hopper, now run in it,
