@@ -1,6 +1,6 @@
 """Grey-box (blocking) scene for the simulator intro video.
 
-    python build_greybox.py out/greybox.blend
+    python build_greybox.py [--designs] out/greybox.blend
 
 Needs the `bpy` package. Everything is built from boxes. One continuous
 timeline, one camera per shot, cameras switched by timeline markers.
@@ -196,6 +196,17 @@ def grunt_run(ph):
     return a
 
 
+def plant(a, up, low, hip, body, lift, l1, l2, x):
+    """Bend a two-bone leg so its foot sits on the ground at x."""
+    hx = hip[0] * math.cos(body) + hip[1] * math.sin(body)
+    hz = .8 + lift + hip[1] * math.cos(body) - hip[0] * math.sin(body)
+    dx, dz = x - hx, hz - .015
+    d = min(math.hypot(dx, dz), l1 + l2 - .002)
+    knee = math.pi - math.acos((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2))
+    off = math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))
+    a[up], a[low] = -math.atan2(dx, dz) - off - body, knee
+
+
 def grunt_idle(t, i, rise=0.0):
     tw = .05 * math.sin(t * 7 + i * 2.1) * (math.sin(t * 1.3 + i) > .2)
     a = {"body": -.55 * rise + tw, "head": .35 * rise - tw, "z": -.28 + .3 * rise,
@@ -207,13 +218,19 @@ def grunt_idle(t, i, rise=0.0):
         a["fshin" + s] = 1.0 - .2 * rise
         a["uarm" + s] = -.9 + .8 * rise
         a["claw" + s] = 1.0 - 1.1 * rise
+        lift = a["z"] / (1.4 if i == 0 else 1)
+        plant(a, "thigh" + s, "shin" + s, (-.32, -.02), a["body"], lift, .4, .38, -.34)
+        f = {}
+        plant(f, "f", "s", (.3, -.08), a["body"], lift, .35, .345, .30)
+        a["fleg" + s] = f["f"] * (1 - rise) + a["fleg" + s] * rise
+        a["fshin" + s] = f["s"] * (1 - rise) + a["fshin" + s] * rise
     return a
 
 
 def sgt_leap(u):
     return {"torso": -.10 + .22 * u, "head": .05, "z": 0, "thighR": -1.25, "shinR": 1.35,
             "thighL": .5, "shinL": .9, "uarmL": .9, "farmL": -.7,
-            "uarmR": -2.7 + .8 * u, "farmR": -.5 + .2 * u, "weapon": .9 + 1.05 * u}
+            "uarmR": -2.7 + .8 * u, "farmR": -.5 + .2 * u, "weapon": .9 + .74 * u}
 
 
 def alpha_leap(u):
@@ -363,7 +380,8 @@ def reveal(ob, on_frames):
 
 
 # ---------------------------------------------------------------- scene
-def build():
+def build(designs=False):
+    """designs=True swaps the box figures for characters.py."""
     random.seed(7)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -416,7 +434,11 @@ def build():
 
     # characters
     frames = list(range(1, LAST + 1))
-    cast = [("bro", i, build_brother(i, M)) for i in range(5)] + [("gru", i, build_grunt(i, M)) for i in range(10)]
+    make_b, make_g, MC = build_brother, build_grunt, M
+    if designs:
+        import characters
+        make_b, make_g, MC = characters.build_brother, characters.build_grunt, characters.materials()
+    cast = [("bro", i, make_b(i, MC)) for i in range(5)] + [("gru", i, make_g(i, MC)) for i in range(10)]
     for side, i, parts in cast:
         st = [stage(side, i, f) for f in frames]
         root = parts["root"]
@@ -500,7 +522,7 @@ def build():
 if __name__ == "__main__":
     out = os.path.abspath(sys.argv[-1])
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    build()
+    build("--designs" in sys.argv)
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=out, compress=True)
     print("saved", out, LAST, "frames")
