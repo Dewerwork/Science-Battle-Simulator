@@ -1,6 +1,7 @@
-"""Shot 09, the two leaders meeting in the air."""
+"""The leaders in the quick cuts of shot 08, and meeting in the air in shot 09."""
 import math
 
+from build_greybox import RANGES
 from motion_core import *  # noqa: F403
 from motion_hopper import hop_legs
 from motion_ram import ram_leg
@@ -35,3 +36,21 @@ def hop_leap(u):
         a["jaw" + s] = (0, 0, y * (.45 + .12 * e))
         a["feeler" + s] = (.10 * y, -.35, 0)
     return 0, a
+
+
+def closeup(side, i, f, shot, z, a):
+    """Acting laid over the run cycle for the leaders' close-ups."""
+    if i or side == "bro":
+        return z, a
+    if shot == "08b_jaws":
+        j = .10 + .75 * smooth(0, 6, f - RANGES[shot][0])
+        a["jawL"], a["jawR"] = (0, 0, j), (0, 0, -j)
+        a["head"] -= .22
+        for s in "LR":
+            a["uarm" + s], a["farm" + s] = -1.25, -.75
+    if shot == "08d_claw":      # one clean slash across the lens
+        k = smooth(0, 1, (f - RANGES[shot][0]) / 8)
+        for s, lag in (("R", 0), ("L", .25)):
+            q = max(0, k - lag)
+            a["uarm" + s], a["farm" + s], a["claw" + s] = -1.25 + 1.20 * q, -.50 + .35 * q, .05 + .20 * q
+    return z, a

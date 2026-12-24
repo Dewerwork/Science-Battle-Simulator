@@ -1,7 +1,7 @@
 """The Hopper: bound, long leap, idle and the Alpha rearing."""
 import math
 
-from build_greybox import FPS, V_GRUNT  # noqa: F401
+from build_greybox import FPS, RANGES, V_GRUNT
 from hopper3d import ANKLE as H_ANKLE, ELB, HIP as H_HIP, KNEE as H_KNEE, MID, SHO, TOE, WRI
 from motion_core import *  # noqa: F403
 
@@ -151,3 +151,26 @@ def hop_idle(t, i, rise=0.0):
     clear(a, body, lift * sc, sc)
     a["tail"] = -.18 + .35 * rise + tw
     return lift * sc, a
+
+
+def hop_shot(i, f, shot):
+    """Any Hopper on frame f, except the Alpha in shot 09."""
+    t = (f - RANGES[shot][0]) / FPS
+    T = f / FPS
+    if shot in ("01_wide", "02_brothers", "03_grunts"):
+        return hop_idle(T, i, smooth(.75, 1.55, t) if i == 0 and shot == "03_grunts" else 0)
+    if shot == "04_sword":
+        return hop_idle(T, i, 1 if i == 0 else 0)
+    if shot.startswith("08"):
+        t = (f - RANGES["08a_visor"][0]) / FPS
+    if shot in ("09_leap", "10_title"):      # slow motion behind the leaders
+        t = min(f, RANGES["09_leap"][1]) - RANGES["09_leap"][0]
+        t = t / FPS * .3 + i * .1
+    fly = None
+    if shot == "06_swarm":
+        back, y = GRUNT_FORM[i]
+        if abs(y) < .5:
+            fly = t - (5.3 + back) / V_GRUNT, 8 / V_GRUNT
+    if shot == "08b_jaws" and i == 0:      # hold the bound where the face fills the lens
+        t = 15 / FPS + (t - 15 / FPS) * .25
+    return hop_run(t, i, fly=fly)

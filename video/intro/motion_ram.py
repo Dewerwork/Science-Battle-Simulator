@@ -1,7 +1,7 @@
 """The Ram: run, idle and the charge."""
 import math
 
-from build_greybox import FPS, STEP_BRO, V_BRO  # noqa: F401
+from build_greybox import FPS, RANGES, STEP_BRO, V_BRO
 from motion_core import *  # noqa: F403
 
 L1, L2, ANK = .47, .45, .13
@@ -62,3 +62,25 @@ def ram_idle(t, i, sword=0.0):
         ram_leg(a, s, (0, 1.05), (x, ANK - lift), 0)
     a["weapon"] = (.50 if i else .33) * (1 - sword) - .42 * sword - (a["torso"][1] + a["uarmR"] + a["farmR"])
     return lift * scale("bro", i), a
+
+
+def ram_shot(i, f, shot):
+    """Any Ram on frame f, except the Sergeant in shot 09."""
+    t = (f - RANGES[shot][0]) / FPS
+    T = f / FPS
+    if shot in ("01_wide", "02_brothers", "03_grunts"):
+        return ram_idle(T, i)
+    if shot == "04_sword":
+        go = smooth(.7, 1.25, t)
+        lift = smooth(0, .35, t) if i == 0 else 0
+        z, a = mix(ram_idle(T, i, lift), ram_run(max(0, t - .7) * .7, i), go)
+        if i == 0:          # shakes as it revs
+            x, y, w = a["weapon"]
+            a["weapon"] = x, y + .030 * math.sin(f * 2.4) * smooth(.3, .5, t), w
+        return z, a
+    if shot.startswith("08"):
+        t = (f - RANGES["08a_visor"][0]) / FPS
+    if shot in ("09_leap", "10_title"):      # slow motion behind the leaders
+        t = min(f, RANGES["09_leap"][1]) - RANGES["09_leap"][0]
+        t = t / FPS * .3 + i * .1
+    return ram_run(t, i)
