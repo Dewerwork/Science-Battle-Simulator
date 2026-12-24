@@ -154,7 +154,7 @@ class Part:
             m.levels = m.render_levels = sub
         if bevel:
             m = ob.modifiers.new("b", "BEVEL")
-            m.width, m.segments, m.limit_method, m.angle_limit = bevel, 1 if bevel < .008 else 2, "ANGLE", .5
+            m.width, m.segments, m.limit_method, m.angle_limit = bevel, 1 if bevel < .008 or getattr(self, "chamfer", False) else 2, "ANGLE", .5
         if mods:
             mods(ob)
         dg = bpy.context.evaluated_depsgraph_get()
