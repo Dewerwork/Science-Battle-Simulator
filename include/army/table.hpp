@@ -92,7 +92,7 @@ public:
         return p.x >= 0 && p.x <= WIDTH && p.y > ZONE && p.y < DEPTH - ZONE &&
             std::all_of(objectives.begin(), objectives.end(), [&](Point o) { return distance(o, p) > 9; });
     }
-    static Point random_objective(DiceRoller& dice) { return {uniform(dice, 6, WIDTH - 6), uniform(dice, ZONE + 1, DEPTH - ZONE - 1)}; }
+    static Point random_objective(DiceRoller& dice) { return {uniform(dice, 0.5, WIDTH - 0.5), uniform(dice, ZONE + 0.1, DEPTH - ZONE - 0.1)}; }
 
     // A sight blocker hides what is behind it. Units can see into and out of the one they are in.
     bool sees(Point a, Point b) const {
@@ -101,8 +101,10 @@ public:
         return true;
     }
 
-    bool inside(Point p, Terrain::Effect e) const {
-        return std::any_of(terrain.begin(), terrain.end(), [&](const Terrain& t) { return t.has(e) && t.contains(p); });
+    // `base`: the radius that has to be fully inside, 0 for the middle.
+    bool inside(Point p, Terrain::Effect e, f64 base = 0) const {
+        return std::any_of(terrain.begin(), terrain.end(), [&](const Terrain& t) {
+            return t.has(e) && p.x - base > t.x0 && p.x + base < t.x1 && p.y - base > t.y0 && p.y + base < t.y1; });
     }
     bool crosses(Point a, Point b, Terrain::Effect e) const {
         return std::any_of(terrain.begin(), terrain.end(), [&](const Terrain& t) { return t.has(e) && t.crossed_by(a, b); });

@@ -92,32 +92,35 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
 - **Deployment.** The winner of another roll-off picks an edge, deploys first and starts round
   1. One unit at a time within 12" of the own edge. Transports with passengers, Scout, Ambush,
   Vanguard and Reinforcement. Re-Deployment takes turns, up to two units each. Ambush units may
-  deploy like the others, and may arrive in any later round.
+  deploy like the others, and may arrive in any later round; one that left the table with Ambush
+  Re-Deployment comes back in the next.
   Units inside a transport that is still in reserve can't act, and count as arriving with it.
 - **Rounds.** Four, one activation at a time. Who finishes first starts the next round. Units with
   Inquisitorial Agent or Martial Prowess can use their second activation at any time in the round.
-- **Transports.** A unit gets in by moving into contact when there is room, and out again within 6"
-  in a later activation.
+- **Transports.** A unit gets in by moving into contact when there is room (only living models take
+  room), and out again within 6" in a later activation.
 - **Moving.** Hold, Advance, Rush and Charge with the unit's own speed. Units never move
   through others, friend or enemy, and end over 1" from them. When the straight way is
   blocked they go around with one bend. Charges ignore the 1" rule and also bend around
-  Difficult ground. Difficult terrain limits a move to 6", Dangerous terrain rolls dice for
+  Difficult ground. Difficult terrain limits a move to 6", or to
+  its edge if that is further. Dangerous terrain rolls dice for
   units that cross it or are activated in it (a unit that moves a few inches for free, with
   Bounding, Wolfborn or Rapid Blink, can do so before a Hold and still counts as holding); one model in it is enough, though a squad
   bunches up a little to pass a corner. Teleport places the unit, whatever is on the way.
 - **Shooting.** Every model has its own spot in the unit and needs an enemy model in range and
   line of sight; the best weapons are carried by those that have one. No unit can be seen
-  through, whatever its size. A target has Cover when most of its models are in Cover or
+  through, whatever its size. A target has Cover when most of its models are in Cover with their whole base, or
   hidden from the middle of the shooting unit. A unit shoots at up to two targets
   with different weapon types; a squad's guns and the same gun of its Hero have one target.
   Every model uses all its weapons. A model picked by Takedown or by a spell counts as a unit
   of one: only its own rules and shared auras protect it, with the unit's Defense. Takedown
-  picks the Hero first, then the model with the best special weapon.
+  picks the Hero first, then the model with the best special weapon, among the models it can see in range.
+  Range, sight and Cover of both targets are measured before the first shot.
 - **Who strikes.** Models that can get within 3" of an enemy: as many as fit around that side
   of the other unit, and not those at the back of a charge that was nearly too long.
 - **Instinctive** units that can shoot from where they stand, or charge, have to attack the closest
   enemy they can do that to. Otherwise they are free to move.
-- **Spells** are cast before the attacks, before or after the move. Casters within 18" spend
+- **Spells**, Buffs, Marks and the like come before the attacks, before or after the move. Casters within 18" spend
   tokens to help or hinder: also the other casters of the same unit, and with the tokens of Spell
   Accumulators within 12" of them.
 - **Melee, morale, fatigue, Shaken.** As in the rules; half strength counts models.
@@ -127,6 +130,8 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   not to strike back, to stay fresh for a better charge of its own; the AI does so rarely.
   Of several Fear(X) or Brace(X) the highest counts, and Shaken units fail every test, even
   with Fearless.
+  Retaliate, Deathstrike and the Self-Destruct of dead models hit back right after the strikes
+  that set them off; those who live go off at the end.
 - **Rules that add up.** The same rule from two places counts once. Rules with different names
   add up even when they do the same, such as Good Shot and Precision Shooter Aura. A rule for
   units "where most models have it" stops when the Hero without it is half of what is left.
@@ -156,7 +161,7 @@ to another comes from 16 trial attacks with the real combat rules before the gam
 
 Besides that it places objectives far apart when it has more units than the enemy and close
 together when it has fewer, picks the edge with more objectives and cover close by, casts before it
-moves when the spells are worth clearly less afterwards, keeps Ambush units back while there is
+moves when the spells are worth clearly less afterwards, hands out Buffs for moving before it moves, keeps Ambush units back while there is
 nothing to gain, and spends second activations where they do most.
 
 It looks one activation ahead. It does not plan a whole round, and a strong player will do
@@ -173,6 +178,9 @@ between final lists the real AI won 84% against it and lost 7%.
 - Line of sight goes from the middle of a model to the middle of another, and to both flanks
   of targets with one or two models. Spells and rules that pick a unit in line of sight use the middle of
   the caster's unit and three spots of the target.
+- Protection Feat waits for wounds that would take at least a fifth of what the unit has left.
+- Distances to an objective are measured from the edge of the unit's circle: a squad can turn a model
+  towards it.
 - Special rules about distance ("over 9" away") measure between the two circles.
 - While comparing places to go, the AI estimates how much of a squad is in range and sight;
   the shot itself is worked out model by model.

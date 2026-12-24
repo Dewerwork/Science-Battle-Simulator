@@ -25,7 +25,7 @@ def main():
     exe = Path(sys.argv[1]).resolve()
     play(lua, exe, "lists.txt")
     asked = play(lua, exe, "choices.txt")            # an army with every kind of choice
-    for what in ("ambush", "scout", "load", "arrive", "vanguard", "activate_again"):
+    for what in ("ambush", "scout", "load", "arrive", "vanguard", "activate_again", "coordinate", "delay", "leave"):
         assert what in asked, asked
     return 0
 

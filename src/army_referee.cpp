@@ -15,13 +15,15 @@
 //   {"t":"state"...}   where everything is, before every question
 //   {"t":"say"...}     what happened, in words
 //   {"t":"roll","n":3,"why":"hit","need":4}     answer: dice 2 4 6
-//   {"t":"ask","what":"deploy_unit"|"activate_unit","side":0,"units":[..]}   answer: unit 3
+//   {"t":"ask","what":"deploy_unit","side":0,"units":[..]}                   answer: unit 3
+//   {"t":"ask","what":"activate_unit","side":0,"units":[..],"delay":[..]}    answer: unit 3 | delay 3
 //   {"t":"ask","what":"deploy_spot","unit":3,"depth":12}                     answer: at 30.5 6
 //   {"t":"ask","what":"order","unit":3,"reach":[6,12,12],"free":0,"carried":false,"cast":false,"board":[]}
 //                      answer: hold | hold 30 14 | advance 30 14 | rush 30 20 | charge 9 | board 4 | cast | stay
 //   {"t":"ask","what":"targets","unit":3,"units":[9,11]}     answer: shoot 9 | shoot 9 11 | shoot none
-//   {"t":"ask","what":"ambush"|"scout","unit":3}, {..."strike_back","unit":3,"foe":9}   answer: yes | no
-//   {"t":"ask","what":"load","unit":4,"units":[..]}, {..."redeploy"|"activate_again","side":0,"units":[..]}
+//   {"t":"ask","what":"ambush"|"scout"|"leave"|"withdraw","unit":3}, {..."strike_back","unit":3,"foe":9}
+//                      answer: yes | no
+//   {"t":"ask","what":"load"|"coordinate","unit":4,"units":[..]}, {..."redeploy"|"activate_again","side":0,"units":[..]}
 //                      answer: unit 3 | none
 //   {"t":"ask","what":"arrive"|"return"|"vanguard","unit":3}                 answer: at 30.5 6 | none
 //   {"t":"refused","why":".."}   the answer can't be done; the question is asked again
@@ -124,7 +126,7 @@ public:
 
     bool save(const std::string& path) const {
         std::ofstream out(path, std::ios::binary);
-        out << "army_referee 2\nseed " << seed << '\n';
+        out << "army_referee 3\nseed " << seed << '\n';
         for (const auto& line : given) out << line << '\n';
         return bool(out.flush());
     }
@@ -132,7 +134,7 @@ public:
         std::ifstream in(path);
         std::string line, word;
         if (!in || !std::getline(in, line) || line.rfind("army_referee ", 0) != 0) throw std::runtime_error("not a saved game: " + path);
-        if (line.rfind("army_referee 2", 0) != 0) throw std::runtime_error("saved by an older version, which asked other questions: " + path);
+        if (line.rfind("army_referee 3", 0) != 0) throw std::runtime_error("saved by an older version, which asked other questions: " + path);
         if (!(in >> word >> seed) || word != "seed") throw std::runtime_error("not a saved game: " + path);
         std::getline(in, line);
         given.clear();
@@ -187,16 +189,17 @@ struct Person : ArmyPlayer {
     int side;
     Person(Answers& a, int s) : answers(a), side(s) {}
 
-    size_t pick(bool deploying, const std::vector<size_t>& units) override {
+    Pick pick(bool deploying, const std::vector<size_t>& units, const std::vector<size_t>& can_delay) override {
         answers.mark();
         const std::string q = std::string("{\"t\":\"ask\",\"what\":\"") + (deploying ? "deploy_unit" : "activate_unit") +
-            "\",\"side\":" + std::to_string(side) + ",\"units\":" + list(units) + "}";
+            "\",\"side\":" + std::to_string(side) + ",\"units\":" + list(units) + (deploying ? "" : ",\"delay\":" + list(can_delay)) + "}";
         for (;;) {
             const auto words = answers.ask(q);
             int unit = -1;
-            if (words.size() == 2 && words[0] == "unit" && index(words[1], unit) && unit >= 0) return size_t(unit);
+            if (words.size() == 2 && (words[0] == "unit" || (words[0] == "delay" && !deploying)) && index(words[1], unit) && unit >= 0)
+                return {size_t(unit), words[0] == "delay"};
             answers.drop();
-            answers.refuse("answer with: unit and its number");
+            answers.refuse(deploying ? "answer with: unit and its number" : "answer with: unit or delay, and its number");
         }
     }
     Point spot(size_t unit, f64 depth) override {
@@ -245,7 +248,8 @@ struct Person : ArmyPlayer {
         }
     }
     bool agrees(Question question, size_t unit, int foe) override {
-        const char* what = question == Question::AMBUSH ? "ambush" : question == Question::SCOUT ? "scout" : "strike_back";
+        const char* what = question == Question::AMBUSH ? "ambush" : question == Question::SCOUT ? "scout" : question == Question::STRIKE_BACK ? "strike_back"
+            : question == Question::LEAVE ? "leave" : "withdraw";
         const std::string q = "{\"t\":\"ask\",\"what\":" + quoted(what) + ",\"unit\":" + std::to_string(unit) + (foe < 0 ? "" : ",\"foe\":" + std::to_string(foe)) + "}";
         for (;;) {
             const auto words = answers.ask(q);
@@ -255,8 +259,8 @@ struct Person : ArmyPlayer {
         }
     }
     int choose(Choice choice, const std::vector<size_t>& units, int about) override {
-        if (choice == Choice::AGAIN) answers.mark();
-        const char* what = choice == Choice::LOAD ? "load" : choice == Choice::REDEPLOY ? "redeploy" : "activate_again";
+        if (choice == Choice::AGAIN || choice == Choice::COORDINATE) answers.mark();
+        const char* what = choice == Choice::LOAD ? "load" : choice == Choice::REDEPLOY ? "redeploy" : choice == Choice::COORDINATE ? "coordinate" : "activate_again";
         const std::string q = "{\"t\":\"ask\",\"what\":" + quoted(what) + (about < 0 ? ",\"side\":" + std::to_string(side) : ",\"unit\":" + std::to_string(about)) +
             ",\"units\":" + list(units) + "}";
         for (;;) {

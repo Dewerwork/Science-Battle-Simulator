@@ -388,7 +388,7 @@ local function unit_name(id)
     return units[id] and units[id].name or ("unit " .. id)
 end
 
-NONE_LABEL = {load = "Nobody else", redeploy = "No more", activate_again = "No", arrive = "Wait", ["return"] = "Wait", vanguard = "Leave it there"}
+NONE_LABEL = {load = "Nobody else", redeploy = "No more", activate_again = "No", coordinate = "Nobody", arrive = "Wait", ["return"] = "Wait", vanguard = "Leave it there"}
 
 function ask(m)
     question = m
@@ -397,8 +397,8 @@ function ask(m)
     draw_table()
     UI.setAttribute("bs_orders", "active", m.what == "order" and "true" or "false")
     UI.setAttribute("bs_apply", "active", (m.what == "order" or m.what == "targets") and "true" or "false")
-    local yes_no = m.what == "ambush" or m.what == "scout" or m.what == "strike_back"
-    local optional = m.what == "load" or m.what == "redeploy" or m.what == "activate_again"
+    local yes_no = m.what == "ambush" or m.what == "scout" or m.what == "strike_back" or m.what == "leave" or m.what == "withdraw"
+    local optional = m.what == "load" or m.what == "redeploy" or m.what == "activate_again" or m.what == "coordinate"
         or m.what == "arrive" or m.what == "return" or m.what == "vanguard"
     UI.setAttribute("bs_yes", "active", yes_no and "true" or "false")
     UI.setAttribute("bs_no", "active", yes_no and "true" or "false")
@@ -414,7 +414,14 @@ function ask(m)
         show_prompt("Ping the spot where " .. unit_name(m.unit) .. " deploys (within " .. m.depth .. '" of your edge).')
         highlight({m.unit}, {1, 1, 0.3})
     elseif m.what == "activate_unit" then
-        show_prompt("Your activation: ping (Tab) the unit to activate.")
+        local late = {}
+        for _, id in ipairs(m.delay or {}) do table.insert(late, unit_name(id)) end
+        show_prompt("Your activation: ping (Tab) the unit to activate." ..
+            (#late > 0 and " Or press Wait to pass with the Delayed Action of " .. late[1] .. "." or ""))
+        if #late > 0 then
+            UI.setAttribute("bs_none", "active", "true")
+            UI.setAttribute("bs_none", "text", "Wait")
+        end
         highlight(m.units, {0.3, 0.6, 1})
     elseif m.what == "order" then
         show_prompt(unit_name(m.unit) .. ": pick an action. Advance " .. m.reach[1] .. '", Rush ' .. m.reach[2] .. '", Charge ' .. m.reach[3] .. '".')
@@ -430,6 +437,15 @@ function ask(m)
     elseif m.what == "strike_back" then
         show_prompt("Does " .. unit_name(m.unit) .. " strike back at " .. unit_name(m.foe) .. "? It gets Fatigued if it does.")
         highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "leave" then
+        show_prompt("Ambush Re-Deployment: does " .. unit_name(m.unit) .. " leave the table? It comes back from Ambush next round.")
+        highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "withdraw" then
+        show_prompt("Reinforcement: take " .. unit_name(m.unit) .. " off the table? A fresh copy comes in next round.")
+        highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "coordinate" then
+        show_prompt("Coordinate: ping a unit within 12\" of " .. unit_name(m.unit) .. " to activate now, or press Nobody.")
+        highlight(m.units, {0.3, 0.6, 1})
     elseif m.what == "load" then
         show_prompt("Ping a unit that starts inside " .. unit_name(m.unit) .. ", or press Nobody else.")
         highlight(m.units, {0.3, 0.6, 1})
@@ -486,7 +502,8 @@ function onPlayerPing(player, position, object)
     local q = question
     local id = unit_at(position, object)
     local x, y = inches(position)
-    if q.what == "deploy_unit" or q.what == "activate_unit" or q.what == "load" or q.what == "redeploy" or q.what == "activate_again" then
+    if q.what == "deploy_unit" or q.what == "activate_unit" or q.what == "load" or q.what == "redeploy" or q.what == "activate_again"
+        or q.what == "coordinate" then
         if id and contains(q.units, id) then answer("unit " .. id)
         else say_local("[ffaa44]Ping one of the highlighted units.") highlight(q.units, {0.3, 0.6, 1}) end
     elseif q.what == "deploy_spot" or q.what == "arrive" or q.what == "return" or q.what == "vanguard" then
@@ -569,6 +586,7 @@ end
 function bs_none_clicked()
     if not question then return end
     if question.what == "targets" then answer("shoot none")
+    elseif question.what == "activate_unit" and question.delay and question.delay[1] then answer("delay " .. question.delay[1])
     elseif NONE_LABEL[question.what] then answer("none") end
 end
 
@@ -627,7 +645,7 @@ PANEL = [[
       <Button id="bs_charge" onClick="bs_action">Charge</Button>
       <Button id="bs_stay" active="false" onClick="bs_action">Stay inside</Button>
       <Button id="bs_board" active="false" onClick="bs_action">Get in</Button>
-      <Button id="bs_cast" active="false" onClick="bs_action">Cast first</Button>
+      <Button id="bs_cast" active="false" onClick="bs_action">Cast and pick first</Button>
     </HorizontalLayout>
     <HorizontalLayout spacing="4" preferredHeight="32">
       <Button id="bs_apply" active="false" onClick="bs_apply_clicked" color="#88dd88">Apply</Button>

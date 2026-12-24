@@ -80,23 +80,25 @@ class StandIn:
         tried = self.tries.setdefault(key, 0)
         self.tries[key] += 1
         what = q["what"]
+        if what == "activate_unit" and q["delay"]:
+            return "delay 999" if tried == 0 else f"delay {q['delay'][0]}"
         if what in ("deploy_unit", "activate_unit"):
             return f"unit {q['units'][0]}"
-        if what in ("ambush", "scout", "strike_back"):
+        if what in ("ambush", "scout", "strike_back", "leave", "withdraw"):
             return "perhaps" if tried == 0 else "yes"
-        if what in ("load", "redeploy", "activate_again"):
+        if what in ("load", "redeploy", "activate_again", "coordinate"):
             if what == "load" and len(q["units"]) < 5:
                 return "none"
             return "unit 999" if tried == 0 else f"unit {q['units'][0]}"
         if what in ("arrive", "return", "vanguard"):
             if tried == 0:
                 return "at 36 500"
-            if tried > 40 or (what == "arrive" and self.state["round"] == 2):
+            if tried == 60 or (what == "arrive" and self.state["round"] == 2 and tried == 1):
                 return "none"                           # waits for the next round
             if what == "vanguard":
                 me = next(u for u in self.state["units"] if u["id"] == q["unit"])
                 return f"at {me['x'] + 1 + tried % 7} {me['y']}"
-            return f"at {4 + 8 * (tried % 9)} {4 if tried < 20 else 44}"
+            return f"at {3 + (8 * tried + tried // 54) % 66} {4 + 8 * (tried // 9 % 6)}"
         if what == "deploy_spot":
             side = self.side[q["unit"]]
             if tried == 0:
@@ -228,15 +230,17 @@ def main():
         rich.mkdir()
         write_armies(rich, "choices.txt")
         kinds = {"deploy_unit", "deploy_spot", "activate_unit", "order", "targets", "ambush", "scout", "strike_back", "load",
-                 "redeploy", "activate_again", "arrive", "return", "vanguard", "with cast", "with free", "with board"}
-        words = {"gets into", "gets out of", "activates again", "is deployed again", "with Vanguard", "arrives at", "returns at", "starts inside", "casts"}
+                 "redeploy", "activate_again", "coordinate", "leave", "withdraw", "arrive", "return", "vanguard",
+                 "with cast", "with free", "with board", "with delay"}
+        words = {"gets into", "gets out of", "activates again", "is deployed again", "with Vanguard", "arrives at", "returns at", "starts inside", "casts", "coordinates",
+                 "uses Delayed Action", "leaves the table", "is withdrawn"}
         for seed in range(1, 21):                       # not every game has everything
             fourth = StandIn(exe, rich, "--human", "a", "--dice", "outside", "--table", str(table), "--seed", str(seed))
             assert fourth.play()["t"] == "end"
             for m in fourth.seen:
                 if m["t"] == "ask":
                     kinds.discard(m["what"])
-                    kinds -= {"with " + k for k in ("cast", "free", "board") if m.get(k)}
+                    kinds -= {"with " + k for k in ("cast", "free", "board", "delay") if m.get(k)}
                 elif m["t"] == "say":
                     words = {w for w in words if w not in m["text"]}
             if not kinds and not words:

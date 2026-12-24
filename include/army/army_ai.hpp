@@ -197,7 +197,7 @@ public:
         const auto& weapon = u.weapons[w];
         if (!f.alive[size_t(p)] || !weapon.count || !weapon.is_ranged() || weapon.has_rule(RuleId::CrossingStrike)) return 0;
         if (weapon.has_rule(RuleId::Limited) && f.state.is_limited_weapon_used(u.main_profile(w))) return 0;
-        const int extra = std::max<int>(f.state.range_spell, u.has_rule(RuleId::VersatileReachAura) ? 4 : 0) + g.spell_range +
+        const int extra = f.state.range_spell + 4 * u.has_rule(RuleId::VersatileReachAura) + g.spell_range +
             6 * (!u.has_rule(RuleId::IncreasedShootingRange) && granted(f.buffs | g.marks, RuleId::IncreasedShootingRange));
         return GameState::adjusted_range(weapon.range + extra, false, u, g.target_unit(), g.state, &f.state);
     }
@@ -214,7 +214,7 @@ public:
         size_t n = 0;
         const bool instinct = f.has(RuleId::Instinctive);
         u32 lob = held ? ~0u : 0;                  // weapons that may shoot Indirect
-        if (!held && f.kit->indirect && f.has(RuleId::QuickThrow))
+        if (!held && f.table_rules().indirect && f.has(RuleId::QuickThrow))
             for (u8 w = 0; w < count; ++w) if (f.part(part_of(f, w)).unit->has_rule(RuleId::QuickThrow)) lob |= 1u << w;
         const u32 quick = rushed ? quick_weapons(f) : ~0u;
         f64 nearest = 1e9;
@@ -247,7 +247,7 @@ public:
                         inside = s_.most_in_cover(g, g.at);
                     }
                 }
-                const bool over = (lob & f.kit->indirect & 1u << w) || (held && marked);
+                const bool over = (lob & f.table_rules().indirect & 1u << w) || (held && marked);
                 f64 share;                       // of its weapons that reach
                 if (guess) {
                     if (!seen && !over) continue;
@@ -263,8 +263,9 @@ public:
             }
             if (!t.weapons) continue;
             if (instinct || simple) {       // must take the closest valid target
-                if (d >= nearest) continue;
-                nearest = d;
+                const f64 inches = ArmyState::gap(f, from, g, g.at);
+                if (inches >= nearest) continue;
+                nearest = inches;
                 n = 0;
             }
             targets[n++] = t;
@@ -511,16 +512,17 @@ public:
         const bool inside = f.carrier >= 0;
         const int shot = inside ? -1 : best_volley(i, f.at, true).foe[0];
         const Point from = inside ? s_.units[size_t(f.carrier)].at : f.at;
-        int charge = -1, near = 1 << 20;
+        int charge = -1;
+        f64 near = 1e9;
         for (size_t j = 0; j < s_.units.size(); ++j) {
             const auto& g = s_.units[j];
             Way way;
-            if (g.side == f.side || !g.on_table() || ArmyState::range_to(f, from, g) >= near) continue;
+            if (g.side == f.side || !g.on_table() || ArmyState::gap(f, from, g, g.at) >= near) continue;
             if (!(inside ? s_.charge_from_transport(i, j, way) : s_.charge_way(i, j, extra, way))) continue;
-            near = ArmyState::range_to(f, from, g);
+            near = ArmyState::gap(f, from, g, g.at);
             charge = int(j);
         }
-        const int far = shot < 0 ? 1 << 20 : ArmyState::range_to(f, from, s_.units[size_t(shot)]);
+        const f64 far = shot < 0 ? 1e9 : ArmyState::gap(f, from, s_.units[size_t(shot)], s_.units[size_t(shot)].at);
         return {far <= near ? shot : -1, near <= far ? charge : -1};
     }
 
@@ -624,7 +626,7 @@ private:
     static f64 strength(const Fighter& f) { return f64(f.state.alive_count) / f.kit->body.model_count; }
     static f64 cover_factor(const Fighter& f, u8 w, const Fighter& g) {
         const auto& weapon = f.kit->body.weapons[w];
-        if ((f.kit->ignores_cover >> w & 1) || weapon.has_rule(RuleId::Blast)) return 1;
+        if ((f.table_rules().ignores_cover >> w & 1) || weapon.has_rule(RuleId::Blast)) return 1;
         const f64 save = g.defense() + weapon.ap;       // the roll it needs, 7 is never
         return std::clamp(save - 2, 1.0, 5.0) / std::clamp(save - 1, 1.0, 5.0);
     }

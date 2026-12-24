@@ -488,7 +488,7 @@ private:
                 log_rule_move(!is_unit_a, "Mind Control", from, 6);
             }
         }
-        if (unit.has_rule(RuleId::MoraleDebuff)) enemy.state->morale_penalty = true;
+        if (unit.has_rule(RuleId::MoraleDebuff)) enemy.state->morale_penalty |= 1;
         if (unit.has_rule(RuleId::SpeedDebuff) && enemy.state->speed_spell > -2) enemy.state->speed_spell -= 2;
         // Unit versions of the debuffs that spells also grant: the enemy gets them once.
         for (RuleId id : {RuleId::UnwieldyDebuff, RuleId::DifficultTerrainDebuff, RuleId::DangerousTerrainDebuff}) {

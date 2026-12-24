@@ -11,6 +11,10 @@ Infiltrators [5] Q4+ D4+ | 120pts | Ambush
 5x strike (A2), 5x 12" pistol (A1)
 Commander [1] Q3+ D3+ | 120pts | Caster(2), Hero, Re-Deployment, Tough(3)
 hand weapon (A3), 18" pistol (A2)
+Officers [5] Q4+ D4+ | 100pts | Coordinate, Delayed Action
+5x strike (A1), 5x 18" carbine (A1)
+Jumpers [5] Q4+ D4+ | 120pts | Ambush Re-Deployment
+5x strike (A2), 5x 12" pistol (A1)
 Conscripts [10] Q6+ D6+ | 80pts | Reinforcement
 10x strike (A1)
 
@@ -23,3 +27,17 @@ Runners [10] Q3+ D4+ | 200pts | Fast, Strider, Teleport
 10x claws (A2)
 Gunners [5] Q4+ D4+ | 150pts | Tough(3)
 5x strike (A1), 5x 30" cannon (A2, AP(1))
+Loner [1] Q4+ D4+ | 20pts | Tough(3)
+strike (A1), 30" rifle (A1)
+Loner [1] Q4+ D4+ | 20pts | Tough(3)
+strike (A1), 30" rifle (A1)
+Loner [1] Q4+ D4+ | 20pts | Tough(3)
+strike (A1), 30" rifle (A1)
+Loner [1] Q4+ D4+ | 20pts | Tough(3)
+strike (A1), 30" rifle (A1)
+Loner [1] Q4+ D4+ | 20pts | Tough(3)
+strike (A1), 30" rifle (A1)
+Loner [1] Q4+ D4+ | 20pts | Tough(3)
+strike (A1), 30" rifle (A1)
+Loner [1] Q4+ D4+ | 20pts | Tough(3)
+strike (A1), 30" rifle (A1)

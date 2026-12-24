@@ -53,7 +53,7 @@ waiting for and the last lines of the log.
 - **An activation:** ping your unit, press Hold, Advance, Rush or Charge, ping the spot or
   the enemy unit, then press Move here or Apply. A line shows the move or charge first.
 - **Shooting:** ping the target (a second ping splits fire), then Apply, or No shooting.
-- **More choices.** Get in moves into a transport, Cast first casts before the move, and with Hold a
+- **More choices.** Get in moves into a transport, Cast and pick first does spells, Buffs, Marks and the like before the move, and with Hold a
   unit that has a free move can ping a spot first. Yes and No answer questions such as Ambush or
   striking back. Pinging a unit or a spot answers the others, and the button next to Apply says no
   ("Wait", "Nobody else", ...).

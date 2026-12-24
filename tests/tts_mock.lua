@@ -181,17 +181,21 @@ local function player()
     end
     tries = tries + 1
     ui.mark = #printed
-    if q.what == "deploy_unit" or q.what == "activate_unit" then
+    if q.what == "activate_unit" and #q.delay > 0 then
+        assert(ui["bs_none.active"] == "true" and ui["bs_none.text"] == "Wait")
+        kinds.delay = true
+        bs_none_clicked()
+    elseif q.what == "deploy_unit" or q.what == "activate_unit" then
         ping_unit(q.units[1])
-    elseif q.what == "ambush" or q.what == "scout" or q.what == "strike_back" then
+    elseif q.what == "ambush" or q.what == "scout" or q.what == "strike_back" or q.what == "leave" or q.what == "withdraw" then
         assert(ui["bs_yes.active"] == "true" and ui["bs_no.active"] == "true")
         if q.what == "strike_back" then bs_no_clicked() else bs_yes_clicked() end
-    elseif q.what == "load" or q.what == "redeploy" or q.what == "activate_again" then
+    elseif q.what == "load" or q.what == "redeploy" or q.what == "activate_again" or q.what == "coordinate" then
         assert(ui["bs_none.active"] == "true")
         if q.what == "load" and #q.units < 5 then bs_none_clicked() else ping_unit(q.units[1]) end
     elseif q.what == "arrive" or q.what == "return" then
-        if tries > 30 then bs_none_clicked()
-        else onPlayerPing(nil, world(4 + 8 * (tries % 9), tries < 15 and 4 or 44), nil) end
+        if tries == 60 then bs_none_clicked()            -- refused if it has to come back
+        else onPlayerPing(nil, world(3 + (8 * tries + tries // 54) % 66, 4 + 8 * (tries // 9 % 6)), nil) end
     elseif q.what == "vanguard" then
         bs_none_clicked()
     elseif q.what == "deploy_spot" then

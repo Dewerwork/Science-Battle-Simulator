@@ -410,7 +410,7 @@ private:
                 if (spell.ap_modifier < 0) enemy.state->shooting_ap = -1;
                 if (spell.drain) enemy.state->spell_tokens = std::max(0,enemy.spell_tokens()-2);
                 if (spell.extra_range) caster.state->range_spell = spell.extra_range;
-                if (spell.morale_modifier < 0) enemy.state->morale_penalty = true;
+                if (spell.morale_modifier < 0) enemy.state->morale_penalty |= 2;
                 if (spell.grants_rule != RuleId::None) {
                     auto mod = granted_effect(spell, caster);
                     mod.source = ModifierSource::DEBUFF;

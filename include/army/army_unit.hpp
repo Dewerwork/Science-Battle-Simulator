@@ -43,8 +43,12 @@ struct ArmyUnit {
     // Things the duels have no use for, read from the loadout's text.
     int transport = 0;                    // spaces inside
     int size = 0;                         // spaces it takes, 0 if it can't be transported
-    u32 ignores_cover = 0, indirect = 0;  // bit per weapon index
-    bool grounded_defense = false, grounded_evasion = false, spell_boost = false;
+    struct TableRules {
+        u32 ignores_cover = 0, indirect = 0;                // bit per weapon index
+        bool grounded_defense = false, grounded_evasion = false;
+    };
+    TableRules together;                  // while the squad and its Hero both live, or for a unit without one
+    std::array<TableRules, 2> apart;      // what the squad and the Hero have without the other's auras
 
     template <class F> bool any_part(F f) const {
         for (int p = 0; p < part_count; ++p) if (f(*parts[size_t(p)].unit)) return true;
@@ -166,17 +170,19 @@ inline void set_moves(ArmyUnit::Part& p) {
     p.charge = MovementCalculator::calculate_charge_range(*p.unit, nullptr);
 }
 
-inline void read_table_rules(ArmyUnit& u, const LoadoutLines& lines, size_t first_weapon, bool is_body) {
+// `rules`: where they go, for the weapons of `body` from `first_weapon` on.
+inline int read_table_rules(ArmyUnit::TableRules& rules, const Unit& body, const LoadoutLines& lines, size_t first_weapon, bool is_body) {
+    int transport = 0;
     bool all_ignore_cover = false;
     for (const auto& item : items(rules_of(lines.header))) {
         const std::string r = without_count(item);
-        if (r.starts_with("Transport(")) u.transport = std::max(u.transport, std::stoi(r.substr(10)));
+        if (r.starts_with("Transport(")) transport = std::max(transport, std::stoi(r.substr(10)));
         all_ignore_cover |= r.starts_with("Ignores Cover");
-        if (r == "Grounded Defense" || r == "Grounded Defense Aura") u.grounded_defense |= is_body;
-        if (r == "Grounded Evasion") u.grounded_evasion |= is_body;
+        if (r == "Grounded Defense" || r == "Grounded Defense Aura") rules.grounded_defense |= is_body;
+        if (r == "Grounded Evasion") rules.grounded_evasion |= is_body;
     }
-    for (size_t w = first_weapon; w < u.body.weapon_count; ++w)
-        if (u.body.weapons[w].has_rule(RuleId::Indirect)) u.indirect |= 1u << w;
+    for (size_t w = first_weapon; w < body.weapon_count; ++w)
+        if (body.weapons[w].has_rule(RuleId::Indirect)) rules.indirect |= 1u << w;
     // The parser keeps no trace of Ignores Cover, so find the weapon each item of the list became.
     if (lines.weapons.find("Ignores Cover") != lines.weapons.npos) {
         u32 taken = 0;
@@ -184,19 +190,20 @@ inline void read_table_rules(ArmyUnit& u, const LoadoutLines& lines, size_t firs
             const Unit alone = parse({lines.faction, lines.header, item});
             for (u8 k = 0; k < alone.weapon_count; ++k) {
                 const Weapon& mine = alone.weapons[k];
-                for (size_t w = first_weapon; w < u.body.weapon_count; ++w) {
-                    const Weapon& other = u.body.weapons[w];
+                for (size_t w = first_weapon; w < body.weapon_count; ++w) {
+                    const Weapon& other = body.weapons[w];
                     if ((taken >> w & 1) || other.name.view() != mine.name.view() || other.range != mine.range || other.attacks != mine.attacks ||
                         other.ap != mine.ap || other.count != mine.count || other.rule_count != mine.rule_count) continue;
                     taken |= 1u << w;
-                    if (item.find("Ignores Cover") != item.npos) u.ignores_cover |= 1u << w;
+                    if (item.find("Ignores Cover") != item.npos) rules.ignores_cover |= 1u << w;
                     break;
                 }
             }
         }
     }
     if (all_ignore_cover)
-        for (size_t w = first_weapon; w < u.body.weapon_count; ++w) u.ignores_cover |= 1u << w;
+        for (size_t w = first_weapon; w < body.weapon_count; ++w) rules.ignores_cover |= 1u << w;
+    return transport;
 }
 
 } // namespace army_detail
@@ -214,7 +221,7 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
     out.id = hash(hero ? with_auras_of(squad, *hero) : squad, hash(hero ? *hero : LoadoutLines{}, 14695981039346656037ull));
     out.parts[0] = {out.owned[0].get(), 0, squad_models};
     out.parts[0].move_buffs = squad_buffs;
-    read_table_rules(out, own, 0, true);
+    out.transport = read_table_rules(out.together, out.body, own, 0, true);
     // Room in a transport: 1 for each Tough(1) model or Hero up to Tough(6), 3 up to Tough(3).
     const auto space = [](const Unit& u) {
         int room = 0;
@@ -264,9 +271,20 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
         }
         for (u8 w = 0; w < out.body.weapon_count; ++w)
             for (size_t of : {0, 2}) out.owned[of + (w < squad_weapons)]->weapons[w].count = 0;
-        const u32 before = out.transport;
-        read_table_rules(out, other, squad_weapons, false);
-        out.transport = int(before);
+        read_table_rules(out.together, out.body, other, squad_weapons, false);
+        // On their own both lose what the other's auras gave their weapons.
+        LoadoutLines lone_squad = squad, lone_hero = *hero;
+        take_move_buffs(lone_squad);
+        take_move_buffs(lone_hero);
+        const auto bare = [&](Unit& part, const LoadoutLines& lines, u8 from, u8 count) {
+            const Unit own_weapons = parse(lines);
+            if (own_weapons.weapon_count != count) return;
+            for (u8 w = 0; w < count; ++w) part.weapons[from + w] = own_weapons.weapons[w];
+        };
+        bare(*out.owned[2], lone_squad, 0, squad_weapons);
+        bare(*out.owned[3], lone_hero, squad_weapons, lone.weapon_count);
+        read_table_rules(out.apart[0], *out.owned[2], lone_squad, 0, true);
+        read_table_rules(out.apart[1], *out.owned[3], lone_hero, squad_weapons, true);
         out.size = out.size && space(lone) ? out.size + space(lone) : 0;
     }
     for (int p = 0; p < out.part_count; ++p) set_moves(out.parts[size_t(p)]);
