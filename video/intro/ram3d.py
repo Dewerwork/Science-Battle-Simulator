@@ -114,10 +114,10 @@ def hull(p, serg):
         p.patch(R, f - .01, f + 1.01, 3.70, 4.0, "gun", .062, bevel=.008)
         p.patch(R, f, f + 1, 4.05, 4.95, "gun", .040, bevel=.010)
     dead = serg
-    p.patch(R, 7.55, 7.96, 3.455, 3.625, "visor", .010, bevel=.003)
-    p.patch(R, 7.04, 7.45, 3.455, 3.625, "dead" if dead else "visor", .010, bevel=.003)
-    p.patch(R, .04, .80, 3.455, 3.625, "visor", .010, bevel=.003)
-    p.patch(R, 6.20, 6.96, 3.455, 3.625, "dead" if dead else "visor", .010, bevel=.003)
+    p.patch(R, 7.55, 7.96, 3.455, 3.625, "dead" if dead else "visor", .010, bevel=.003)
+    p.patch(R, 7.04, 7.45, 3.455, 3.625, "visor", .010, bevel=.003)
+    p.patch(R, .04, .80, 3.455, 3.625, "dead" if dead else "visor", .010, bevel=.003)
+    p.patch(R, 6.20, 6.96, 3.455, 3.625, "visor", .010, bevel=.003)
     for u in (7.25, 7.5, 7.75, .33, .66, 6.34, 6.67, 6.0, 7.0, 0.001, .999):
         a, n = on(R, u, 3.30)
         b, _ = on(R, u, 3.94)
@@ -163,6 +163,45 @@ def hull(p, serg):
         p.tube([V(.10, s * .39, 1.36), V(-.08, s * .45, 1.30), V(-.24, s * .40, 1.37), V(-.34, s * .28, 1.48)], [.015] * 4, "rust", 10, rings=(20, .10))
 
 
+def scars(p):
+    """Three claw cuts across the Sergeant's brow, over the visor and into the jaw."""
+    R = HULL
+    for k in range(3):
+        u = 6.42 + k * .17
+        line = [(u + .24, 5.80), (u + .10, 5.15), (u + .02, 4.3)], [(u - .06, 2.02), (u - .16, 1.55)], [(u - .24, 1.0), (u - .32, .7)]
+        for seg in line:
+            q = [p.on(R, *c) for c in seg]
+            h = .046 if seg is line[0] else .032
+            p.tube([a + n * h for a, n in q], [.003, .0125, .004] if len(q) > 2 else [.011, .003], "black", 8, .02, smooth=False)
+            p.tube([a + n * (h + .003) + V(0, .011, .004) for a, n in q], [.002, .0055, .002] if len(q) > 2 else [.005, .002], "metal", 6, .02, smooth=False)
+    a, n = p.on(R, 7.75, 3.52)      # cracks in the dead half of the visor
+    for dy, dz in ((.05, .012), (-.03, .016), (-.06, -.014), (.02, -.016)):
+        p.tube([a + n * .012, a + n * .012 + V(0, dy, dz)], [.0025, .001], "metal", 6, .02, smooth=False)
+
+
+def banner(p):
+    """Torn pennant on the pack, streaming back."""
+    top, low = V(-.44, .0, 2.92), V(-.42, .0, 2.50)
+    p.tube([V(-.36, 0, 1.90), V(-.40, 0, 2.4), V(-.45, 0, 2.98)], [.018, .015, .012], "metal", 10, .05)
+    p.rod(V(-.45, 0, 2.96), V(-.46, 0, 3.03), .020, "metal", 10, .004)
+    p.rod(V(-.44, 0, 2.90), V(-.80, .02, 2.885), .010, "metal", 8)
+    n, m = 40, 18
+    v = []
+    for i in range(n + 1):
+        q = i / n
+        for j in range(m + 1):
+            r = j / m
+            torn = 1 - .30 * abs(math.sin(r * math.pi * 2.5)) - .06 * math.sin(r * 23)
+            x = -.86 * q * torn
+            v.append(lerp(top, low, r * (1 - .18 * q)) + V(x, (.075 * math.sin(q * 7 + r * 1.2) + .02 * math.sin(q * 17 + r * 3)) * q ** .6, -.05 * q))
+    f = [(i * (m + 1) + j, i * (m + 1) + j + 1, (i + 1) * (m + 1) + j + 1, (i + 1) * (m + 1) + j) for i in range(n) for j in range(m)]
+    mark = lambda i, j: any(abs((i / n) - c - abs(j / m - .5) * .34) < .032 and .2 < j / m < .8 for c in (.16, .34))
+    keep = [q for q in f if not mark(q[0] // (m + 1), q[0] % (m + 1))]
+    sign = [q for q in f if mark(q[0] // (m + 1), q[0] % (m + 1))]
+    p.mesh(v, keep, "bone", solid=.008)
+    p.mesh(v, sign, "paint2", solid=.009)
+
+
 def pack(p, serg):
     r = [octo(-.24, -.52, .29, 1.25, .05, .05, .06, .06), octo(-.24, -.62, .335, 1.40, .05, .05, .08, .08), octo(-.24, -.62, .33, 1.80, .05, .05, .08, .08), octo(-.24, -.46, .24, 1.96, .05, .05, .07, .07)]
     p.shell(r, "gun", .016)
@@ -188,6 +227,9 @@ def pack(p, serg):
         e = c + V(-.075, y * .3, .26)
         p.rod(e - d * .02, e + d * .004, .034, "black", 14)
         p.rod(c, c + Z * .03, .052, "metal", 10, .046, .005)
+    if serg:
+        banner(p)
+        return
     p.tube([V(-.30, -.22, 1.90), V(-.32, -.23, 2.16), V(-.37, -.24, 2.46)], [.009, .006, .004], "metal", 8)
     p.rod(V(-.30, -.22, 1.88), V(-.304, -.221, 1.97), .017, "gun", 8, .012)
 
@@ -366,7 +408,8 @@ def farm(p, s):
     fist(p, b, s, ram=s > 0)
 
 
-def build(M, serg=False, stripes=3, name="Brother"):
+def build(M, serg=False, stripes=3, name="Brother", share=None):
+    """share: an earlier result whose meshes are reused, shoulder plates excepted."""
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
     if serg:
@@ -374,13 +417,19 @@ def build(M, serg=False, stripes=3, name="Brother"):
     out, org = {"root": root}, {"root": Vector()}
 
     def add(key, par, origin, *fns):
+        if share and not key.startswith("pad"):
+            ob = share[key].copy()
+            ob.name, ob.parent = f"{name}.{key}", out[par]
+            bpy.context.scene.collection.objects.link(ob)
+            out[key], org[key] = ob, Vector(origin)
+            return
         p = Part(M, origin)
         for f in fns:
             f(p)
         out[key], org[key] = p.finish(f"{name}.{key}", out[par], org[par], 19), Vector(origin)
 
     add("hip", "root", (0, 0, HIP), hips)
-    add("torso", "hip", WAIST, torso_soft, lambda p: hull(p, serg))
+    add("torso", "hip", WAIST, torso_soft, lambda p: hull(p, serg), *([scars] if serg else []))
     add("pack", "torso", WAIST, lambda p: pack(p, serg))
     for k, s in (("L", 1), ("R", -1)):
         y = s * .185

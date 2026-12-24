@@ -2,7 +2,7 @@
 
     python show_models.py outdir [view ...] [--samples 32] [--scale 1]
 
-Views: pair, <ram|hopper>_<hero|front|side|back|head>.
+Views: pair, leaders, <ram|sergeant|hopper|alpha>_<hero|front|side|back|head>.
 """
 import argparse
 import math
@@ -20,8 +20,8 @@ import ram3d
 VIEWS = {"hero": 40, "front": 0, "side": 90, "back": 180, "head": 38}
 
 
-def materials():
-    """Colours from the concept boards; half the wear, as agreed."""
+def materials(quick=False):
+    """Colours from the concept boards; half the wear, as agreed. quick drops the slow shader nodes."""
     M = characters.materials()
 
     def tone(m, col, rough=None, wear=None, bump=None):
@@ -78,11 +78,30 @@ def materials():
         b = M[m].node_tree.nodes["Principled BSDF"]
         b.inputs["Base Color"].default_value = (0, 0, 0, 1)
         b.inputs["Emission Color"].default_value = (*c, 1)
-        b.inputs["Emission Strength"].default_value = e
+        nt = M[m].node_tree         # each figure switches its own lights through ob["lit"]
+        k, x = nt.nodes.new("ShaderNodeAttribute"), nt.nodes.new("ShaderNodeMath")
+        k.attribute_type, k.attribute_name, x.operation = "OBJECT", "lit", "MULTIPLY"
+        x.inputs[1].default_value = e
+        nt.links.new(k.outputs["Fac"], x.inputs[0])
+        nt.links.new(x.outputs[0], b.inputs["Emission Strength"])
     tone("rust", (.115, .058, .030), .7)
     tone("shell", (.040, .022, .024), .40, bump=.05)
     tone("hide", (.165, .066, .042), .55, bump=.16)
     tone("ash", (.075, .058, .054), .6)
+    if quick:
+        for m in M.values():
+            for n in m.node_tree.nodes:
+                if n.type in ("BEVEL", "AMBIENT_OCCLUSION"):
+                    for l in list(n.outputs[0].links):
+                        s = l.to_socket
+                        m.node_tree.links.remove(l)
+                        if s.node.type == "VECT_MATH":     # no edge found
+                            s.default_value = (0, 0, 1)
+                            s.node.inputs[1].default_value = (0, 0, 1)
+                            for k in list(s.node.inputs[1].links):
+                                m.node_tree.links.remove(k)
+                        else:
+                            s.default_value = 1
     tone("claw", (.52, .39, .24), .45, bump=.35)
     return M
 
@@ -168,14 +187,20 @@ def backdrop(path):
 
 
 def cast(who, M, action=False):
-    if who == "ram":
-        p = ram3d.build(M)
+    if who in ("ram", "sergeant"):
+        p = ram3d.build(M, who == "sergeant")
         turn(p, ram3d.pose_run() if action else ram3d.pose_stand())
         drop(p, .06 if action else 0)
     else:
-        p = hopper3d.build(M)
+        p = hopper3d.build(M, who == "alpha")
         turn(p, hopper3d.pose_stand())
         drop(p)
+    return _lit(p)
+
+
+def _lit(p):
+    for o in p.values():
+        o["lit"] = 1.0
     return p
 
 
@@ -198,13 +223,14 @@ if __name__ == "__main__":
         sc = studio()
         M = materials()
         path = os.path.join(out, f"model_{v}.png")
-        if v == "pair":
-            r, h = cast("ram", M, True), cast("hopper", M)
-            r["root"].location.x, r["root"].rotation_euler[2] = -1.12, math.radians(-24)
-            h["root"].location.x, h["root"].rotation_euler[2] = 1.55, math.radians(180 + 24)
-            tgt = Vector((.03, 0, 1.06))
+        if v in ("pair", "leaders"):
+            big = v == "leaders"
+            r, h = cast("sergeant" if big else "ram", M, True), cast("alpha" if big else "hopper", M)
+            r["root"].location.x, r["root"].rotation_euler[2] = (-1.45 if big else -1.12), math.radians(-24)
+            h["root"].location.x, h["root"].rotation_euler[2] = (1.75 if big else 1.55), math.radians(180 + 24)
+            tgt = Vector((.03, 0, 1.40 if big else 1.06))
             light(Vector((0, -1, 0)), tgt, 2.6)
-            shoot(sc, path, Vector((.03, -11, 1.35)), tgt, 66, (2000, 1000), a.samples, a.scale)
+            shoot(sc, path, Vector((.03, -11, 1.35)), tgt, 54 if big else 66, (2000, 1000), a.samples, a.scale)
         else:
             who, view = v.split("_")
             p = cast(who, M, view == "side")
@@ -213,7 +239,7 @@ if __name__ == "__main__":
             d = Vector((math.cos(yaw), -math.sin(yaw), 0))
             tgt, size = (lo + hi) / 2, (hi - lo).length * .88
             if view == "head":
-                tgt, size = (Vector((.22, 0, 1.70)), 1.28) if who == "ram" else (Vector((.52, 0, .98)), .86)
+                tgt, size = (Vector((.22, 0, 1.70)), 1.28) if who in ("ram", "sergeant") else (Vector((.52, 0, .98)), .86)
             light(d, tgt, max(size * .75, .9))
             dist = size * 85 / 36
             shoot(sc, path, tgt + d * dist + Vector((0, 0, .10 * dist)), tgt, 85, (1200, 1000), a.samples, a.scale)

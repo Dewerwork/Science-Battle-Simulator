@@ -379,9 +379,39 @@ def reveal(ob, on_frames):
     bake(ob, "scale", fr, [(max(1e-4, on_frames(f)),) * 3 for f in fr])
 
 
+def act(side, i, parts, motion, frames):
+    """Bake one designed figure: place from stage(), pose from motion.py."""
+    root = parts["root"]
+    root.scale = (motion.scale(side, i),) * 3
+    face = 0 if side == "bro" else math.pi
+    st = [(stage(side, i, f)[:4], motion.pose(side, i, f)) for f in frames]
+    bake(root, "location", frames, [(x + dx, y, z + lift + dz) for ((x, y, z, _), (lift, _)), (dx, dz) in zip(st, (motion.cheat(side, i, f) for f in frames))])
+    bake(root, "rotation_euler", frames, [(0, p, face) for (_, _, _, p), _ in st])
+    for key, ob in parts.items():
+        if key == "root":
+            continue
+        rows = [v if isinstance(v, tuple) else (0, v, 0) for v in (a.get(key, 0) for _, (_, a) in st)]
+        bake(ob, "rotation_euler", frames, rows)
+        if side == "bro":     # visors light one by one, the Sergeant last
+            on = RANGES["02_brothers"][0] + [35, 9, 15, 21, 27][i]
+        else:                 # embers come up in shot 3, the Alpha's last
+            on = RANGES["03_grunts"][0] + (17 if i == 0 else 1 + i)
+        ob["lit"] = 0.0
+        ob.keyframe_insert('["lit"]', frame=1)
+        ob["lit"] = 1.0
+        ob.keyframe_insert('["lit"]', frame=on)
+        for layer in ob.animation_data.action.layers:
+            for bag in layer.strips[0].channelbags:
+                for fc in bag.fcurves:
+                    if "lit" in fc.data_path:
+                        for k in fc.keyframe_points:
+                            k.interpolation = "CONSTANT"
+
+
 # ---------------------------------------------------------------- scene
 def build(designs=False):
-    """designs=True swaps the box figures for characters.py."""
+    """designs=True swaps the box figures for the Ram and the Hopper."""
+    global BRO_FORM, GRUNT_FORM
     random.seed(7)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -389,6 +419,7 @@ def build(designs=False):
     sc.frame_start, sc.frame_end = 1, LAST
     sc.view_settings.view_transform = "Standard"
 
+    frames = list(range(1, LAST + 1))
     M = {
         "ground": material("ground", (.42, .40, .38)),
         "rock": material("rock", (.30, .29, .28)),
@@ -433,12 +464,31 @@ def build(designs=False):
     reveal(lamp, lambda f: 1 if (f - 1) % 24 < 9 else .25)
 
     # characters
-    frames = list(range(1, LAST + 1))
     make_b, make_g, MC = build_brother, build_grunt, M
     if designs:
-        import characters
-        make_b, make_g, MC = characters.build_brother, characters.build_grunt, characters.materials()
+        import hopper3d
+        import motion
+        import ram3d
+        import show_models
+        sys.modules["build_greybox"].BRO_FORM = BRO_FORM = motion.BRO_FORM
+        sys.modules["build_greybox"].GRUNT_FORM = GRUNT_FORM = motion.GRUNT_FORM
+        MC = show_models.materials(quick=True)
+        first = {}          # copies share meshes with the first of their kind
+
+        def make_b(i, M):
+            p = ram3d.build(M, i == 0, (0, 1, 2, 4, 5)[i], f"Brother{i}" if i else "Sergeant", first.get("bro") if i else None)
+            first.setdefault("bro", p) if i else None
+            return p
+
+        def make_g(i, M):
+            p = hopper3d.build(M, i == 0, f"Grunt{i}" if i else "Alpha", first.get("gru") if i else None)
+            first.setdefault("gru", p) if i else None
+            return p
     cast = [("bro", i, make_b(i, MC)) for i in range(5)] + [("gru", i, make_g(i, MC)) for i in range(10)]
+    if designs:
+        for side, i, parts in cast:
+            act(side, i, parts, motion, frames)
+        cast = []
     for side, i, parts in cast:
         st = [stage(side, i, f) for f in frames]
         root = parts["root"]

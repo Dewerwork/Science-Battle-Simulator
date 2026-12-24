@@ -242,7 +242,7 @@ def fshin(p, s):
         p.spike([c, c + V(-.028, s * .010, .004), c + V(-.048, s * .012, .026)], .008, "claw", 6, step=.008)
 
 
-def build(M, alpha=False, name="Grunt"):
+def build(M, alpha=False, name="Grunt", share=None):
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
     if alpha:
@@ -250,6 +250,12 @@ def build(M, alpha=False, name="Grunt"):
     out, org = {"root": root}, {"root": Vector()}
 
     def add(key, par, origin, fn):
+        if share:
+            ob = share[key].copy()
+            ob.name, ob.parent = f"{name}.{key}", out[par]
+            bpy.context.scene.collection.objects.link(ob)
+            out[key], org[key] = ob, Vector(origin)
+            return
         p = Part(M, origin)
         fn(p)
         out[key], org[key] = p.finish(f"{name}.{key}", out[par], org[par]), Vector(origin)
