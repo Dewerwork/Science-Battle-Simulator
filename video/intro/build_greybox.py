@@ -569,10 +569,13 @@ def build(designs=False):
         o = box("Spark", (0, 0, 0), (d * 2.5, d, d), M["orange" if sgn > 0 else "teal"])
         z0, sp, x1 = random.choice((random.uniform(-2.3, -1.85), random.uniform(-.2, 2))), random.uniform(.5, 1.5), random.uniform(.3, 3.6)
         y0 = TITLE_Y + random.uniform(.5, 2.5)
+        if z0 > -1:                         # beside or above SCIENCE, never touching a letter
+            far = 1 + (y0 - TITLE_Y) / 10
+            z0, x1 = (1.0 + .35 * (z0 + .2)) * far, (1.1 + .68 * x1) * far
         rows = []
         for f in frames:
             t = max(0, f - a0) / FPS
-            rows.append((sgn * (x1 + 3.5 * math.exp(-sp * t * 1.6)), y0, z0 + .12 * t * sp))
+            rows.append((sgn * (x1 + 3.5 * math.exp(-sp * t * 1.6)), y0, z0 + (.12 if z0 > 0 else .05) * t * sp))
         bake(o, "location", frames, rows)
 
     # cameras and markers
