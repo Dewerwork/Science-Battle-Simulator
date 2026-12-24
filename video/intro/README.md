@@ -9,6 +9,7 @@ dust and final sound are still to come.
 pip install bpy numpy scipy pillow
 python build_greybox.py --designs out/charge.blend   # leave out --designs for the boxes
 python check_feet.py out/charge.blend                # sinking or sliding feet
+python check_pops.py                                  # joints that jump between frames
 for i in 0 1 2 3; do python render.py out/charge.blend out/frames --shard $i/4 --width 960 --samples 8 & done; wait
 python sound.py out/guide.wav
 python assemble.py out/frames out/guide.wav out/charge.mp4
@@ -24,7 +25,10 @@ follow it. Where characters are is `stage()`; framing is `camera()`.
 |---|---|
 | `ram3d.py`, `hopper3d.py` | the two models, with their leaders (Sergeant, Alpha) |
 | `forge.py` | modelling toolkit they share |
-| `motion.py` | run, bound, idle and leap; sizes and formation |
+| `motion.py` | picks the movement for each figure and shot; explains the channels |
+| `motion_ram.py`, `motion_hopper.py`, `motion_clash.py` | the Ram, the Hopper, the leaders' close-ups and final leap |
+| `motion_core.py` | sizes, formation, limb solving |
+| `detail.py` | saw chain, banner, antennas, feelers, abdomen, quills |
 | `show_models.py`, `model_board.py` | review renders of the models |
 | `concepts/` | the approved concept sketches |
 | `characters.py`, `design_sheet.py`, `compose_sheets.py` | earlier designs, replaced; `characters.py` still supplies base materials |

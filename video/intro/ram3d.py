@@ -3,12 +3,13 @@
 build(M, serg=False, stripes=3) returns {part name: object}. Rest pose is
 standing, arms hanging, facing +X. Joint names match build_greybox.py.
 """
+import bisect
 import math
 
 import bpy
 from mathutils import Vector
 
-from forge import V, Y, Z, Part, lerp, sk
+from forge import V, Y, Z, Part, at, lerp, sk
 
 HIP, KNEE, ANKLE = 1.05, .58, .13            # leg joint heights
 SH, EL, HA = V(-.14, .66, 1.60), V(-.14, .72, 1.20), V(-.14, .72, .82)
@@ -79,12 +80,76 @@ def chainsword(p, h, L=.88, w=1.35, body="paint"):
         x = .20 + k * .055
         p.tube([h + V(x, 0, .12 * w), h + V(x - .012, 0, .165 * w), h + V(x - .07, 0, .195 * w)], [.014, .014, .016], "metal", 10)
     p.prism([R(.44, -.062 * w), R(.44, .062 * w), R(.44 + L * .94, .044 * w), R(.49 + L, 0), R(.44 + L * .94, -.044 * w)], *y(.013), "suit", .003)
-    n = int(L / .050)
+
+
+LINKS = {True: 60, False: 45}       # Sergeant, brothers; every fifth link is bright
+
+
+def saw(serg):
+    """Bar length and width of a figure's saw."""
+    return (1.22, 1.7) if serg else (.88, 1.35)
+
+
+def chain_path(L, w):
+    """Closed path of the chain in the hand's (x, z): out along the top, round the nose, back below.
+    The hand end is hidden in the motor. Returns the points and the distance along at each."""
+    x1, z1, tip, r = .44 + .94 * L, .042 * w, .485 + L, .030 * w
+    th = math.atan2(z1, tip - x1)
+    c = tip - r / math.sin(th)
+    arc = [(math.pi / 2 - th) * (1 - k / 8) for k in range(17)]
+    top = [(.36, .058 * w), (.44, .058 * w), (x1, z1)]
+    q = top + [(c + r * math.cos(a), r * math.sin(a)) for a in arc] + [(x, -z) for x, z in top[::-1]] + top[:1]
+    s = [0]
+    for a, b in zip(q, q[1:]):
+        s.append(s[-1] + math.dist(a, b))
+    return q, s
+
+
+def on_chain(path, s):
+    """(x, z, turn about Y) of a link s metres along the chain; its teeth point out of the loop."""
+    q, d = path
+
+    def spot(s):
+        s %= d[-1]
+        k = bisect.bisect_right(d, s) - 1
+        f = (s - d[k]) / (d[k + 1] - d[k])
+        return [a + (b - a) * f for a, b in zip(q[k], q[k + 1])]
+    (x, z), (xa, za), (xb, zb) = spot(s), spot(s - .022), spot(s + .022)
+    return x, z, math.atan2(za - zb, xb - xa)
+
+
+def link(p, w, bright):
+    """One chain link and its raked tooth, running along +X with the cutting side up."""
+    p.prism([(.017, 0), (-.017, 0), (-.035, .046 * w), (-.011, .032 * w)], -.0085, .0085, "metal", .002)
+    if bright:
+        p.slab(V(0, 0, -.001 * w), (.044, .026 * w, .044), "bone", (0, 1, 0), bevel=.003)
+    else:
+        p.slab(V(0, 0, -.004 * w), (.036, .016 * w, .037), "gun", (0, 1, 0), bevel=.002)
+
+
+def add_chain(M, weapon, serg, name, share):
+    """Hang the links on the saw. They are children of the weapon, not parts: detail.py runs them."""
+    L, w = saw(serg)
+    path, n = chain_path(L, w), LINKS[serg]
+    old = {o.name[-2:]: o for o in share.children} if share else {}
+    kinds = {}
     for k in range(n):
-        x = .49 + k * (L - .07) / n
-        for g in (1, -1):
-            z = (.058 - .016 * k / n) * w
-            p.prism([R(x, g * z), R(x + .034, g * z), R(x + .052, g * (z + .046)), R(x + .028, g * (z + .032))], *y(.0085), "metal", .002)
+        bright = k % 5 == 0
+        if old:
+            me = old[f"{k:02d}"].data
+        elif bright in kinds:
+            me = kinds[bright]
+        else:
+            p = Part(M, (0, 0, 0))
+            link(p, w, bright)
+            ob = p.finish(f"{name}.link", weapon, crisp=19)
+            me = kinds[bright] = ob.data
+            bpy.data.objects.remove(ob)
+        ob = bpy.data.objects.new(f"{name}.tooth{k:02d}", me)
+        ob.parent, ob["at"] = weapon, k / n
+        x, z, a = on_chain(path, k / n * path[1][-1])
+        ob.location, ob.rotation_euler = (x, 0, z), (0, a, 0)
+        bpy.context.scene.collection.objects.link(ob)
 
 
 HULL = [octo(.26, -.20, .28, 1.20, .12, .12, .08, .08), octo(.45, -.27, .38, 1.30, .16, .15, .10, .10), octo(.625, -.35, .47, 1.56, .27, .18, .12, .12),
@@ -180,11 +245,18 @@ def scars(p):
 
 
 def banner(p):
-    """Torn pennant on the pack, streaming back."""
-    top, low = V(-.44, .0, 2.92), V(-.42, .0, 2.50)
+    """Pole and boom on the pack for the pennant."""
     p.tube([V(-.36, 0, 1.90), V(-.40, 0, 2.4), V(-.45, 0, 2.98)], [.018, .015, .012], "metal", 10, .05)
     p.rod(V(-.45, 0, 2.96), V(-.46, 0, 3.03), .020, "metal", 10, .004)
     p.rod(V(-.44, 0, 2.90), V(-.80, .02, 2.885), .010, "metal", 8)
+
+
+FLAG = V(-.44, 0, 2.92)
+
+
+def flag(p):
+    """Torn pennant, streaming back; add_ripple() gives it its folds."""
+    top, low = FLAG, V(-.42, .0, 2.50)
     n, m = 40, 18
     v = []
     for i in range(n + 1):
@@ -193,13 +265,29 @@ def banner(p):
             r = j / m
             torn = 1 - .30 * abs(math.sin(r * math.pi * 2.5)) - .06 * math.sin(r * 23)
             x = -.86 * q * torn
-            v.append(lerp(top, low, r * (1 - .18 * q)) + V(x, (.075 * math.sin(q * 7 + r * 1.2) + .02 * math.sin(q * 17 + r * 3)) * q ** .6, -.05 * q))
+            v.append(lerp(top, low, r * (1 - .18 * q)) + V(x, .02 * math.sin(q * 17 + r * 3) * q ** .6, -.05 * q))
     f = [(i * (m + 1) + j, i * (m + 1) + j + 1, (i + 1) * (m + 1) + j + 1, (i + 1) * (m + 1) + j) for i in range(n) for j in range(m)]
     mark = lambda i, j: any(abs((i / n) - c - abs(j / m - .5) * .34) < .032 and .2 < j / m < .8 for c in (.16, .34))
     keep = [q for q in f if not mark(q[0] // (m + 1), q[0] % (m + 1))]
     sign = [q for q in f if mark(q[0] // (m + 1), q[0] % (m + 1))]
     p.mesh(v, keep, "bone", solid=.008)
     p.mesh(v, sign, "paint2", solid=.009)
+
+
+def add_ripple(ob):
+    """Shape keys: S and C are one wave a quarter turn apart, so mixing them makes it travel;
+    sag is the slack when the air is still. S alone is the approved fold."""
+    ob.shape_key_add(name="Basis")
+    keys = {k: ob.shape_key_add(name=k) for k in ("S", "C", "sag")}
+    for i, v in enumerate(ob.data.vertices):
+        q, r = min(1, max(0, -v.co.x / .86)), min(1, max(0, -v.co.z / .42))
+        a = .075 * q ** .6 * (.35 + .65 * r)        # the boom holds the top edge
+        slack = max(0, q - .42)
+        for k, d in (("S", (0, a * math.sin(7 * q + 1.2 * r), 0)), ("C", (0, a * math.cos(7 * q + 1.2 * r), 0)), ("sag", (.08 * slack, 0, -.20 * slack))):
+            keys[k].data[i].co = v.co + Vector(d)
+    for k in "SC":
+        keys[k].slider_min, keys[k].slider_max = -2, 2
+    keys["S"].value, keys["C"].value, keys["sag"].value = 1, 0, 0
 
 
 def pack(p, serg):
@@ -230,8 +318,18 @@ def pack(p, serg):
     if serg:
         banner(p)
         return
-    p.tube([V(-.30, -.22, 1.90), V(-.32, -.23, 2.16), V(-.37, -.24, 2.46)], [.009, .006, .004], "metal", 8)
     p.rod(V(-.30, -.22, 1.88), V(-.304, -.221, 1.97), .017, "gun", 8, .012)
+
+
+WHIP = [V(-.30, -.22, 1.90), V(-.32, -.23, 2.16), V(-.37, -.24, 2.46)]
+
+
+def whip(p, k):
+    """One of the two lengths of the antenna."""
+    q = [lerp(k / 2, (k + 1) / 2, i / 8) for i in range(9)]
+    p.tube([at(WHIP, t) for t in q], [at([.009, .006, .004], t) for t in q], "metal", 8)
+    if k:
+        p.rod(WHIP[1] - Z * .012, WHIP[1] + Z * .012, .0085, "gun", 8, .007)
 
 
 PAD_IN = [(-.16, 1.44), (-.22, 1.72), (-.08, 1.92), (.20, 1.94), (.38, 1.78), (.38, 1.52), (.20, 1.38)]
@@ -431,6 +529,12 @@ def build(M, serg=False, stripes=3, name="Brother", share=None):
     add("hip", "root", (0, 0, HIP), hips)
     add("torso", "hip", WAIST, torso_soft, lambda p: hull(p, serg), *([scars] if serg else []))
     add("pack", "torso", WAIST, lambda p: pack(p, serg))
+    if serg:
+        add("flag", "pack", FLAG, flag)
+        add_ripple(out["flag"])
+    else:
+        add("whip", "pack", WHIP[0], lambda p: whip(p, 0))
+        add("whip2", "whip", WHIP[1], lambda p: whip(p, 1))
     for k, s in (("L", 1), ("R", -1)):
         y = s * .185
         add("pad" + k, "torso", (SH.x, s * SH.y, SH.z), lambda p: pad(p, s, serg, stripes))
@@ -440,7 +544,8 @@ def build(M, serg=False, stripes=3, name="Brother", share=None):
         add("shin" + k, "thigh" + k, (0, y, KNEE), lambda p: shin(p, s, y))
         add("foot" + k, "shin" + k, (0, y, ANKLE), lambda p: foot(p, s, y))
     h = V(HA.x, -HA.y, HA.z)
-    add("weapon", "farmR", h, lambda p: chainsword(p, h, 1.22 if serg else .88, 1.7 if serg else 1.35))
+    add("weapon", "farmR", h, lambda p: chainsword(p, h, *saw(serg)))
+    add_chain(M, out["weapon"], serg, name, share and share["weapon"])
     return out
 
 

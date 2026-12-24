@@ -20,6 +20,16 @@ def side(v, s):
     return V(v.x, v.y * s, v.z)
 
 
+def section(p, path, rad, a, b, n, mat, sides, shape=lambda q: 1, early=0.0, **k):
+    """The stretch a..b of a longer tube, so jointed pieces line up as one. n counts samples on
+    the whole tube; shape(q) is its surface relief; early starts it inside the piece in front."""
+    m = round(n * (b - a + early))
+    q = [lerp(a - early, b, i / m) for i in range(m + 1)]
+    pts = [at(path, x) for x in q]
+    step = sum((v - u).length for u, v in zip(pts, pts[1:])) / (m + .5)
+    p.tube(pts, [at(rad, x) * shape(x) * (.96 if x < a - 1e-6 else 1) for x in q], mat, sides, step, smooth=False, **k)
+
+
 def thorax(p, alpha):
     p.body([((.24, 1.05), (.22, .90), .070), ((.10, 1.12), (.08, .90), .105), ((-.04, 1.18), (-.04, .92), .130), ((-.18, 1.17), (-.16, .95), .118), ((-.32, 1.12), (-.30, .98), .062)],
            "hide", ribs=(18, .035))
@@ -40,20 +50,39 @@ def thorax(p, alpha):
         for k in range(3):      # wrinkles of hide where the arm goes in
             p.tube([sk((-.10 - k * .035, 1.03), s * .118), sk((-.17 - k * .03, .985 + k * .012), s * .135), sk((-.24 - k * .022, 1.02), s * .100)], [.004, .013, .004], "hide", 8)
     p.leaf([sk((-.37, 1.12)), sk((-.18, 1.275)), sk((.04, 1.335)), sk((.30, 1.345))], [.030, .068, .050, .001], (0, 0, 1), "shell", .014, .30, (5, .14))
-    for k in range(5 if alpha else 3):
-        x, z = -.10 + k * .115, 1.285 + .028 * min(k, 2)
-        L = (.42, .62, .56, .44, .32)[k] if alpha else (.15, .19, .16)[k]
-        p.tube([sk((x, z)), sk((x + L * .32, z + L * .58)), sk((x + L * .98, z + L * .98))], [.028 if alpha else .021, .015, .001], "claw" if alpha else "ash", 12, .006, (.7, 1), rings=(max(6, int(L * 40)), .06))
+    for k in range(0 if alpha else 3):
+        quill(p, k, (.15, .19, .16)[k], .021, "ash")
     # neck
     p.tube([sk((-.22, 1.065)), sk((-.32, 1.065)), sk((-.41, 1.07))], [.078, .060, .056], "hide", 24, rings=(5, .06))
 
 
-def abdomen(p, alpha):
-    path = [sk(q) for q in ((.08, .98), (.34, .92), (.62, .74), (.86, .50), (.99, .27))]
-    rad = [.082, .104, .098, .062, .006]
-    p.tube(path, rad, "hide", 36, .012, (1.05, 1), laps=(9, .13))
+def quill_root(k):
+    return -.10 + k * .115, 1.285 + .028 * min(k, 2)
+
+
+def quill(p, k, L, r, mat):
+    x, z = quill_root(k)
+    p.tube([sk((x, z)), sk((x + L * .32, z + L * .58)), sk((x + L * .98, z + L * .98))], [r, .015, .001], mat, 12, .006, (.7, 1), rings=(max(6, int(L * 40)), .06))
+
+
+def horn(p, k):
+    """A quill that moves: its root runs on into the shell."""
+    quill(p, k, (.42, .62, .56, .44, .32)[k], .028, "claw")
+    root = sk(quill_root(k))
+    p.rod(root - Z * .04, root + V(-.004, 0, .008), .022, "claw", 12, .026)
+
+
+ABDOMEN = [sk(q) for q in ((.08, .98), (.34, .92), (.62, .74), (.86, .50), (.99, .27))]
+CUTS = 0, .345, .67, 1          # the joints lie under the third and sixth slate
+
+
+def abdomen(p, j):
+    """Section j of three, each with its own slates; needles on the last."""
+    path, rad = ABDOMEN, [.082, .104, .098, .062, .006]
+    laps = lambda q: 1 + .13 * (min(q * 9 % 1 * 5, 1) * (1 - q * 9 % 1 * .75) - .4)
+    section(p, path, rad, CUTS[j], CUTS[j + 1], 100, "hide", 36, laps, .03 if j else 0, squash=(1.05, 1))
     N = 8
-    for k in range(N):
+    for k in ((0, 1, 2), (3, 4, 5), (6, 7))[j]:
         q = .05 + k / N * .86
         c, d = at(path, q), at(path, q + .115)
         r, r1 = at(rad, q), at(rad, min(1, q + .115))
@@ -67,6 +96,8 @@ def abdomen(p, alpha):
             m = c + t * (d - c).length * .78
             ring = lambda g, h: m + (u * math.cos(g) + w * math.sin(g)) * (r1 + h) + t * (.030 * (g - 1.6))
             p.tube([ring(g, .010) for g in (1.25, 1.75, 2.25, 2.75)], [.001, .0085 * r1 / .09 + .002, .0070 * r1 / .09 + .002, .001], "glow", 10, .006)
+    if j < 2:
+        return
     end = at(path, .93)
     for y, a in ((0, 0), (.035, .06), (-.035, .06)):   # three needles
         p.spike([end + V(0, y * .4, 0), end + V(-.055, y * 1.6, -.10 + a * .3), end + V(-.13 - a * .5, y * 3.2, -.21 + a)], .015, "claw", 10)
@@ -109,15 +140,16 @@ def mask(p, alpha):
         p.tube([sk((-.455, 1.165), s * .045), sk((-.475, 1.20), s * .052)], [.026, .021], "hide", 14, .008, rings=(2, .06))
 
 
-def feeler(p, s, cut):
+def feeler(p, s, cut, j):
+    """Section j of a feeler: three on a whole one, two on the Alpha's bitten one."""
     pts = [sk((-.47, 1.18), s * .05), sk((-.60, 1.50), s * .13), sk((-.36, 1.86), s * .26), sk((.12, 1.98), s * .42), sk((.62, 1.90), s * .55)]
     if cut:
-        pts, rad, k = pts[:3], [.0175, .0145, .013], 22
-        for a in ((-.05, .02, .05), (.01, -.02, .07), (.05, .02, .02)):
+        pts, rad, k, ends = pts[:3], [.0175, .0145, .013], 22, (0, .5, 1)
+        for a in j * ((-.05, .02, .05), (.01, -.02, .07), (.05, .02, .02)):
             p.spike([pts[-1], pts[-1] + Vector(a) * .5, pts[-1] + Vector(a)], .009, "claw", 6)
     else:
-        rad, k = [.0175, .0140, .0115, .0085, .0025], 60
-    p.tube(pts, rad, "ash", 10, .010, rings=(k, .09))
+        rad, k, ends = [.0175, .0140, .0115, .0085, .0025], 60, (0, .25, .5, 1)
+    section(p, pts, rad, ends[j], ends[j + 1], k * 6, "ash", 10, lambda q: 1 + .09 * math.cos(q * k * math.tau), .008 if j else 0)
 
 
 def jaw(p, s):
@@ -261,10 +293,15 @@ def build(M, alpha=False, name="Grunt", share=None):
         out[key], org[key] = p.finish(f"{name}.{key}", out[par], org[par]), Vector(origin)
 
     add("body", "root", (0, 0, 1.0), lambda p: thorax(p, alpha))
-    add("tail", "body", sk(TAIL), lambda p: abdomen(p, alpha))
+    for j, key in enumerate(("tail", "tail2", "tail3")):
+        add(key, ("body", "tail", "tail2")[j], at(ABDOMEN, CUTS[j]) if j else sk(TAIL), lambda p: abdomen(p, j))
+    for k in range(5 if alpha else 0):
+        add(f"quill{k}", "body", sk(quill_root(k)) - Z * .03, lambda p: horn(p, k))
     add("head", "body", sk(NECK), lambda p: mask(p, alpha))
     for k, s in (("L", 1), ("R", -1)):
-        add("feeler" + k, "head", sk((-.47, 1.18), s * .05), lambda p: feeler(p, s, alpha and s > 0))
+        cut = alpha and s > 0
+        for j, o in enumerate((sk((-.47, 1.18), s * .05), sk((-.60, 1.50), s * .13), sk((-.36, 1.86), s * .26))[:2 if cut else 3]):
+            add(("feeler", "feeler2", "feeler3")[j] + k, ("head", "feeler" + k, "feeler2" + k)[j], o, lambda p: feeler(p, s, cut, j))
         add("jaw" + k, "head", sk((-.42, 1.0), s * .062), lambda p: jaw(p, s))
         add("uarm" + k, "body", side(SHO, s), lambda p: uarm(p, s))
         add("farm" + k, "uarm" + k, side(ELB, s), lambda p: farm(p, s, alpha))
