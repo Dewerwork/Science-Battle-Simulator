@@ -45,14 +45,32 @@ struct ArmyResult {
 // it does and what it shoots at; the rest is still done for them (see docs/REFEREE.md).
 // Every answer is checked. After refuse() says why one can't be done, it is asked for again.
 struct ArmyPlayer {
-    struct Order { Plan::Kind kind = Plan::HOLD; Point to; int foe = -1; };   // IDLE: stay in the transport
+    struct Order {
+        Plan::Kind kind = Plan::HOLD;       // IDLE: stay in the transport
+        Point to;
+        int foe = -1;                       // to Charge
+        int board = -1;                     // or the transport to get into
+        bool shift = false;                 // Hold: use its free move towards `to` first
+        bool cast = false;                  // cast spells now, then ask again what it does
+    };
+    struct Options {
+        std::array<f64, 3> reach{};         // how far it can Advance, Rush and Charge
+        f64 free = 0;                       // inches it can also move before a Hold (Bounding...)
+        bool carried = false, can_cast = false;
+        std::vector<size_t> boards;         // transports it can get into
+    };
+    enum class Question { AMBUSH, SCOUT, STRIKE_BACK };      // set it aside to Ambush, to Scout?
+    enum class Choice { LOAD, REDEPLOY, AGAIN };             // a unit to start inside `about`, to deploy again, to activate again
+    enum class Place { ARRIVE, RETURN, VANGUARD };           // out of Ambush, as a Reinforcement copy, Vanguard's 9"
     virtual ~ArmyPlayer() = default;
     virtual size_t pick(bool deploying, const std::vector<size_t>& units) = 0;
     virtual Point spot(size_t unit, f64 depth) = 0;            // where it deploys, within `depth` inches of its edge
-    // reach: how far it can Advance, Rush and Charge. `to` is the middle of the unit; it
-    // goes as far towards it as it can.
-    virtual Order order(size_t unit, const std::array<f64, 3>& reach, bool carried) = 0;
+    // `to` is the middle of the unit; it goes as far towards it as it can.
+    virtual Order order(size_t unit, const Options& options) = 0;
     virtual std::array<int, 2> targets(size_t unit, const std::vector<int>& in_reach) = 0;   // -1: none
+    virtual bool agrees(Question question, size_t unit, int foe) = 0;
+    virtual int choose(Choice choice, const std::vector<size_t>& units, int about) = 0;         // -1: none (any more)
+    virtual std::optional<Point> place(Place place, size_t unit) = 0;                           // nothing: not now
     virtual void refuse(const std::string& why) = 0;
 };
 
@@ -75,7 +93,7 @@ public:
     std::ostream* trace = nullptr;     // play-by-play
     std::function<void(const ArmyState&, size_t)> watch;   // called after every activation with who acted
     bool terrain = true;
-    const Table* table = nullptr;      // play on this table, not a random one
+    const Table* table = nullptr;      // play on this table, with army 0 at the edge y = 0, not on a random one
     std::array<ArmyPlayer*, 2> players{};
     DiceRoller* guesses = nullptr;     // for trying out spots, when the game's dice are real ones
 
@@ -92,8 +110,8 @@ public:
                     side = !side;
                     if (!has_move(side)) break;
                 }
-                take_turn(side);
-                side = !side;
+                if (take_turn(side)) side = !side;
+                else rested_[size_t(side)] = true;          // nobody left, and no second activation worth it
             }
             first = finished < 0 ? !first : finished;   // whoever finished first starts the next round
             end_round();
@@ -122,7 +140,9 @@ private:
     std::array<ArmyAI, 2> ai_;
     int first_ = 0;
     int acting_ = -1;                     // whose activation it is
+    int unmoved_ = -1;                    // who is casting before it moves
     std::array<int, 2> extra_left_{};     // Inquisitorial Agent and Martial Prowess uses this round
+    std::array<bool, 2> rested_{};        // sides that won't use more of them this round
     Unit attacker_, defender_;            // copies with single-use rules switched on
     std::array<Unit, 2> picked_;          // and of the squad and its Hero, see TableState::picked
 
@@ -158,9 +178,9 @@ private:
     // ==================================================================================
     void set_up() {
         if (table) s_.table = *table;
-        else s_.table.set_up(dice_, terrain);
-        s_.owner.assign(s_.table.objectives.size(), -1);
+        else s_.table.set_up(dice_, terrain, false);
         s_.round = 1;
+        s_.low = 0;
         s_.units.clear();
         for (int side : {0, 1})
             for (const auto& kit : *armies_[size_t(side)]) {
@@ -170,22 +190,54 @@ private:
                 reset(f);
                 s_.units.push_back(f);
             }
+        if (!table) place_objectives();
+        s_.owner.assign(s_.table.objectives.size(), -1);
         if (trace) {
             *trace << "Objectives:";
             for (const auto& o : s_.table.objectives) *trace << " (" << std::lround(o.x) << "," << std::lround(o.y) << ")";
             *trace << "\n";
         }
-        for (int side : {0, 1}) load_transports(side);
         first_ = dice_.roll_d6() > 3;     // chooses the edge, deploys first and starts round 1
-        for (auto& f : units()) {
-            // Deployed by default; every Ambush unit is set aside, and Scouts come last.
-            f.reserve = f.all(ambushes) && f.carrier < 0;
-            f.scout = !f.reserve && f.carrier < 0;
+        if (!table) {
+            const auto& chooser = ai_[size_t(first_)];
+            const bool high = chooser.simple ? first_ : chooser.edge_value(true) > chooser.edge_value(false);
+            s_.low = high ? !first_ : first_;
+            say(s_.low ? "Army B" : "Army A", " deploys at the edge y = 0");
         }
-        const auto is_scout = [](const Fighter& f) { return f.all_have(RuleId::Scout); };
-        deploy([&](const Fighter& f) { return !is_scout(f); }, 0);
+        for (int side : {0, 1}) load_transports(side);
+        for (size_t i = 0; i < units().size(); ++i) {
+            auto& f = at(i);
+            f.reserve = f.scout = f.set_aside = false;
+            if (f.carrier >= 0) continue;
+            auto* who = players[size_t(f.side)];
+            using Q = ArmyPlayer::Question;
+            if (f.all(ambushes)) f.reserve = who ? who->agrees(Q::AMBUSH, i, -1) : mind(i).simple || f.kit->body.max_range < mind(i).weights.ambush_range;
+            f.scout = !f.reserve;
+            if (f.scout && f.all_have(RuleId::Scout)) f.set_aside = !who || who->agrees(Q::SCOUT, i, -1);
+        }
+        const auto later = [](const Fighter& f) { return f.set_aside; };       // Scouts, once all others are down
+        deploy([&](const Fighter& f) { return !later(f); }, 0);
         redeploy();
-        deploy(is_scout, 9);
+        deploy(later, 9);
+    }
+
+    // After a roll-off the sides place one each in turn.
+    void place_objectives() {
+        const int count = Table::objective_count(dice_);
+        int side = dice_.roll_d6() > 3;
+        for (int n = 0; n < count; ++n, side = !side) {
+            Point best{-1, -1};
+            f64 top = -1e18;
+            const int options = ai_[size_t(side)].simple ? 1 : 8;
+            for (int k = 0, found = 0; k < 1000 && found < options; ++k) {
+                const Point p = Table::random_objective(guess());
+                if (!s_.table.free_for_objective(p)) continue;
+                ++found;
+                const f64 v = ai_[size_t(side)].objective_spot(side, p);
+                if (v > top) { top = v; best = p; }
+            }
+            if (best.x >= 0) s_.table.objectives.push_back(best);
+        }
     }
 
     // A squad and its Hero stay together, so both need a way to Ambush.
@@ -211,6 +263,18 @@ private:
     void load_transports(int side) {
         for (size_t t = 0; t < units().size(); ++t) {
             if (at(t).side != side || !at(t).kit->transport || ai_[size_t(side)].simple) continue;
+            if (auto* who = players[size_t(side)]) {
+                for (;;) {
+                    std::vector<size_t> fitting;
+                    for (size_t i = 0; i < units().size(); ++i)
+                        if (at(i).side == side && at(i).carrier < 0 && !at(i).kit->transport && at(i).kit->size && at(i).kit->size <= s_.room_in(t)) fitting.push_back(i);
+                    const int pick = fitting.empty() ? -1 : chosen_or_none(*who, ArmyPlayer::Choice::LOAD, fitting, int(t));
+                    if (pick < 0) break;
+                    at(size_t(pick)).carrier = int(t);
+                    say(name(size_t(pick)), " starts inside ", name(t));
+                }
+                continue;
+            }
             int space = at(t).kit->transport;
             for (;;) {
                 int best = -1;
@@ -260,13 +324,14 @@ private:
             f.scout = true;                    // not on the table while its spot is asked for
             for (;;) {
                 const Point p = who->spot(i, depth);
-                const f64 in = f.side ? Table::DEPTH - p.y : p.y;
+                const f64 in = s_.deploys_high(f) ? Table::DEPTH - p.y : p.y;
                 if (in < f.base || in > std::max(depth - f.radius, f.base) + 1e-6) who->refuse("that is outside the deployment zone");
                 else if (!s_.free_spot(f, p)) who->refuse("there is no room for the unit there");
                 else if (forward > 0 && near_enemy(f, p, 9, RuleId::Scout)) who->refuse("Scouts deploy over 9\" away from enemies");
                 else { f.at = p; f.scout = false; break; }
             }
             say(name(i), " deploys at ", std::lround(f.at.x), ",", std::lround(f.at.y));
+            vanguard(i);
             return;
         }
         Point best{-1, -1};
@@ -276,7 +341,7 @@ private:
             // Fully inside the zone; huge units may stick out of the back of it.
             f64 y = Table::uniform(guess(), std::min(f.radius, depth - f.radius), depth - f.radius);
             y = std::max(y, f.base);
-            const Point p{Table::uniform(guess(), f.radius, Table::WIDTH - f.radius), f.side ? Table::DEPTH - y : y};
+            const Point p{Table::uniform(guess(), f.radius, Table::WIDTH - f.radius), s_.deploys_high(f) ? Table::DEPTH - y : y};
             f.at = {-100, -100};
             if (!s_.free_spot(f, p) || (forward > 0 && near_enemy(f, p, 9, RuleId::Scout))) continue;
             ++found;
@@ -293,28 +358,43 @@ private:
     void vanguard(size_t i) {
         auto& f = at(i);
         if (!f.all_have(RuleId::Fanatic)) return;
-        {
-            const Point best = f.at;
-            Point to = best;
-            f64 value = mind(i).position_value(i, best);
+        const Point now = f.at;
+        // The unit is picked up first, so its old place doesn't matter.
+        const auto fault = [&](Point p) -> const char* {
+            f.at = {-100, -100};
+            const bool room = s_.free_spot(f, p);
+            f.at = now;
+            return distance(now, p) > 9 + 1e-6 ? "Vanguard places it within 9\"" : !room ? "there is no room for the unit there"
+                : near_enemy(f, p, 9, RuleId::Fanatic) ? "Vanguard units are placed over 9\" away from enemies" : nullptr;
+        };
+        Point to = now;
+        if (auto* who = players[size_t(f.side)]) {
+            while (const auto p = who->place(ArmyPlayer::Place::VANGUARD, i)) {
+                const char* why = fault(*p);
+                if (!why) { to = *p; break; }
+                who->refuse(why);
+            }
+        } else {
+            f64 value = mind(i).position_value(i, now);
             for (int k = 0; k < 24; ++k) {
                 const f64 angle = k * 3.14159265358979 / 6, r = k < 12 ? 9 : 5;
-                const Point p{best.x + r * std::cos(angle), best.y + r * std::sin(angle)};
-                if (!s_.free_spot(f, p) || near_enemy(f, p, 9, RuleId::Fanatic)) continue;
+                const Point p{now.x + r * std::cos(angle), now.y + r * std::sin(angle)};
+                if (fault(p)) continue;
                 const f64 v = mind(i).position_value(i, p);
                 if (v > value) { value = v; to = p; }
             }
-            f.at = to;
         }
+        f.at = to;
+        if (distance(now, to) > 1e-6) say(name(i), " is placed at ", std::lround(to.x), ",", std::lround(to.y), " with Vanguard");
     }
 
     // The zone is nearly full: take the spot with the least overlap.
     Point squeeze(const Fighter& f, f64 forward) {
-        Point best{Table::WIDTH / 2, f.side ? Table::DEPTH - f.radius : f.radius};
+        Point best{Table::WIDTH / 2, s_.deploys_high(f) ? Table::DEPTH - f.radius : f.radius};
         f64 top = -1e18;
         for (int k = 0; k < 200; ++k) {
             const f64 y = std::max(f.base, Table::uniform(guess(), f.base, Table::ZONE + forward - f.base));
-            const Point p{Table::uniform(guess(), f.base, Table::WIDTH - f.base), f.side ? Table::DEPTH - y : y};
+            const Point p{Table::uniform(guess(), f.base, Table::WIDTH - f.base), s_.deploys_high(f) ? Table::DEPTH - y : y};
             f64 room = 1e9;
             for (const auto& g : units()) if (&g != &f && g.on_table()) room = std::min(room, distance(p, g.at) - g.radius - f.radius);
             if (room > top) { top = room; best = p; }
@@ -329,21 +409,30 @@ private:
         return false;
     }
 
-    // Re-Deployment: up to two units go again, now that everyone can be seen.
+    // Re-Deployment: up to two units go again, now that everyone can be seen. The sides take
+    // turns, starting with the one that activates next.
     void redeploy() {
-        for (int side : {first_, 1 - first_}) {
-            if (players[size_t(side)]) continue;
-            if (std::none_of(units().begin(), units().end(), [&](const Fighter& f) { return f.side == side && f.on_table() && f.has(RuleId::ReDeployment); })) continue;
-            for (int n = 0; n < 2; ++n) {
-                int worst = -1;
-                f64 low = 0;
-                for (size_t i = 0; i < units().size(); ++i) {
-                    if (at(i).side != side || !at(i).on_table()) continue;
-                    const f64 v = mind(i).position_value(i, at(i).at) - 0.2 * mind(i).objective_worth();
-                    if (v < low) { low = v; worst = int(i); }
-                }
-                if (worst >= 0) place(size_t(worst), 0);
+        std::array<int, 2> left{};
+        for (const auto& f : units()) if (f.on_table() && f.has(RuleId::ReDeployment)) left[size_t(f.side)] = 2;
+        std::vector<bool> again(units().size());
+        for (int side = first_; left[0] + left[1] > 0; side = !side) {
+            if (!left[size_t(side)]) continue;
+            int pick = -1;
+            f64 low = 0;
+            std::vector<size_t> placed;
+            for (size_t i = 0; i < units().size(); ++i) {
+                if (at(i).side != side || !at(i).on_table() || again[i]) continue;
+                placed.push_back(i);
+                if (players[size_t(side)]) continue;
+                const f64 v = mind(i).position_value(i, at(i).at) - 0.2 * mind(i).objective_worth();
+                if (v < low) { low = v; pick = int(i); }
             }
+            if (auto* who = players[size_t(side)]; who && !placed.empty()) pick = chosen_or_none(*who, ArmyPlayer::Choice::REDEPLOY, placed, -1);
+            if (pick < 0) { left[size_t(side)] = 0; continue; }
+            --left[size_t(side)];
+            again[size_t(pick)] = true;
+            say(name(size_t(pick)), " is deployed again");
+            place(size_t(pick), 0);
         }
     }
 
@@ -352,7 +441,8 @@ private:
     // ==================================================================================
     void start_round(int first) {
         for (auto& f : units()) f.done = f.arrived = f.delayed = false;
-        // Ambushers arrive one at a time, starting with the player that activates next.
+        rested_ = {};
+        // Ambushers arrive one at a time or wait for a later round, starting with the player that activates next.
         for (int side = first, passed = 0; passed < 2; side = !side) {
             int pick = -1;
             for (size_t i = 0; i < units().size() && pick < 0; ++i) {
@@ -413,8 +503,42 @@ private:
             f = fresh;
             reset(f);
         }
-        const f64 inches = f.all(infiltrates) && !copy ? 3 : 9;
         f.at = {-100, -100};
+        Point best{-1, -1};
+        if (auto* who = players[size_t(f.side)]) {
+            while (const auto p = who->place(copy ? ArmyPlayer::Place::RETURN : ArmyPlayer::Place::ARRIVE, i)) {
+                const char* why = arrival_fault(f, *p, copy);
+                if (!why) { best = *p; break; }
+                who->refuse(why);
+            }
+        } else best = arrival_spot(i, copy);
+        f.arrived = true;
+        if (best.x < 0) {                    // no room, or not yet: Ambushers wait, a copy tries again
+            if (copy) { f.lost -= f.points(); f.returning = true; f.reserve = false; f.state.rout(); }
+            return;
+        }
+        f.at = best;
+        f.reserve = false;
+        f.state.ambushed = !copy;
+        say(name(i), copy ? " returns at " : " arrives at ", std::lround(best.x), ",", std::lround(best.y));
+        if (!copy) vanguard(i);
+    }
+
+    // Why a unit can't come in at p, or nothing.
+    const char* arrival_fault(const Fighter& f, Point p, bool copy) const {
+        const f64 r = f.radius, edge = std::min({p.x, p.y, Table::WIDTH - p.x, Table::DEPTH - p.y});
+        if (edge < r) return "it has to be fully on the table";
+        if (copy && edge + r > std::max(9.0, 2 * r + 0.1)) return "it has to be within 9\" of a table edge";
+        if (!s_.free_spot(f, p)) return "there is no room for the unit there";
+        if (!copy && std::any_of(s_.units.begin(), s_.units.end(), [&](const Fighter& g) {
+                return g.side == f.side && g.on_table() && g.has(RuleId::AmbushBeacon) && ArmyState::gap(f, p, g, g.at) <= 6; })) return nullptr;
+        if (near_enemy(f, p, f.all(infiltrates) && !copy ? 3 : 9)) return "it is too close to an enemy";
+        for (const auto& g : s_.units)
+            if (!copy && g.side != f.side && g.on_table() && g.has(RuleId::RepelAmbushers) && ArmyState::gap(f, p, g, g.at) <= 12) return "it is within 12\" of a unit with Repel Ambushers";
+        return nullptr;
+    }
+    Point arrival_spot(size_t i, bool copy) {
+        const auto& f = at(i);
         Point best{-1, -1};
         f64 top = -1e18;
         for (int k = 0; k < 60; ++k) {
@@ -427,30 +551,13 @@ private:
                 const auto& o = s_.table.objectives[size_t(k) % s_.table.objectives.size()];
                 p = {o.x + Table::uniform(guess(), -12, 12), o.y + Table::uniform(guess(), -12, 12)};
             } else p = {Table::uniform(guess(), 0, Table::WIDTH), Table::uniform(guess(), 0, Table::DEPTH)};
-            if (p.x < f.radius || p.y < f.radius || p.x > Table::WIDTH - f.radius || p.y > Table::DEPTH - f.radius || !s_.free_spot(f, p)) continue;
-            const bool beacon = !copy && std::any_of(units().begin(), units().end(), [&](const Fighter& g) {
-                return g.side == f.side && g.on_table() && g.has(RuleId::AmbushBeacon) && ArmyState::gap(f, p, g, g.at) <= 6;
-            });
-            if (!beacon) {
-                if (near_enemy(f, p, inches)) continue;
-                bool repelled = false;
-                for (const auto& g : units())
-                    repelled |= !copy && g.side != f.side && g.on_table() && g.has(RuleId::RepelAmbushers) && ArmyState::gap(f, p, g, g.at) <= 12;
-                if (repelled) continue;
-            }
+            if (arrival_fault(f, p, copy)) continue;
             const f64 v = mind(i).position_value(i, p) + 0.6 * mind(i).best_volley(i, p, false, false, nullptr, true).value;
             if (v > top) { top = v; best = p; }
         }
-        f.arrived = true;
-        if (best.x < 0) {                    // no room: Ambushers wait, a copy tries again
-            if (copy) { f.lost -= f.points(); f.returning = true; f.reserve = false; f.state.rout(); }
-            return;
-        }
-        f.at = best;
-        f.reserve = false;
-        f.state.ambushed = !copy;
-        say(name(i), copy ? " returns at " : " arrives at ", std::lround(best.x), ",", std::lround(best.y));
-        if (!copy) vanguard(i);
+        // Waiting is only worth it while it can still seize something afterwards.
+        if (!copy && !mind(i).simple && s_.round < MAX_ROUNDS - 1 && top < mind(i).weights.wait * mind(i).objective_worth()) return {-1, -1};
+        return best;
     }
 
     void end_round() {
@@ -473,7 +580,7 @@ private:
     }
 
     bool can_repeat(const Fighter& f) const {
-        return f.done && f.on_table() && !f.state.extra_used && extra_left_[size_t(f.side)] > 0 &&
+        return !rested_[size_t(f.side)] && f.done && f.on_table() && !f.state.extra_used && extra_left_[size_t(f.side)] > 0 &&
             (f.kit->every_part_has(RuleId::InquisitorialAgent) || f.kit->every_part_has(RuleId::MartialProwess));
     }
     bool has_move(int side) const {
@@ -482,56 +589,70 @@ private:
         return false;
     }
 
-    void take_turn(int side) {
+    // Activates one unit. False if the side has only second activations left and wants none.
+    bool take_turn(int side) {
         // The most urgent units are looked at closely; the one with the best plan goes.
+        const auto& ai = ai_[size_t(side)];
         std::vector<std::pair<f64, size_t>> queue;
+        std::vector<size_t> repeats;             // could activate a second time
         for (size_t i = 0; i < units().size(); ++i) {
             const auto& f = at(i);
-            if (f.side == side && !f.done && !f.out() && !s_.off_table(f))
-                queue.push_back({ai_[size_t(side)].simple ? f64(dice_.roll_d6()) : ai_[size_t(side)].urgency(i), i});
-        }
-        if (queue.empty()) {
-            for (size_t i = 0; i < units().size(); ++i)
-                if (at(i).side == side && can_repeat(at(i))) {
-                    at(i).state.extra_used = true;
-                    at(i).state.is_fatigued = false;
-                    at(i).state.reset_spell_attempts();
-                    --extra_left_[size_t(side)];
-                    say(name(i), " activates again");
-                    activate(i);
-                    return;
-                }
-            return;
+            if (f.side != side) continue;
+            if (can_repeat(f)) repeats.push_back(i);
+            if (!f.done && !f.out() && !s_.off_table(f))
+                queue.push_back({ai.simple ? f64(dice_.roll_d6()) : ai.urgency(i), i});
         }
         if (auto* who = players[size_t(side)]) {
             std::vector<size_t> ready;
             for (const auto& entry : queue) ready.push_back(entry.second);
-            const size_t pick = chosen(*who, false, ready);
-            activate(pick);
-            coordinate(pick);
-            return;
+            ready.insert(ready.end(), repeats.begin(), repeats.end());
+            const int pick = queue.empty() ? chosen_or_none(*who, ArmyPlayer::Choice::AGAIN, ready, -1) : int(chosen(*who, false, ready));
+            if (pick < 0) return false;
+            go(size_t(pick));
+            return true;
+        }
+        if (queue.empty() && ai.simple) {
+            if (repeats.empty()) return false;
+            go(repeats[0]);
+            return true;
         }
         std::sort(queue.begin(), queue.end(), [](const auto& a, const auto& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
         // Delayed Action: with nothing urgent to do, let the opponent show their hand.
-        if (!ai_[size_t(side)].simple && s_.waiting(!side) > int(queue.size()))
+        if (!ai.simple && s_.waiting(!side) > int(queue.size()))
             for (const auto& [urgency, i] : queue)
                 if (at(i).has(RuleId::DelayedAction) && !at(i).delayed && !at(i).state.is_shaken() && urgency < 0.25 * at(i).points()) {
                     at(i).delayed = true;
                     say(name(i), " uses Delayed Action");
-                    return;
+                    return true;
                 }
-        const size_t look = ai_[size_t(side)].simple ? 1 : std::min(size_t(ai_[size_t(side)].weights.look), queue.size());
-        size_t pick = queue[0].second;
+        const size_t look = ai.simple ? 1 : std::min(size_t(ai.weights.look), queue.size());
+        int pick = -1;
         Plan plan;
         f64 top = -1e18;
-        for (size_t k = 0; k < look; ++k) {
-            const size_t i = queue[k].second;
-            const Plan p = mind(i).best_plan(i, extra_inches(at(i), 2));
-            const f64 gain = p.score - (at(i).carrier < 0 ? mind(i).position_value(i, at(i).at) : 0) + mind(i).weights.urgency * queue[k].first;
-            if (gain > top) { top = gain; pick = i; plan = p; }
+        const auto weigh = [&](size_t i, f64 urgency, f64 least) {
+            const Plan p = ai.best_plan(i, extra_inches(at(i), 2));
+            const f64 more = p.score - (at(i).carrier < 0 ? ai.position_value(i, at(i).at) : 0), gain = more + ai.weights.urgency * urgency;
+            if (more >= least && gain > top) { top = gain; pick = int(i); plan = p; }
+        };
+        for (size_t k = 0; k < look; ++k) weigh(queue[k].second, queue[k].first, -1e18);
+        // Once a game, so it has to be worth it, but there is nothing to save it for in the end.
+        if (!ai.simple) for (const size_t i : repeats) weigh(i, ai.urgency(i), (s_.round < MAX_ROUNDS ? ai.weights.again : 0.02) * at(i).points());
+        if (pick < 0) return false;
+        go(size_t(pick), &plan);
+        return true;
+    }
+    // One activation, a unit's second one if it had its first already.
+    void go(size_t i, const Plan* plan = nullptr) {
+        auto& f = at(i);
+        if (f.done) {
+            f.state.extra_used = true;
+            f.state.is_fatigued = false;
+            f.state.reset_spell_attempts();
+            --extra_left_[size_t(f.side)];
+            say(name(i), " activates again");
         }
-        activate(pick, &plan);
-        coordinate(pick);
+        activate(i, plan);
+        coordinate(i);
     }
 
     void coordinate(size_t i) {
@@ -602,8 +723,13 @@ private:
                 (f.all_have(RuleId::RapidBlink) && (f.all_have(RuleId::EnhancedRapidBlink) || f.state.modifiers.use(RuleId::EnhancedRapidBlink)));
             if (more) roll += d3();
         }
-        Plan plan = players[size_t(f.side)] ? ordered(i, extra_inches(f, roll))
-            : planned && !roll ? *planned : mind(i).best_plan(i, extra_inches(f, roll));
+        const auto extra = extra_inches(f, roll);
+        Plan plan = players[size_t(f.side)] ? ordered(i, extra) : planned && !roll ? *planned : mind(i).best_plan(i, extra);
+        if (!players[size_t(f.side)] && casts_first(i, plan)) {
+            cast_unmoved(i);
+            if (f.out()) { finish(i); return; }
+            plan = mind(i).best_plan(i, extra);
+        }
         if (f.carrier >= 0) {
             if (plan.kind == Plan::IDLE) return;          // stays inside
             say(name(i), " gets out of ", name(size_t(f.carrier)));
@@ -612,7 +738,7 @@ private:
             f.carrier = -1;
         }
         if (distance(plan.way.to, plan.to) > 1e-9) plan.way = {f.at, {}, plan.to, distance(f.at, plan.to)};
-        const bool nearest = plan.kind != Plan::CHARGE || closest_charge(i, size_t(plan.foe), extra_inches(f, roll)[2]);   // before Teleport and Speed Feat are spent
+        const bool nearest = plan.kind != Plan::CHARGE || closest_charge(i, size_t(plan.foe), extra[2]);   // before Teleport and Speed Feat are spent
         const bool moving = plan.kind == Plan::ADVANCE || plan.kind == Plan::RUSH || plan.kind == Plan::CHARGE;
         if (moving) {
             const f64 usual = plan.kind == Plan::ADVANCE ? f.advance : plan.kind == Plan::RUSH ? f.rush : f.charge;
@@ -624,11 +750,12 @@ private:
             // The models at the back may not get close enough to strike.
             const auto& foe = at(size_t(plan.foe));
             const f64 detour = plan.way.length - distance(plan.way.start, plan.to);
-            f.strikers = static_cast<u8>(ArmyState::strikers(f, plan.way.start, foe, ArmyState::charge_of(f, foe) + extra_inches(f, roll)[2] - detour));
+            f.strikers = static_cast<u8>(ArmyState::strikers(f, plan.way.start, foe, ArmyState::charge_of(f, foe) + extra[2] - detour));
         }
         const f64 charged = plan.kind == Plan::CHARGE ? ArmyState::gap(f, at(size_t(plan.foe))) : 0;
-        if (trace && plan.kind != Plan::HOLD)
-            say(name(i), plan.kind == Plan::ADVANCE ? " advances " : plan.kind == Plan::RUSH ? " rushes " : " charges ", std::lround(went * 10) / 10.0,
+        const bool shifts = plan.kind == Plan::HOLD && went > 1e-6;      // Bounding and the like, then a Hold
+        if (trace && (plan.kind != Plan::HOLD || shifts))
+            say(name(i), shifts ? " moves " : plan.kind == Plan::ADVANCE ? " advances " : plan.kind == Plan::RUSH ? " rushes " : " charges ", std::lround(went * 10) / 10.0,
                 "\" to ", std::lround(plan.to.x), ",", std::lround(plan.to.y),
                 plan.way.placed ? ", teleporting" : "", plan.way.bent ? ", going around" : "");
         if (moving) {
@@ -640,15 +767,22 @@ private:
             const int spent = SPEED_BUFF | SWIFT_BUFF | (plan.kind == Plan::ADVANCE ? RAPID_ADVANCE_BUFF : plan.kind == Plan::RUSH ? RAPID_RUSH_BUFF : 0);
             f.move_buffs = static_cast<u8>(f.move_buffs & ~spent);
             for (RuleId id : {RuleId::DifficultTerrainDebuff, RuleId::Flying, RuleId::EnhancedLustbound, RuleId::EnhancedScurry}) f.state.modifiers.use(id);
-        } else stay(i);
+        } else if (shifts) travel(i, plan.way);
+        else stay(i);
         if (f.out()) { finish(i); return; }
+        if (plan.board >= 0 && at(size_t(plan.board)).on_table()) {
+            f.carrier = plan.board;
+            say(name(i), " gets into ", name(size_t(plan.board)));
+            finish(i);
+            return;
+        }
 
         before_attacking(i, plan);
         if (!f.out() && plan.kind == Plan::CHARGE) {
             if (!at(size_t(plan.foe)).out()) fight(i, size_t(plan.foe), charged, nearest);
         } else if (!f.out()) {
-            const bool moved = f.state.moved;
-            const bool allowed = plan.kind == Plan::HOLD || (plan.kind == Plan::ADVANCE && !(f.cumbersome && moved)) || plan.kind == Plan::RUSH;
+            const bool moved = f.state.moved && plan.kind != Plan::HOLD;       // a free move doesn't change the action
+            const bool allowed = !(f.cumbersome && f.state.moved);
             if (allowed) shoot(i, moved, plan.kind == Plan::RUSH);
         }
         finish(i);
@@ -662,17 +796,49 @@ private:
         }
     }
 
+    int chosen_or_none(ArmyPlayer& who, ArmyPlayer::Choice choice, const std::vector<size_t>& from, int about) {
+        for (;;) {
+            const int pick = who.choose(choice, from, about);
+            if (pick < 0 || std::find(from.begin(), from.end(), size_t(pick)) != from.end()) return std::max(-1, pick);
+            who.refuse("that unit can't be picked");
+        }
+    }
+
     // What a player wants the unit to do, once it is something the rules allow.
     Plan ordered(size_t i, const std::array<f64, 3>& extra) {
         const auto& f = at(i);
         auto& who = *players[size_t(f.side)];
-        const std::array<f64, 3> reach{ArmyState::advance_of(f) + extra[0], ArmyState::rush_of(f) + extra[1], f.charge + extra[2]};
-        const auto placed = [&](size_t kind) { return reach[kind] + ArmyState::teleport(f, kind == 1); };
-        const std::array<f64, 3> shown{placed(0), placed(1), placed(2)};
-        const bool instinct = f.has(RuleId::Instinctive);
         for (;;) {
-            const auto order = who.order(i, shown, f.carrier >= 0);
+            const std::array<f64, 3> reach{ArmyState::advance_of(f) + extra[0], ArmyState::rush_of(f) + extra[1], f.charge + extra[2]};
+            const auto placed = [&](size_t kind) { return reach[kind] + ArmyState::teleport(f, kind == 1); };
+            ArmyPlayer::Options options{{placed(0), placed(1), placed(2)}, extra[0], f.carrier >= 0, false, {}};
+            options.can_cast = f.carrier < 0 && !f.state.cast_window && cast_value(i, -1) > 0;
+            Way way;
+            for (size_t t = 0; t < units().size(); ++t) if (s_.board_way(i, t, extra, way)) options.boards.push_back(t);
+            const auto urge = mind(i).must_attack(i, extra[2]);
+            if (urge.any()) options.boards.clear();
+            const auto order = who.order(i, options);
+            if (order.cast) {
+                if (!options.can_cast) { who.refuse("it can't cast a spell now"); continue; }
+                cast_unmoved(i);
+                if (f.out()) return {Plan::HOLD, f.at, -1, 0, {f.at, {}, f.at}};
+                continue;
+            }
             Plan plan{order.kind, f.at, order.foe, 0, {f.at, {}, f.at}};
+            if (urge.any() && !(order.kind == Plan::HOLD && !order.shift && urge.shoot >= 0) && !(order.kind == Plan::CHARGE && order.foe == urge.charge)) {
+                who.refuse(urge.shoot < 0 ? "Instinctive: it has to Charge the closest enemy" : urge.charge < 0
+                    ? "Instinctive: it has to Hold and shoot the closest enemy" : "Instinctive: it has to shoot or Charge the closest enemy");
+                continue;
+            }
+            if (order.board >= 0) {
+                if (std::find(options.boards.begin(), options.boards.end(), size_t(order.board)) == options.boards.end()) { who.refuse("it can't get into that transport"); continue; }
+                s_.board_way(i, size_t(order.board), extra, plan.way);
+                plan.kind = f.cumbersome ? Plan::ADVANCE : Plan::RUSH;
+                plan.to = plan.way.to;
+                plan.board = order.board;
+                plan.foe = -1;
+                return plan;
+            }
             const bool enemy = order.foe >= 0 && size_t(order.foe) < units().size() && at(size_t(order.foe)).side != f.side && at(size_t(order.foe)).on_table();
             if (order.kind == Plan::CHARGE && !enemy) { who.refuse("that is not an enemy unit on the table"); continue; }
             if (f.carrier >= 0) {
@@ -693,18 +859,19 @@ private:
                 } else who.refuse("a unit in a transport stays inside, gets out with an Advance, or Charges");
                 continue;
             }
-            if (order.kind == Plan::HOLD || order.kind == Plan::IDLE) { plan.kind = Plan::HOLD; return plan; }
+            if (order.kind == Plan::HOLD || order.kind == Plan::IDLE) {
+                plan.kind = Plan::HOLD;
+                if (!order.shift) return plan;
+                if (extra[0] <= 0) { who.refuse("it has no free move before a Hold"); continue; }
+                if (!s_.way_toward(f, order.to, 0, extra[0], 0, false, plan.way)) { who.refuse("there is no room for the unit there"); continue; }
+                plan.to = plan.way.to;
+                return plan;
+            }
             if (f.immobile) { who.refuse("this unit can't move"); continue; }
             if (order.kind == Plan::CHARGE) {
                 if (f.cumbersome) { who.refuse("this unit can't Charge"); continue; }
                 if (!s_.charge_way(i, size_t(order.foe), extra[2], plan.way)) { who.refuse("it can't reach that unit"); continue; }
                 plan.to = plan.way.to;
-                bool closer = false;
-                Point spot;
-                for (size_t j = 0; instinct && j < units().size(); ++j)
-                    closer |= at(j).side != f.side && at(j).on_table() && ArmyState::gap(f, at(j)) < ArmyState::gap(f, at(size_t(order.foe))) - 1e-9 &&
-                        s_.charge_spot(i, j, extra[2], spot);
-                if (closer) { who.refuse("this unit has to Charge the closest enemy"); continue; }
                 return plan;
             }
             const bool rush = order.kind == Plan::RUSH;
@@ -1108,21 +1275,56 @@ private:
     // ==================================================================================
     // Spells
     // ==================================================================================
-    // Tokens other casters within 18" put into this roll. `robbed`: the unit that would lose 2
-    // tokens to this spell, and may not spend those to stop it.
-    int meddling(size_t i, int robbed = -1) {
-        int sum = 0;
-        for (auto& g : units()) {
-            if (&g == &at(i) || !g.on_table() || !g.state.spell_tokens || !g.state.is_caster() || ArmyState::gap(at(i), g) > 18) continue;
-            // Whoever has cast already has no better use for them this round.
-            const int free = g.state.spell_tokens - (robbed >= 0 && &g == &at(size_t(robbed)) ? 2 : 0);
-            const int spare = g.done ? std::min(2, free) : free - 3;
-            if (spare <= 0) continue;
-            const int spent = g.side == at(i).side ? std::min(1, spare) : spare;
-            g.take_tokens(spent);
-            sum += g.side == at(i).side ? spent : -spent;
-        }
-        return sum;
+    // Tokens that other casters within 18" of unit i put into a roll of its caster (p, c), which
+    // has `bonus` already. Casters of i itself can help, and everyone can use the Spell
+    // Accumulators of their friends. `robbed`: the unit that would lose 2 tokens to this spell,
+    // and may not spend those to stop it.
+    int meddling(size_t i, int p, int c, int bonus, int robbed = -1) {
+        const bool last = s_.round == MAX_ROUNDS;
+        // What someone can do without: whoever has cast already has no better use for tokens this round.
+        const auto spare = [&](int tokens, bool still_casts) { return std::max(0, still_casts ? tokens - 3 : last ? tokens : std::min(2, tokens)); };
+        const auto side = [&](bool friends, int most) {
+            int sum = 0;
+            for (size_t g = 0; g < units().size() && sum < most; ++g) {
+                auto& u = at(g);
+                if ((u.side == at(i).side) != friends || !u.on_table() || !u.state.is_caster() || ArmyState::gap(at(i), u) > 18) continue;
+                int want = friends ? 1 : most - sum;
+                if (g != i) {
+                    const int own = std::min(want, spare(u.state.spell_tokens - (int(g) == robbed ? 2 : 0), !u.done));
+                    u.take_tokens(own);
+                    sum += own;
+                    want -= own;
+                } else {
+                    bool other = false;
+                    for (int q = 0; q < u.kit->part_count; ++q)
+                        for (int k = 0; k < u.casters(q); ++k) {
+                            if (q == p && k == c) continue;
+                            other = true;
+                            const int own = std::min(want, spare(u.own[size_t(q)].tokens[size_t(k)], q < p || (q == p && k < c)));      // the Hero casts first
+                            if (own <= 0) continue;
+                            u.own[size_t(q)].tokens[size_t(k)] = static_cast<u8>(u.own[size_t(q)].tokens[size_t(k)] - own);
+                            u.state.spell_tokens = static_cast<u8>(u.state.spell_tokens - own);
+                            sum += own;
+                            want -= own;
+                        }
+                    if (!other) continue;                     // nobody can help themselves
+                }
+                for (size_t j = 0; j < units().size() && want > 0; ++j) {
+                    auto& store = at(j);
+                    if (j == g || store.side != u.side || !store.on_table() || store.state.is_shaken() || !store.state.accumulator || ArmyState::gap(u, store) > 12) continue;
+                    const bool needed = std::any_of(units().begin(), units().end(), [&](const Fighter& e) {
+                        return e.side == u.side && e.on_table() && e.state.is_caster() && (!e.done || &e == &at(i)) && ArmyState::gap(e, store) <= 12; });
+                    const int n = std::min(want, spare(store.state.accumulator, needed));
+                    store.state.accumulator = static_cast<u8>(store.state.accumulator - n);
+                    sum += n;
+                    want -= n;
+                }
+            }
+            return sum;
+        };
+        // It works on 4+ at best 2+ and at worst 6+.
+        const int help = side(true, 2 - bonus);
+        return help - side(false, 2 + bonus + help);
     }
 
     // The Hero, a Caster Group he leads and both casters of a combined unit each have their own
@@ -1135,45 +1337,86 @@ private:
             for (int c = f.casters(p) - 1; c >= 0; --c)
                 if (!f.out() && c < f.casters(p) && f.caster_level(p)) cast_as(i, p, c, target);
     }
+    struct SpellChoice { int spell = -1; std::vector<size_t> on; size_t from = 0; f64 value = 0; };
+    // The spell this caster gets most out of now. `stores`: the units whose tokens it can use.
+    SpellChoice best_spell(size_t i, int p, int c, int target, std::vector<size_t>* stores = nullptr) const {
+        SpellChoice best;
+        const auto& f = s_.units[i];
+        const FactionSpellList* book = SpellRegistry::instance().get_faction_spells(f.part(p).unit->faction.view());
+        if (!book) return best;
+        // Other units can hold tokens (Spell Accumulator) or be cast through (Spell Conduit).
+        std::vector<size_t> sources{i};
+        int tokens = f.own[size_t(p)].tokens[size_t(c)];
+        if (stores) stores->clear();
+        for (size_t j = 0; j < s_.units.size(); ++j) {
+            const auto& g = s_.units[j];
+            if (j == i || g.side != f.side || !g.on_table() || g.state.is_shaken() || ArmyState::gap(f, g) > 12) continue;
+            if (g.state.accumulator && stores) stores->push_back(j);
+            tokens += g.state.accumulator;
+            if (g.has(RuleId::SpellConduit)) sources.push_back(j);
+        }
+        for (u8 k = 0; k < book->spell_count; ++k) {
+            const SpellDef* spell = book->get_spell(k);
+            if (!spell || spell->cost > tokens || f.state.is_spell_attempted(k) || !playable(*spell)) continue;
+            for (size_t from : sources) {
+                std::vector<std::pair<f64, size_t>> options;
+                for (size_t j = 0; j < s_.units.size(); ++j) {
+                    const f64 v = spell_value(*spell, i, from, j, target);
+                    if (v > 0) options.push_back({v, j});
+                }
+                std::sort(options.begin(), options.end(), std::greater<>());
+                if (options.size() > spell->target_limit) options.resize(std::max<size_t>(1, spell->target_limit));
+                f64 v = 0;
+                for (const auto& o : options) v += o.first;
+                if (from != i) v *= 1.2;               // +1 to cast
+                if (v <= best.value) continue;
+                best = {k, {}, from, v};
+                for (const auto& o : options) best.on.push_back(o.second);
+            }
+        }
+        return best;
+    }
+    // What the first spell of each of its casters is worth from where it stands.
+    f64 cast_value(size_t i, int target) const {
+        const auto& f = s_.units[i];
+        f64 sum = 0;
+        if (!f.on_table() || !f.state.is_caster()) return 0;
+        for (int p = 0; p < f.kit->part_count; ++p)
+            for (int c = 0; c < f.casters(p); ++c) if (f.caster_level(p)) sum += best_spell(i, p, c, target).value;
+        return sum;
+    }
+    // Spells come before the attacks, so also before the move: better when it moves out of
+    // range or sight, or when a spell lets it move further.
+    bool casts_first(size_t i, const Plan& plan) {
+        auto& f = at(i);
+        if (mind(i).simple || !f.on_table() || !f.state.is_caster() || f.state.cast_window || distance(f.at, plan.to) < 1e-6) return false;
+        const Point here = f.at;
+        unmoved_ = int(i);
+        const f64 now = cast_value(i, plan.foe);
+        unmoved_ = -1;
+        if (now <= 0) return false;
+        if (plan.board >= 0) return true;
+        f.at = plan.to;
+        const f64 then = cast_value(i, plan.foe);
+        f.at = here;
+        return now > 1.1 * then;
+    }
+    void cast_unmoved(size_t i) {
+        unmoved_ = int(i);
+        cast_spells(i, mind(i).best_volley(i, at(i).at, true).foe[0]);
+        unmoved_ = -1;
+    }
     void cast_as(size_t i, int p, int c, int target) {
         auto& f = at(i);
         const Unit* caster = f.part(p).unit;
         f.state.spells_attempted = 0;
         const FactionSpellList* book = SpellRegistry::instance().get_faction_spells(caster->faction.view());
         if (!book) return;
-        // Other units can hold tokens (Spell Accumulator) or be cast through (Spell Conduit).
-        std::vector<size_t> stores, sources{i};
-        for (size_t j = 0; j < units().size(); ++j) {
-            const auto& g = at(j);
-            if (j == i || g.side != f.side || !g.on_table() || g.state.is_shaken() || ArmyState::gap(f, g) > 12) continue;
-            if (g.state.accumulator) stores.push_back(j);
-            if (g.has(RuleId::SpellConduit)) sources.push_back(j);
-        }
         bool amplifier = caster->has_rule(RuleId::SpellAmplifier);
         for (u8 w = 0; w < caster->weapon_count; ++w) amplifier |= caster->weapons[w].count && caster->weapons[w].has_rule(RuleId::SpellAmplifier);
+        std::vector<size_t> stores;
         for (;;) {
-            int tokens = f.own[size_t(p)].tokens[size_t(c)];
-            for (size_t j : stores) tokens += at(j).state.accumulator;
-            struct Choice { int spell = -1; std::vector<size_t> on; size_t from = 0; f64 value = 0; } best;
-            for (u8 k = 0; k < book->spell_count; ++k) {
-                const SpellDef* spell = book->get_spell(k);
-                if (!spell || spell->cost > tokens || f.state.is_spell_attempted(k) || !playable(*spell)) continue;
-                for (size_t from : sources) {
-                    std::vector<std::pair<f64, size_t>> options;
-                    for (size_t j = 0; j < units().size(); ++j) {
-                        const f64 v = spell_value(*spell, i, from, j, target);
-                        if (v > 0) options.push_back({v, j});
-                    }
-                    std::sort(options.begin(), options.end(), std::greater<>());
-                    if (options.size() > spell->target_limit) options.resize(std::max<size_t>(1, spell->target_limit));
-                    f64 v = 0;
-                    for (const auto& o : options) v += o.first;
-                    if (from != i) v *= 1.2;               // +1 to cast
-                    if (v <= best.value) continue;
-                    best = {k, {}, from, v};
-                    for (const auto& o : options) best.on.push_back(o.second);
-                }
-            }
+            const SpellChoice best = best_spell(i, p, c, target, &stores);
             if (best.spell < 0) return;
             const SpellDef& spell = *book->get_spell(u8(best.spell));
             f.state.mark_spell_attempted(u8(best.spell));
@@ -1186,7 +1429,8 @@ private:
             u8& mine = f.own[size_t(p)].tokens[size_t(c)];
             mine = static_cast<u8>(mine - due);
             f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - due);
-            const int bonus = amplifier + std::exchange(f.casting_buff, false) + (best.from != i) + meddling(i, spell.drain ? int(best.on[0]) : -1);
+            int bonus = amplifier + std::exchange(f.casting_buff, false) + (best.from != i);
+            bonus += meddling(i, p, c, bonus, spell.drain ? int(best.on[0]) : -1);
             const bool works = dice_.roll_d6() >= std::clamp(4 - bonus, 2, 6);
             say(name(i), " casts ", spell.name.view(), " on ", name(best.on[0]), works ? "" : ", which fails");
             if (works) for (size_t j : best.on) if (!at(j).out()) resolve_spell(spell, i, best.from, j, *caster);
@@ -1212,7 +1456,7 @@ private:
         if (spell.targets_self()) {
             if (g.state.is_shaken() || g.state.modifiers.has_rule(spell.grants_rule)) return 0;
             const bool speed = spell.speed > 0 || spell.advance || spell.rush;
-            if (speed && g.done) return 0;
+            if (speed && g.done && int(j) != unmoved_) return 0;
             return 0.03 * worth + 4 * spell.cost;
         }
         if (spell.is_direct_damage()) {
@@ -1690,6 +1934,13 @@ private:
         return true;
     }
 
+    bool wants_to_strike_back(size_t d, size_t a) {
+        const auto &f = at(a), &g = at(d);
+        if (f.out() || g.out()) return true;
+        if (auto* who = players[size_t(g.side)]) return who->agrees(ArmyPlayer::Question::STRIKE_BACK, d, int(a));
+        return mind(d).strikes_back(d, a, g.taken - f.taken);
+    }
+
     void fight(size_t a, size_t d, f64 distance_charged, bool nearest = true) {
         auto &f = at(a), &g = at(d);
         take_spell_marks(a, d, true);
@@ -1763,7 +2014,7 @@ private:
             if (counter) strike_back(WeaponFilter::COUNTER_ONLY);
             charge(main);
             // It may choose not to strike back, and not be Fatigued.
-            if (counter || players[size_t(g.side)] || mind(d).strikes_back(d, a, g.taken - f.taken))
+            if (counter || wants_to_strike_back(d, a))
                 strike_back(counter ? WeaponFilter::SKIP_COUNTER : WeaponFilter::ALL);
         }
         if (unwieldy) charge(WeaponFilter::UNWIELDY_ONLY);

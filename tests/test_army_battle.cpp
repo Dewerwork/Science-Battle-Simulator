@@ -1568,6 +1568,386 @@ struct ArmyScenarios {
         }
     }
 
+    // Answers from a list; everything it is asked is written down.
+    struct Script : ArmyPlayer {
+        std::vector<Order> orders;
+        std::vector<std::optional<Point>> places;
+        std::vector<int> choices;
+        bool yes = true;
+        std::string refused;
+        std::vector<std::vector<size_t>> offered;
+        std::vector<Options> options;
+        std::vector<std::string>* diary = nullptr;     // shared by both sides
+        std::string label;
+        template <class V> static auto next(V& from) { CHECK(!from.empty()); auto out = from.front(); from.erase(from.begin()); return out; }
+        size_t pick(bool, const std::vector<size_t>& units) override { offered.push_back(units); return choices.empty() ? units[0] : size_t(next(choices)); }
+        Point spot(size_t, f64) override { return *next(places); }
+        Order order(size_t, const Options& o) override { options.push_back(o); return next(orders); }
+        std::array<int, 2> targets(size_t, const std::vector<int>& units) override { offered.emplace_back(units.begin(), units.end()); return {units.empty() ? -1 : units[0], -1}; }
+        bool agrees(Question, size_t, int) override { return yes; }
+        int choose(Choice, const std::vector<size_t>& units, int) override {
+            offered.push_back(units);
+            if (diary) diary->push_back(label);
+            return choices.empty() ? -1 : next(choices);
+        }
+        std::optional<Point> place(Place, size_t) override { return next(places); }
+        void refuse(const std::string& why) override { refused += why + "\n"; }
+        bool said(const char* text) const { return refused.find(text) != refused.npos; }
+    };
+
+    // Instinctive only forces an attack on a unit that has one.
+    void instinctive() {
+        const auto brutes = unit(5, "Instinctive", "5x CCW (A1)");
+        set(army({unit(5, "Instinctive", "5x 18\" Gun (A1), 5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)"), unit(1, "Tough(12)", "CCW (A1)", "Q4+ D4+", 900)}));
+        theirs(0).at = {10, 26};
+        theirs(1).at = {24, 25};
+        const std::array<f64, 3> none{};
+        CHECK(game->mind(0).must_attack(0, 0).shoot == int(foe(0)) && game->mind(0).must_attack(0, 0).charge < 0);
+        CHECK(game->mind(0).best_plan(0, none).kind == Plan::HOLD);
+        Script me;
+        me.orders = {{Plan::ADVANCE, {36, 24}}, {Plan::CHARGE, {}, int(foe(1))}, {}};
+        game->players[0] = &me;
+        game->activate(0);
+        CHECK(me.said("shoot the closest") && me.orders.empty() && mine().at.y == 10);
+        theirs(0).at = theirs(1).at = {60, 44};                            // nobody in reach: free to move
+        CHECK(!game->mind(0).must_attack(0, 0).any());
+        CHECK(game->mind(0).best_plan(0, none).kind != Plan::HOLD);
+        // One it could charge is closer than the one it could shoot at: that is the one.
+        theirs(0).at = {10, 20};
+        theirs(1).at = {26, 16};
+        CHECK(game->mind(0).must_attack(0, 0).shoot == int(foe(0)));
+        wall(0, 15, 14, 16, Terrain::SIGHT);
+        CHECK(game->mind(0).best_volley(0, mine().at, true).foe[0] == int(foe(1)));
+        CHECK(game->mind(0).must_attack(0, 0).shoot < 0 && game->mind(0).must_attack(0, 0).charge == int(foe(0)));
+        // In reach of a charge only: the closest one that it can charge.
+        set(army({brutes}), army({unit(5, "Fearless", "5x CCW (A1)"), unit(1, "Tough(3)", "CCW (A1)", "Q6+ D6+", 900)}));
+        theirs(0).at = {10, 21};
+        theirs(1).at = {20, 15};
+        const auto plan = game->mind(0).best_plan(0, none);
+        const int close = ArmyState::gap(mine(), theirs(0)) < ArmyState::gap(mine(), theirs(1)) ? 0 : 1;
+        CHECK(plan.kind == Plan::CHARGE && plan.foe == int(foe(size_t(close))));
+        wall(0, 0, 72, 48, Terrain::DIFFICULT);                            // 6" at most now
+        theirs(size_t(close)).at.y += 3;
+        theirs(size_t(1 - close)).at = {60, 44};
+        CHECK(!game->mind(0).must_attack(0, 0).any() && game->mind(0).best_plan(0, none).kind != Plan::CHARGE);
+    }
+
+    // Re-Deployment and the choice of the edge.
+    void setting_up() {
+        const auto scout_less = unit(5, "Re-Deployment", "5x CCW (A1)");
+        std::vector<ArmyUnit> x = army({scout_less, scout_less, scout_less}), y = army({scout_less, scout_less, scout_less});
+        Table bare;
+        bare.objectives = {{36, 24}};
+        int first[2] = {0, 0};
+        for (int t = 0; t < 40; ++t) {
+            game = std::make_unique<ArmyBattle>(dice, x, y);
+            game->table = &bare;
+            std::vector<std::string> diary;
+            Script p[2];
+            for (size_t k : {0u, 1u}) {
+                p[k].label = k ? "B" : "A";
+                p[k].diary = &diary;
+                for (int n = 0; n < 5; ++n) p[k].places.push_back(Point{8 + 12.0 * n, k ? 42.0 : 6.0});
+                p[k].choices = k ? std::vector<int>{3, 4, 5, 3, 4} : std::vector<int>{0, 1, 2, 0, 1};
+                game->players[k] = &p[k];
+            }
+            game->set_up();
+            const bool b = game->first_;
+            ++first[b];
+            CHECK(diary == (b ? std::vector<std::string>{"B", "A", "B", "A"} : std::vector<std::string>{"A", "B", "A", "B"}));   // two each, in turn
+            CHECK(mine(0).at.x == 44 && game->s_.units[4].at.x == 56 && p[0].offered.back().size() == 2);     // never the same one twice
+        }
+        CHECK(first[0] && first[1]);
+
+        // Who wins the roll-off takes the edge with the objectives.
+        set(army({unit(5, "Fearless", "5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        game->s_.table.objectives = {{20, 30}, {40, 33}, {60, 24}};
+        CHECK(game->ai_[0].edge_value(true) > game->ai_[0].edge_value(false));
+        game->s_.table.objectives = {{20, 18}, {40, 15}, {60, 24}};
+        CHECK(game->ai_[0].edge_value(true) < game->ai_[0].edge_value(false));
+        game->s_.table.objectives = {{20, 24}};
+        wall(20, 2, 40, 12, Terrain::SIGHT);
+        CHECK(game->ai_[0].edge_value(true) < game->ai_[0].edge_value(false));
+        int low[2] = {0, 0};
+        for (int t = 0; t < 60; ++t) {
+            game->set_up();
+            const auto& s = game->s_;
+            const bool high = game->ai_[0].edge_value(true) > game->ai_[0].edge_value(false);
+            CHECK(s.low == (high ? !game->first_ : game->first_));
+            ++low[s.low];
+            for (const auto& f : s.units) CHECK(s.deploys_high(f) ? f.at.y > Table::DEPTH - Table::ZONE : f.at.y < Table::ZONE);
+        }
+        CHECK(low[0] && low[1]);
+
+        // Many units want the objectives far apart, few want them close together.
+        const auto apart = [&](size_t many, size_t few) {
+            const auto one = unit(5, "Fearless", "5x CCW (A1)");
+            x = army(Lines(many, one));
+            y = army(Lines(few, one));
+            game = std::make_unique<ArmyBattle>(dice, x, y);
+            game->ai(1).weights.spread = 0;
+            f64 sum = 0;
+            for (int t = 0; t < 300; ++t) {
+                game->set_up();
+                const auto& o = game->s_.table.objectives;
+                CHECK(o.size() >= 3 && o.size() <= 5);
+                f64 all = 0;
+                for (size_t i = 0; i < o.size(); ++i) for (size_t j = 0; j < i; ++j) all += distance(o[i], o[j]);
+                sum += all / f64(o.size() * (o.size() - 1) / 2);
+            }
+            return sum / 300;
+        };
+        CHECK(apart(5, 1) > apart(1, 5) + 3);
+    }
+
+    // Ambush and Scout are choices, and Ambushers can wait.
+    void ambush_or_not() {
+        const auto hidden = unit(5, "Ambush", "5x 18\" Gun (A1)");
+        a = army({hidden, unit(5, "Scout", "5x CCW (A1)")});
+        b = army({unit(5, "Fearless", "5x CCW (A1)")});
+        game = std::make_unique<ArmyBattle>(dice, a, b);
+        game->set_up();
+        CHECK(mine(0).reserve && !mine(1).reserve && mine(1).set_aside);
+        game->ai(0).weights.ambush_range = 18;
+        game->set_up();
+        CHECK(!mine(0).reserve && mine(0).on_table());
+        Script me;
+        me.yes = false;
+        Table bare;
+        bare.objectives = {{36, 24}};
+        game->table = &bare;
+        game->players[0] = &me;
+        me.places = {Point{10, 6}, Point{30, 20}, Point{30, 6}};
+        game->set_up();
+        CHECK(mine(0).on_table() && !mine(1).set_aside && me.said("outside the deployment zone"));      // no Scout: 12", not 21"
+        // The AI stays away while there is nothing to gain, but comes in time to seize something.
+        set(army({hidden}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        game->ai(0).weights.wait = 1e6;
+        mine().reserve = true;
+        for (int round : {2, 3}) {
+            game->s_.round = round;
+            game->start_round(0);
+            CHECK(mine().reserve == (round == 2));
+        }
+        // A player says where, or waits.
+        set(army({hidden}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        game->players[0] = &me;
+        mine().reserve = true;
+        me.places = {std::nullopt};
+        game->start_round(0);
+        CHECK(mine().reserve);
+        me.places = {Point{10, 26}, Point{40, 40}};
+        game->start_round(0);
+        CHECK(me.said("too close to an enemy") && !mine().reserve && mine().at.x == 40 && mine().arrived);
+    }
+
+    // Into a transport with a Rush, and out again in a later round.
+    void getting_in() {
+        const auto squad = unit(5, "Quick Shot", "5x 24\" Gun (A9)"), big = unit(10, "Fearless", "10x CCW (A1)");
+        set(army({unit(1, "Tough(6), Fast, Transport(6)", "CCW (A1)"), squad, squad, big}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        const std::array<f64, 3> none{};
+        mine(0).at = {10, 10};
+        mine(1).at = {10, 22};
+        mine(2).at = {24, 10};
+        mine(3).at = {12, 2};
+        theirs().at = {10, 34};
+        Way way;
+        CHECK(game->s_.board_way(1, 0, none, way) && !game->s_.board_way(3, 0, none, way) && !game->s_.board_way(0, 0, none, way));
+        Script me;
+        ArmyPlayer::Order in{Plan::RUSH, {}};
+        in.board = 0;
+        me.orders = {in};
+        game->players[0] = &me;
+        game->activate(1);
+        CHECK(me.options[0].boards == std::vector<size_t>{0});
+        CHECK(mine(1).carrier == 0 && !mine(1).on_table() && theirs().left == 5 && mine(1).done);       // and no shooting
+        CHECK(!game->s_.board_way(2, 0, none, way));                       // 5 of 6 places taken
+        mine(1).carrier = -1;
+        mine(1).at = {10, 40};
+        CHECK(!game->s_.board_way(1, 0, none, way));                       // too far
+        // The AI takes the lift when it is worth more than anything on foot.
+        mine(1).at = {10, 22};
+        CHECK(game->mind(1).best_plan(1, none).board < 0);
+        game->ai(0).weights.ride = 100;
+        CHECK(game->mind(1).best_plan(1, none).board == 0);
+        game->s_.round = MAX_ROUNDS;
+        CHECK(game->mind(1).best_plan(1, none).board < 0);
+        // An enemy's transport is no use.
+        CHECK(!game->s_.board_way(foe(), 0, none, way));
+    }
+
+    // Bounding: a few inches, then a Hold with everything that comes with it.
+    void free_move() {
+        const auto mortars = unit(5, "Bounding", "5x 24\" Mortar (A1, Indirect)");
+        set(army({mortars}), army({unit(10, "Fearless", "10x CCW (A1)")}));
+        theirs().at = {10, 31};
+        wall(0, 15, 72, 17, Terrain::SIGHT);
+        Script me;
+        game->players[0] = &me;
+        ArmyPlayer::Order shift{Plan::HOLD, {10, 20}};
+        shift.shift = true;
+        const auto start = game->s_.units;
+        f64 wounds = 0;
+        for (int t = 0; t < 2000; ++t) {
+            game->s_.units = start;
+            me.orders = {shift};
+            game->activate(0);
+            CHECK(mine().state.moved && mine().at.y >= 12 - 1e-9 && mine().at.y <= 14 + 1e-9);
+            wounds += 10 - theirs().left;
+        }
+        CHECK(me.refused.empty() && about(wounds / 2000, 5 * 0.5 * 0.5, 0.08));
+        CHECK(me.options[0].free >= 2 && me.options[0].free <= 4);
+        // Without such a rule there is no free move; the AI uses it to get to an objective and shoot.
+        set(army({mortars, unit(5, "Fearless", "5x CCW (A1)")}), army({unit(10, "Fearless", "10x CCW (A1)")}));
+        game->players[0] = &me;
+        me.orders = {shift, {}};
+        game->activate(1);
+        CHECK(me.said("no free move"));
+        game->players[0] = nullptr;
+        theirs().at = {30, 31};
+        mine(0).at = {36, 24 - 3 - 2.5 - mine(0).radius};
+        const auto plan = game->mind(0).best_plan(0, {3, 3, 3});
+        CHECK(plan.kind == Plan::HOLD && distance(plan.to, mine(0).at) > 2 && ArmyState::at_objective(mine(0), plan.to, {36, 24}));
+        wall(0, 0, 72, 48, Terrain::DANGEROUS);
+        CHECK(average(400, [&] { game->activate(0, &plan); return f64(5 - mine(0).left); }) > 0.5);
+    }
+
+    // Spells come before the attacks: also before the move, but only once.
+    void early_spells() {
+        const auto mage = unit(1, "Tough(6), Caster(3)", "CCW (A1)");
+        set(army({mage}), army({unit(1, "Tough(50)", "CCW (A1)", "Q4+ D4+", 3000)}));
+        theirs().at = {10, 26};
+        const auto start = game->s_.units;
+        const Plan away{Plan::ADVANCE, {10, 2}, -1, 0, {{10, 10}, {}, {10, 2}, 8}}, closer{Plan::ADVANCE, {10, 16}, -1, 0, {{10, 10}, {}, {10, 16}, 6}};
+        const auto give = [&] { mine().own[0].tokens[0] = mine().state.spell_tokens = 3; };
+        give();
+        CHECK(game->casts_first(0, away) && !game->casts_first(0, closer));
+        Script me;
+        game->players[0] = &me;
+        ArmyPlayer::Order cast;
+        cast.cast = true;
+        f64 hurt = 0;
+        for (int t = 0; t < 600; ++t) {
+            game->s_.units = start;
+            give();
+            me.orders = {cast, {Plan::ADVANCE, {10, 2}}};
+            game->activate(0);
+            CHECK(mine().at.y < 5 && mine().state.spell_tokens < 3);
+            hurt += 50 - theirs().left;
+        }
+        CHECK(me.refused.empty() && hurt / 600 > 0.5);
+        CHECK(me.options[0].can_cast && !me.options[1].can_cast);
+        game->s_.units = start;                                            // no tokens
+        me.orders = {cast, {}};
+        game->activate(0);
+        CHECK(me.said("can't cast"));
+        // The AI does the same when it would lose sight of everyone.
+        game->players[0] = nullptr;
+        game->s_.units = start;
+        give();
+        game->activate(0, &away);
+        CHECK(mine().state.spell_tokens < 3);
+    }
+
+    // Inquisitorial Agent: any time in the round, once per game, a third of the units per round.
+    void second_activations() {
+        const auto agent = unit(5, "Inquisitorial Agent", "5x 24\" Gun (A2)");
+        set(army({agent, agent, agent, agent}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        for (size_t i = 0; i < 4; ++i) mine(i).at = {8 + 14.0 * f64(i), 8};
+        theirs().at = {30, 44};
+        game->start_round(0);
+        CHECK(game->extra_left_[0] == 2);
+        Script me;
+        game->players[0] = &me;
+        me.choices = {0, 0, 0};
+        me.orders = {{}, {}, {}};
+        CHECK(game->take_turn(0) && me.offered.back() == (std::vector<size_t>{0, 1, 2, 3}));
+        CHECK(game->take_turn(0) && me.offered.back() == (std::vector<size_t>{1, 2, 3, 0}));      // again, with others waiting
+        CHECK(mine(0).state.extra_used && game->extra_left_[0] == 1);
+        me.choices = {1};
+        CHECK(game->take_turn(0) && me.offered.back() == (std::vector<size_t>{1, 2, 3}));
+        for (size_t i : {2u, 3u}) mine(i).done = true;
+        CHECK(!game->take_turn(0) && me.offered.back() == (std::vector<size_t>{1, 2, 3}));        // no thanks
+        me.choices = {2};
+        me.orders = {{}};
+        CHECK(game->take_turn(0) && !game->has_move(0));                   // the second of two
+        // The AI only when there is something in it, but then before its other units.
+        set(army({agent, agent}), army({unit(1, "Tough(6)", "CCW (A1)", "Q4+ D6+", 400)}));
+        mine(0).at = {36, 20};
+        mine(1).at = {4, 4};
+        theirs().at = {60, 44};
+        game->start_round(0);
+        mine(0).done = mine(1).done = true;
+        game->s_.owner = {0};
+        game->ai(0).weights.again = 0.6;
+        CHECK(!game->take_turn(0) && !mine(0).state.extra_used);
+        theirs().at = {40, 30};
+        mine(1).done = false;
+        CHECK(game->take_turn(0) && mine(0).state.extra_used && !mine(1).done);
+    }
+
+    // Everyone with tokens in reach can help or hinder a spell.
+    void meddling() {
+        const auto mage = unit(1, "Tough(6), Caster(3)", "CCW (A1)"), store = unit(5, "Spell Accumulator(3)", "5x CCW (A1)");
+        const auto coven = unit(5, "Caster Group", "5x CCW (A1)"), hero = unit(1, "Hero, Tough(3), Caster(2)", "CCW (A1)");
+        joined(coven, hero, {mage, store});
+        theirs(0).at = {10, 22};
+        theirs(1).at = {60, 40};
+        mine().own[0].tokens[0] = 5;                                       // the group waits its turn: 2 to spare
+        mine().own[1].tokens[0] = 2;
+        mine().state.spell_tokens = 7;
+        CHECK(game->meddling(0, 1, 0, 0) == 1 && mine().own[0].tokens[0] == 4 && mine().own[1].tokens[0] == 2 && mine().state.spell_tokens == 6);
+        CHECK(game->meddling(0, 0, 0, 0) == 1 && mine().own[1].tokens[0] == 1);       // the Hero has cast already
+        CHECK(game->meddling(0, 0, 0, 2) == 0);                            // 2+ is as good as it gets
+        mine().own[1].tokens[0] = 0;
+        CHECK(game->meddling(0, 0, 0, 0) == 0);                            // its own tokens are no help
+        // Nor is an accumulator of a friend, with nobody else to spend it.
+        set(army({mage, store}), army({unit(1, "Fearless", "CCW (A1)")}));
+        mine(1).state.accumulator = 6;
+        CHECK(game->meddling(0, 0, 0, 0) == 0);
+        joined(coven, hero, {mage, store});
+        theirs(0).at = {10, 22};
+        theirs(1).at = {60, 40};
+        // The other side: no tokens of its own, but a Spell Accumulator within 12".
+        theirs(0).done = true;
+        theirs(1).state.accumulator = 3;
+        CHECK(game->meddling(0, 0, 0, 0) == 0);
+        theirs(1).at = {22, 22};
+        const auto start = game->s_.units;
+        CHECK(game->meddling(0, 0, 0, 0) == -2 && theirs(1).state.accumulator == 1);
+        game->s_.units = start;
+        CHECK(game->meddling(0, 0, 0, -1) == -1);                          // 6+ is as bad as it gets
+        game->s_.units = start;
+        theirs(1).state.become_shaken();
+        CHECK(game->meddling(0, 0, 0, 0) == 0);
+        game->s_.units = start;
+        theirs(0).at = {10, 40};                                           // over 18" from the caster
+        CHECK(game->meddling(0, 0, 0, 0) == 0);
+    }
+
+    // What else a player is asked: striking back and Vanguard.
+    void asking_players() {
+        for (const bool yes : {false, true}) {
+            set(army({unit(5, "Fearless", "5x CCW (A1)", "Q6+ D2+")}), army({unit(5, "Fearless", "5x CCW (A1)", "Q4+ D2+")}));
+            Script me;
+            me.yes = yes;
+            game->players[1] = &me;
+            theirs().at = {10, 14};
+            game->fight(0, foe(), 4);
+            CHECK(theirs().state.is_fatigued == yes);
+        }
+        set(army({unit(5, "Vanguard", "5x CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        Script me;
+        game->players[0] = &me;
+        me.places = {Point{10, 19.5}, Point{15, 17}};
+        mine().at = {10, 10};
+        game->vanguard(0);
+        CHECK(me.said("within 9") && mine().at.x == 15);
+        me.places = {std::nullopt};
+        game->vanguard(0);
+        CHECK(mine().at.x == 15);
+    }
+
     // Whole games between armies that use most of the special rules.
     void whole_games() {
         const Lines first = {unit(10, "Fearless, Scout", "10x 24\" Gun (A1), 10x CCW (A1)", "Q4+ D4+", 150), unit(1, "Tough(6), Fast, Transport(11)", "24\" Gun (A3)", "Q4+ D3+", 150),
@@ -1703,6 +2083,15 @@ int main() {
     run("being placed", &ArmyScenarios::placing);
     run("casters", &ArmyScenarios::casters);
     run("combined units", &ArmyScenarios::combined_units);
+    run("Instinctive", &ArmyScenarios::instinctive);
+    run("setting up", &ArmyScenarios::setting_up);
+    run("Ambush or not", &ArmyScenarios::ambush_or_not);
+    run("getting into a transport", &ArmyScenarios::getting_in);
+    run("free moves", &ArmyScenarios::free_move);
+    run("spells before the move", &ArmyScenarios::early_spells);
+    run("second activations", &ArmyScenarios::second_activations);
+    run("helping and hindering spells", &ArmyScenarios::meddling);
+    run("asking players", &ArmyScenarios::asking_players);
     run("reading lists", &ArmyScenarios::reading_lists);
     run("whole games", &ArmyScenarios::whole_games);
     return failed != 0;

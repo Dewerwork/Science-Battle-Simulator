@@ -76,18 +76,23 @@ public:
         return lo + (hi - lo) * n / 1296.0;
     }
 
-    void set_up(DiceRoller& dice, bool with_terrain = true) {
+    // A random table. In a game between armies the sides place the objectives (ArmyBattle::set_up).
+    void set_up(DiceRoller& dice, bool with_terrain = true, bool with_objectives = true) {
         terrain.clear();
         objectives.clear();
         if (with_terrain) place_terrain(dice);
-        // D3+2 objectives outside the deployment zones, over 9" apart.
-        const int count = (dice.roll_d6() + 1) / 2 + 2;
-        for (int tries = 0; int(objectives.size()) < count && tries < 1000; ++tries) {
-            const Point p{uniform(dice, 6, WIDTH - 6), uniform(dice, ZONE + 1, DEPTH - ZONE - 1)};
-            if (std::all_of(objectives.begin(), objectives.end(), [&](Point o) { return distance(o, p) > 9; }))
-                objectives.push_back(p);
-        }
+        if (!with_objectives) return;
+        const int count = objective_count(dice);
+        for (int tries = 0; int(objectives.size()) < count && tries < 1000; ++tries)
+            if (const Point p = random_objective(dice); free_for_objective(p)) objectives.push_back(p);
     }
+    static int objective_count(DiceRoller& dice) { return (dice.roll_d6() + 1) / 2 + 2; }     // D3+2
+    // Objectives go outside the deployment zones, over 9" apart.
+    bool free_for_objective(Point p) const {
+        return p.x >= 0 && p.x <= WIDTH && p.y > ZONE && p.y < DEPTH - ZONE &&
+            std::all_of(objectives.begin(), objectives.end(), [&](Point o) { return distance(o, p) > 9; });
+    }
+    static Point random_objective(DiceRoller& dice) { return {uniform(dice, 6, WIDTH - 6), uniform(dice, ZONE + 1, DEPTH - ZONE - 1)}; }
 
     // A sight blocker hides what is behind it. Units can see into and out of the one they are in.
     bool sees(Point a, Point b) const {

@@ -23,9 +23,18 @@ def main():
         print("skipped: needs lua and curl")
         return 77
     exe = Path(sys.argv[1]).resolve()
+    play(lua, exe, "lists.txt")
+    asked = play(lua, exe, "choices.txt")            # an army with every kind of choice
+    for what in ("ambush", "scout", "load", "arrive", "vanguard", "activate_again"):
+        assert what in asked, asked
+    return 0
+
+
+def play(lua, exe, lists):
+    """One game through the bridge. Returns what the script and its player printed."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        check_referee.write_armies(tmp)
+        check_referee.write_armies(tmp, lists)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -40,10 +49,10 @@ def main():
                                   capture_output=True, text=True, encoding="utf-8", timeout=600)
             assert done.returncode == 0 and "mock ok" in done.stdout, done.stdout[-3000:] + done.stderr[-3000:]
             print(done.stdout.strip())
+            return done.stdout
         finally:
             bridge.terminate()
             bridge.wait(timeout=10)
-    return 0
 
 
 if __name__ == "__main__":

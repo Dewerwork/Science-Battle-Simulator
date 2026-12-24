@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import army_games  # noqa: E402
 
 
-def write_armies(folder):
-    lists = army_games.read_lists([ROOT / "tests/data/referee/lists.txt"])
+def write_armies(folder, lists="lists.txt"):
+    lists = army_games.read_lists([ROOT / "tests/data/referee" / lists])
     known, loadouts, armies = {}, [], []
     for l in lists:
         words, host = [], -1
@@ -82,6 +82,21 @@ class StandIn:
         what = q["what"]
         if what in ("deploy_unit", "activate_unit"):
             return f"unit {q['units'][0]}"
+        if what in ("ambush", "scout", "strike_back"):
+            return "perhaps" if tried == 0 else "yes"
+        if what in ("load", "redeploy", "activate_again"):
+            if what == "load" and len(q["units"]) < 5:
+                return "none"
+            return "unit 999" if tried == 0 else f"unit {q['units'][0]}"
+        if what in ("arrive", "return", "vanguard"):
+            if tried == 0:
+                return "at 36 500"
+            if tried > 40 or (what == "arrive" and self.state["round"] == 2):
+                return "none"                           # waits for the next round
+            if what == "vanguard":
+                me = next(u for u in self.state["units"] if u["id"] == q["unit"])
+                return f"at {me['x'] + 1 + tried % 7} {me['y']}"
+            return f"at {4 + 8 * (tried % 9)} {4 if tried < 20 else 44}"
         if what == "deploy_spot":
             side = self.side[q["unit"]]
             if tried == 0:
@@ -92,7 +107,13 @@ class StandIn:
         if what == "order":
             me = next(u for u in self.state["units"] if u["id"] == q["unit"])
             if q["carried"]:
-                return "stay"
+                return "stay" if self.state["round"] < 2 else ("advance 36 24", "hold", "stay")[min(tried, 2)]
+            if tried == 0 and q["cast"]:
+                return "cast"
+            if tried == 0 and q["board"]:
+                return f"board {q['board'][0]}"
+            if tried == 0 and q["free"]:
+                return "hold 36 24"
             if tried == 0:
                 return "charge 999"                     # no such unit
             if tried == 1:
@@ -202,7 +223,27 @@ def main():
         third.send = blank_safe_send
         assert third.play()["t"] == "end" and undone
 
-        # 4. The AI against itself with dice made here: the same seed gives the same game.
+        # 4. An army with every other choice: each question comes, and nonsense is refused.
+        rich = tmp / "rich"
+        rich.mkdir()
+        write_armies(rich, "choices.txt")
+        kinds = {"deploy_unit", "deploy_spot", "activate_unit", "order", "targets", "ambush", "scout", "strike_back", "load",
+                 "redeploy", "activate_again", "arrive", "return", "vanguard", "with cast", "with free", "with board"}
+        words = {"gets into", "gets out of", "activates again", "is deployed again", "with Vanguard", "arrives at", "returns at", "starts inside", "casts"}
+        for seed in range(1, 21):                       # not every game has everything
+            fourth = StandIn(exe, rich, "--human", "a", "--dice", "outside", "--table", str(table), "--seed", str(seed))
+            assert fourth.play()["t"] == "end"
+            for m in fourth.seen:
+                if m["t"] == "ask":
+                    kinds.discard(m["what"])
+                    kinds -= {"with " + k for k in ("cast", "free", "board") if m.get(k)}
+                elif m["t"] == "say":
+                    words = {w for w in words if w not in m["text"]}
+            if not kinds and not words:
+                break
+        assert not kinds and not words, (kinds, words)
+
+        # 5. The AI against itself with dice made here: the same seed gives the same game.
         runs = [subprocess.run([str(exe), str(tmp / "units.txt"), str(tmp / "armies.txt"), "--seed", "9"],
                                capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL) for _ in range(2)]
         assert runs[0].returncode == 0 and runs[0].stdout == runs[1].stdout

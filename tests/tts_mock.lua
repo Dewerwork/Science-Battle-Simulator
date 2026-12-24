@@ -167,6 +167,8 @@ local function ping_unit(id)
     assert(entry and #entry.models > 0, "no models for unit " .. tostring(id))
     onPlayerPing(nil, entry.models[1].getPosition(), entry.models[1])
 end
+local function bs_round() return tonumber((ui.bs_banner or ""):match("Round (%d)") or 1) end
+local kinds = {}
 local function player()
     local q = bs_question()
     if not q then return end
@@ -175,16 +177,41 @@ local function player()
         for k = (ui.mark or 0) + 1, #printed do refused = refused or printed[k]:find("Not allowed", 1, true) ~= nil end
         if not refused then tries = 0 end
         last, asked = q, asked + 1
+        kinds[q.what] = true
     end
     tries = tries + 1
     ui.mark = #printed
     if q.what == "deploy_unit" or q.what == "activate_unit" then
         ping_unit(q.units[1])
+    elseif q.what == "ambush" or q.what == "scout" or q.what == "strike_back" then
+        assert(ui["bs_yes.active"] == "true" and ui["bs_no.active"] == "true")
+        if q.what == "strike_back" then bs_no_clicked() else bs_yes_clicked() end
+    elseif q.what == "load" or q.what == "redeploy" or q.what == "activate_again" then
+        assert(ui["bs_none.active"] == "true")
+        if q.what == "load" and #q.units < 5 then bs_none_clicked() else ping_unit(q.units[1]) end
+    elseif q.what == "arrive" or q.what == "return" then
+        if tries > 30 then bs_none_clicked()
+        else onPlayerPing(nil, world(4 + 8 * (tries % 9), tries < 15 and 4 or 44), nil) end
+    elseif q.what == "vanguard" then
+        bs_none_clicked()
     elseif q.what == "deploy_spot" then
         local x, y = 6 + 9 * ((tries - 1) % 8), 4 + 3 * ((tries - 1) // 8)
         onPlayerPing(nil, world(x, y), nil)
     elseif q.what == "order" then
-        if q.carried then bs_action(nil, nil, "bs_stay") bs_apply_clicked()
+        if q.carried and tries == 1 and bs_round() > 1 then
+            bs_action(nil, nil, "bs_advance")
+            onPlayerPing(nil, world(36, 24), nil)
+            bs_apply_clicked()
+        elseif q.carried then bs_action(nil, nil, "bs_stay") bs_apply_clicked()
+        elseif tries == 1 and q.cast then bs_action(nil, nil, "bs_cast")
+        elseif tries == 1 and #q.board > 0 then
+            bs_action(nil, nil, "bs_board")
+            ping_unit(q.board[1])
+            bs_apply_clicked()
+        elseif tries == 1 and q.free > 0 then
+            bs_action(nil, nil, "bs_hold")
+            onPlayerPing(nil, world(36, 24), nil)
+            bs_apply_clicked()
         elseif tries == 1 then
             bs_action(nil, nil, "bs_advance")
             local o = setup.objectives[1 + q.unit % #setup.objectives]
@@ -234,4 +261,8 @@ for _, o in ipairs(objects) do
     if o.pos.x > 40 and o.moves > 0 then away = away + 1 end
 end
 assert(moved > 10 and away > 0, "models moved: " .. moved .. ", removed: " .. away)
+local names = {}
+for k in pairs(kinds) do table.insert(names, k) end
+table.sort(names)
+print("asked: " .. table.concat(names, " "))
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")

@@ -388,6 +388,8 @@ local function unit_name(id)
     return units[id] and units[id].name or ("unit " .. id)
 end
 
+NONE_LABEL = {load = "Nobody else", redeploy = "No more", activate_again = "No", arrive = "Wait", ["return"] = "Wait", vanguard = "Leave it there"}
+
 function ask(m)
     question = m
     choice = {}
@@ -395,8 +397,16 @@ function ask(m)
     draw_table()
     UI.setAttribute("bs_orders", "active", m.what == "order" and "true" or "false")
     UI.setAttribute("bs_apply", "active", (m.what == "order" or m.what == "targets") and "true" or "false")
-    UI.setAttribute("bs_none", "active", m.what == "targets" and "true" or "false")
+    local yes_no = m.what == "ambush" or m.what == "scout" or m.what == "strike_back"
+    local optional = m.what == "load" or m.what == "redeploy" or m.what == "activate_again"
+        or m.what == "arrive" or m.what == "return" or m.what == "vanguard"
+    UI.setAttribute("bs_yes", "active", yes_no and "true" or "false")
+    UI.setAttribute("bs_no", "active", yes_no and "true" or "false")
+    UI.setAttribute("bs_none", "active", (m.what == "targets" or optional) and "true" or "false")
+    UI.setAttribute("bs_none", "text", NONE_LABEL[m.what] or "No shooting")
     UI.setAttribute("bs_stay", "active", (m.what == "order" and m.carried) and "true" or "false")
+    UI.setAttribute("bs_cast", "active", (m.what == "order" and m.cast) and "true" or "false")
+    UI.setAttribute("bs_board", "active", (m.what == "order" and m.board and #m.board > 0) and "true" or "false")
     if m.what == "deploy_unit" then
         show_prompt("Deployment: ping (Tab) one of your units to place it.")
         highlight(m.units, {0.3, 0.6, 1})
@@ -414,6 +424,27 @@ function ask(m)
         for _, id in ipairs(m.units) do table.insert(names, unit_name(id)) end
         show_prompt(unit_name(m.unit) .. " shoots: ping the target, then Apply. In reach: " .. table.concat(names, ", ") .. ".")
         highlight(m.units, {1, 0.3, 0.3})
+    elseif m.what == "ambush" or m.what == "scout" then
+        show_prompt("Set " .. unit_name(m.unit) .. " aside to " .. (m.what == "ambush" and "Ambush?" or "Scout?"))
+        highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "strike_back" then
+        show_prompt("Does " .. unit_name(m.unit) .. " strike back at " .. unit_name(m.foe) .. "? It gets Fatigued if it does.")
+        highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "load" then
+        show_prompt("Ping a unit that starts inside " .. unit_name(m.unit) .. ", or press Nobody else.")
+        highlight(m.units, {0.3, 0.6, 1})
+    elseif m.what == "redeploy" then
+        show_prompt("Re-Deployment: ping a unit to deploy again, or press No more.")
+        highlight(m.units, {0.3, 0.6, 1})
+    elseif m.what == "activate_again" then
+        show_prompt("Ping a unit to activate a second time, or press No.")
+        highlight(m.units, {0.3, 0.6, 1})
+    elseif m.what == "arrive" or m.what == "return" then
+        show_prompt("Ping where " .. unit_name(m.unit) .. (m.what == "arrive" and " arrives from Ambush" or ' returns, within 9" of a table edge') .. ", or press Wait.")
+        highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "vanguard" then
+        show_prompt("Vanguard: ping where " .. unit_name(m.unit) .. ' goes, within 9", or press Leave it there.')
+        highlight({m.unit}, {1, 1, 0.3})
     end
 end
 
@@ -455,13 +486,18 @@ function onPlayerPing(player, position, object)
     local q = question
     local id = unit_at(position, object)
     local x, y = inches(position)
-    if q.what == "deploy_unit" or q.what == "activate_unit" then
+    if q.what == "deploy_unit" or q.what == "activate_unit" or q.what == "load" or q.what == "redeploy" or q.what == "activate_again" then
         if id and contains(q.units, id) then answer("unit " .. id)
         else say_local("[ffaa44]Ping one of the highlighted units.") highlight(q.units, {0.3, 0.6, 1}) end
-    elseif q.what == "deploy_spot" then
+    elseif q.what == "deploy_spot" or q.what == "arrive" or q.what == "return" or q.what == "vanguard" then
         answer(string.format("at %.2f %.2f", x, y))
     elseif q.what == "order" then
-        if choice.action == "charge" then
+        if choice.action == "board" then
+            if id and contains(q.board, id) then
+                choice.transport = id
+                show_prompt("Get into " .. unit_name(id) .. "? Press Apply.")
+            else say_local("[ffaa44]Ping a transport in reach.") highlight(q.board, {0.3, 0.6, 1}) end
+        elseif choice.action == "charge" then
             if id and units[id] and units[id].side ~= PLAYER_SIDE then
                 choice.foe = id
                 local fx, fy = unit_middle(q.unit)
@@ -470,14 +506,15 @@ function onPlayerPing(player, position, object)
                 draw_table()
                 show_prompt("Charge " .. unit_name(id) .. "? Press Apply.")
             else say_local("[ffaa44]Ping an enemy unit to charge.") end
-        elseif choice.action == "advance" or choice.action == "rush" then
+        elseif choice.action == "advance" or choice.action == "rush" or (choice.action == "hold" and (q.free or 0) > 0) then
             choice.x, choice.y = x, y
             local fx, fy = unit_middle(q.unit)
             if fx then
                 local far = math.sqrt((x - fx) ^ 2 + (y - fy) ^ 2)
                 preview = {points = {world(fx, fy, 0.1), world(x, y, 0.1)}, color = {0.3, 1, 0.3}, thickness = 0.15}
-                show_prompt(string.format('%s %.1f" towards that spot? Press Move here.', choice.action == "rush" and "Rush" or "Advance",
-                    math.min(far, q.reach[choice.action == "rush" and 2 or 1])))
+                local most = choice.action == "hold" and q.free or q.reach[choice.action == "rush" and 2 or 1]
+                show_prompt(string.format('%s %.1f" towards that spot? Press %s.', choice.action == "rush" and "Rush" or choice.action == "hold" and "Move freely" or "Advance",
+                    math.min(far, most), choice.action == "hold" and "Apply" or "Move here"))
             end
             draw_table()
         else
@@ -500,7 +537,10 @@ function bs_action(player, value, id)
     choice = {action = action}
     preview = nil
     draw_table()
-    if action == "hold" then show_prompt("Hold with " .. unit_name(question.unit) .. "? Press Apply.")
+    if action == "cast" then answer("cast") return end
+    if action == "hold" then show_prompt("Hold with " .. unit_name(question.unit) .. "? Press Apply."
+        .. ((question.free or 0) > 0 and (" It may move " .. question.free .. '" first: ping a spot.') or ""))
+    elseif action == "board" then show_prompt("Ping the transport to get into, then Apply.") highlight(question.board, {0.3, 0.6, 1})
     elseif action == "charge" then show_prompt("Charge: ping the enemy unit, then Apply.")
     elseif action == "stay" then show_prompt("Stay inside the transport? Press Apply.")
     else show_prompt((action == "rush" and "Rush" or "Advance") .. ": ping the spot to move to, then Move here.") end
@@ -511,7 +551,8 @@ function bs_apply_clicked()
     if not question then return end
     local q = question
     if q.what == "order" then
-        if choice.action == "hold" then answer("hold")
+        if choice.action == "hold" then answer(choice.x and string.format("hold %.2f %.2f", choice.x, choice.y) or "hold")
+        elseif choice.action == "board" and choice.transport then answer("board " .. choice.transport)
         elseif choice.action == "stay" then answer("stay")
         elseif choice.action == "charge" and choice.foe then answer("charge " .. choice.foe)
         elseif (choice.action == "advance" or choice.action == "rush") and choice.x then
@@ -526,7 +567,17 @@ function bs_apply_clicked()
 end
 
 function bs_none_clicked()
-    if question and question.what == "targets" then answer("shoot none") end
+    if not question then return end
+    if question.what == "targets" then answer("shoot none")
+    elseif NONE_LABEL[question.what] then answer("none") end
+end
+
+function bs_yes_clicked()
+    if question then answer("yes") end
+end
+
+function bs_no_clicked()
+    if question then answer("no") end
 end
 
 function bs_undo_clicked()
@@ -575,10 +626,14 @@ PANEL = [[
       <Button id="bs_rush" onClick="bs_action">Rush</Button>
       <Button id="bs_charge" onClick="bs_action">Charge</Button>
       <Button id="bs_stay" active="false" onClick="bs_action">Stay inside</Button>
+      <Button id="bs_board" active="false" onClick="bs_action">Get in</Button>
+      <Button id="bs_cast" active="false" onClick="bs_action">Cast first</Button>
     </HorizontalLayout>
     <HorizontalLayout spacing="4" preferredHeight="32">
       <Button id="bs_apply" active="false" onClick="bs_apply_clicked" color="#88dd88">Apply</Button>
       <Button id="bs_none" active="false" onClick="bs_none_clicked">No shooting</Button>
+      <Button id="bs_yes" active="false" onClick="bs_yes_clicked" color="#88dd88">Yes</Button>
+      <Button id="bs_no" active="false" onClick="bs_no_clicked">No</Button>
       <Button id="bs_explain" onClick="bs_explain_clicked">Explain</Button>
       <Button id="bs_undo" onClick="bs_undo_clicked">Undo</Button>
       <Button id="bs_save" onClick="bs_save_clicked">Save</Button>

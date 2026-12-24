@@ -26,7 +26,8 @@ struct Plan {
     Point to;
     int foe = -1;                 // enemy to charge
     f64 score = -1e18;
-    Way way{};                    // how it gets there
+    Way way{};                    // how it gets there; a Hold can have a free move before it
+    int board = -1;               // transport it gets into at the end of the move
 };
 
 // Up to two targets, each weapon type at one of them.
@@ -44,6 +45,11 @@ struct AIWeights {
     f64 urgency = 0.5;            // how much the first guess counts when choosing who goes
     int look = 3;                 // units considered closely each turn
     int directions = 10;          // ways to go besides towards objectives
+    int ambush_range = 99;        // units that could Ambush but shoot this far deploy normally
+    f64 spread = 1;               // places its objectives far apart when it has more units than the enemy, else close together
+    f64 wait = 0.1;               // Ambushers wait when their best spot isn't worth this share of an objective
+    f64 again = 0.25;             // gain, as a share of its points, that is worth a unit's second activation
+    f64 ride = 0.9;               // how much of the value of where it could go counts for a unit in a transport
 };
 
 // The same army played for different aims. Winning is the normal AI. Damaging cares less about
@@ -442,24 +448,30 @@ public:
             if (p.score > best.score && s_.dangerous_way(f, p.way)) p.score -= risk;
             if (p.score > best.score) best = p;
         };
-        const bool instinct = f.has(RuleId::Instinctive);
-        consider({Plan::HOLD, f.at, -1, best_volley(i, f.at, true).value + position_value(i, f.at), {f.at, {}, f.at}});
+        const Urge urge = must_attack(i, extra[2]);
+        if (!urge.any() || urge.shoot >= 0) consider({Plan::HOLD, f.at, -1, best_volley(i, f.at, true).value + position_value(i, f.at), {f.at, {}, f.at}});
         if (f.immobile) return best;
 
-        if (!f.cumbersome) {
-            int closest = -1;
-            f64 near = 1e9;
-            for (size_t j = 0; j < s_.units.size(); ++j) {
-                Way way;
-                if (s_.units[j].side == f.side || !s_.units[j].on_table() || !s_.charge_way(i, j, extra[2], way)) continue;
-                const f64 d = ArmyState::gap(f, s_.units[j]);
-                if (instinct && d >= near) continue;
-                if (instinct) { near = d; closest = int(j); continue; }
-                consider({Plan::CHARGE, way.to, int(j), charge_value(i, j) + position_value(i, way.to), way});
-            }
+        for (size_t j = 0; !f.cumbersome && j < s_.units.size(); ++j) {
             Way way;
-            if (closest >= 0 && s_.charge_way(i, size_t(closest), extra[2], way))
-                consider({Plan::CHARGE, way.to, closest, charge_value(i, size_t(closest)) + position_value(i, way.to), way});
+            if (s_.units[j].side == f.side || !s_.units[j].on_table() || (urge.any() && urge.charge != int(j)) ||
+                !s_.charge_way(i, j, extra[2], way)) continue;
+            consider({Plan::CHARGE, way.to, int(j), charge_value(i, j) + position_value(i, way.to), way});
+        }
+        if (urge.any()) return best;
+        for (size_t t = 0; t < s_.units.size(); ++t) {
+            Way way;
+            if (s_.round < MAX_ROUNDS && s_.board_way(i, t, extra, way))
+                consider({f.cumbersome ? Plan::ADVANCE : Plan::RUSH, way.to, -1, carried_value(i, t), way, int(t)});
+        }
+        if (extra[0] > 0) {                               // Bounding and the like, then a Hold
+            const auto stand = [&](Point to) {
+                Way way;
+                if (!s_.way_toward(f, to, 0, extra[0], 0, false, way)) return;
+                consider({Plan::HOLD, way.to, -1, best_volley(i, way.to, true, false, nullptr, true).value + position_value(i, way.to), way});
+            };
+            for (const auto& o : s_.table.objectives) stand(o);
+            for (int k = 0; k < 8; ++k) stand({f.at.x + 9 * std::cos(k * 3.14159265358979 / 4), f.at.y + 9 * std::sin(k * 3.14159265358979 / 4)});
         }
         const bool snap = f.kit->body.max_range && can_shoot_after_rush(f);
         for (const bool rush : {false, true}) {
@@ -484,6 +496,62 @@ public:
             }
         }
         return best;
+    }
+
+    // Instinctive: a unit that can shoot from where it stands, or charge, has to attack the closest
+    // enemy it can do that to. Whom it may shoot and whom it may charge, -1 for nobody.
+    struct Urge {
+        int shoot = -1, charge = -1;
+        bool any() const { return shoot >= 0 || charge >= 0; }
+    };
+    Urge must_attack(size_t i, f64 extra) const {
+        const auto& f = s_.units[i];
+        Urge out;
+        if (!f.has(RuleId::Instinctive)) return out;
+        const bool inside = f.carrier >= 0;
+        const int shot = inside ? -1 : best_volley(i, f.at, true).foe[0];
+        const Point from = inside ? s_.units[size_t(f.carrier)].at : f.at;
+        int charge = -1, near = 1 << 20;
+        for (size_t j = 0; j < s_.units.size(); ++j) {
+            const auto& g = s_.units[j];
+            Way way;
+            if (g.side == f.side || !g.on_table() || ArmyState::range_to(f, from, g) >= near) continue;
+            if (!(inside ? s_.charge_from_transport(i, j, way) : s_.charge_way(i, j, extra, way))) continue;
+            near = ArmyState::range_to(f, from, g);
+            charge = int(j);
+        }
+        const int far = shot < 0 ? 1 << 20 : ArmyState::range_to(f, from, s_.units[size_t(shot)]);
+        return {far <= near ? shot : -1, near <= far ? charge : -1};
+    }
+
+    // What it is worth to be inside transport t.
+    f64 carried_value(size_t i, size_t t) const {
+        const auto& g = s_.units[t];
+        if (s_.round >= MAX_ROUNDS) return 0;
+        f64 best = position_value(i, g.at, true);
+        if (!g.done && !g.state.is_shaken())                  // it can still drive on this round
+            for (const Point o : s_.table.objectives) best = std::max(best, position_value(i, ArmyState::toward(g.at, o, g.rush), true));
+        return weights.ride * best;
+    }
+
+    // How good it is to place an objective here: many units can hold objectives all over the
+    // table, a few strong ones want them close together.
+    f64 objective_spot(int side, Point p) const {
+        f64 more = 0, apart = 0;
+        for (const auto& f : s_.units) more += f.side == side ? 1 : -1;
+        for (const Point o : s_.table.objectives) apart += distance(o, p);
+        return weights.spread * more * apart;
+    }
+    // Which long edge to deploy at: the one with more objectives close by, and with more to hide behind.
+    f64 edge_value(bool high) const {
+        f64 value = 0;
+        for (const Point o : s_.table.objectives) value -= high ? Table::DEPTH - o.y : o.y;
+        for (const auto& t : s_.table.terrain) {
+            if (!t.has(Terrain::SIGHT) && !t.has(Terrain::COVER)) continue;
+            const f64 y0 = high ? Table::DEPTH - t.y1 : t.y0, y1 = high ? Table::DEPTH - t.y0 : t.y1;
+            value += 0.05 * (t.x1 - t.x0) * std::max(0.0, std::min<f64>(y1, Table::ZONE) - y0);
+        }
+        return value;
     }
 
     // Cheap guess of who should go first: the most to gain, or to lose by waiting.
@@ -565,15 +633,17 @@ private:
         const auto& f = s_.units[i];
         const auto& t = s_.units[size_t(f.carrier)];
         const f64 reach = s_.exit_reach(f);
-        Plan best{Plan::IDLE, t.at, -1, position_value(i, t.at, true) * (s_.round < MAX_ROUNDS ? 0.9 : 0)};
+        const Urge urge = must_attack(i, 0);
+        Plan best;
+        if (!urge.any()) best = {Plan::IDLE, t.at, -1, carried_value(i, size_t(f.carrier))};
         for (size_t j = 0; j < s_.units.size(); ++j) {
             const auto& g = s_.units[j];
             Way way;
-            if (g.side == f.side || !g.on_table() || !s_.charge_from_transport(i, j, way)) continue;
+            if (g.side == f.side || !g.on_table() || (urge.any() && urge.charge != int(j)) || !s_.charge_from_transport(i, j, way)) continue;
             const f64 v = charge_value(i, j) + position_value(i, way.to);
             if (v > best.score) best = {Plan::CHARGE, way.to, int(j), v, way};
         }
-        for (int k = 0; k < 16; ++k) {
+        for (int k = 0; !urge.any() && k < 16; ++k) {
             const f64 angle = k * 3.14159265358979 / 8;
             const Point p{t.at.x + reach * std::cos(angle), t.at.y + reach * std::sin(angle)};
             if (!s_.free_spot_from_transport(f, p, f.carrier)) continue;
@@ -596,6 +666,9 @@ private:
                 best_way = way;
             }
         const auto volley = best_volley(i, f.at, true);
+        const Urge urge = must_attack(i, extra[2]);
+        if (urge.shoot >= 0) return {Plan::HOLD, f.at, -1, 0, {f.at, {}, f.at}};
+        if (urge.charge >= 0 && s_.charge_way(i, size_t(urge.charge), extra[2], way)) return {Plan::CHARGE, way.to, urge.charge, 0, way};
         if (foe >= 0 && odds(i, size_t(foe)).charge * f.per_wound() >= 0 && volley.value < hurt_value(size_t(foe), odds(i, size_t(foe)).charge))
             return {Plan::CHARGE, best_way.to, foe, 0, best_way};
         size_t goal = 0;
