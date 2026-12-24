@@ -137,14 +137,18 @@ def mix(a, b, k):
 
 
 def ram_leap(u):
-    """The Sergeant in the air: knees up, great sword coming down."""
-    e = smooth(0, 1, u)
-    a = {"torso": (0, -.16 + .30 * e, .30 - .50 * e), "hip": (0, 0, -.10)}
-    ram_leg(a, "R", (0, 1.05), (.34, .62), .15)
-    ram_leg(a, "L", (0, 1.05), (-.55, .50), .95)
-    a["uarmL"], a["farmL"] = (0, .55 + .25 * e, 0), -.9
-    a["uarmR"], a["farmR"] = (-.10, -2.05 + .20 * e, 0), -.55 + .25 * e
-    a["weapon"] = (-.46 + .46 * e) - (a["torso"][1] + a["uarmR"][1] + a["farmR"])
+    """The Sergeant in the air: an overhead slash. The saw is wound up behind
+    the shoulder, comes over the top and chops down; its edge lands, not its point."""
+    e = smooth(.30, 1.12, u) / smooth(.30, 1.12, 1)       # hold, then swing through the cut
+    wind = .22 * math.sin(math.pi * min(1, u / .45))      # last bit of wind-up
+    a = {"torso": (.08 - .12 * e, -.16 + .44 * e - .3 * wind, -.42 + .72 * e), "hip": (0, 0, -.20 + .28 * e)}
+    ram_leg(a, "R", (0, 1.05), (.34 - .20 * e, .62 - .10 * e), .15)
+    ram_leg(a, "L", (0, 1.05), (-.55 + .12 * e, .50), .95)
+    a["uarmL"], a["farmL"] = (0, -1.15 + 1.75 * e, 0), -.55 - .40 * e      # points, then whips back
+    lean = a["torso"][1]
+    # directions in the world: arm 0 hangs down, saw 0 points ahead, negative is up
+    upper, fore, saw = -2.05 + .25 * e, -3.75 + 1.95 * e, -2.55 - wind + 2.85 * e
+    a["uarmR"], a["farmR"], a["weapon"] = (-.12, upper - lean, 0), fore - upper, saw - fore
     return 0, a
 
 
