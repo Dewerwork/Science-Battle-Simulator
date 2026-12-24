@@ -32,14 +32,25 @@ class Sketch:
         self.z = np.full((self.h, self.w), -9.0)
         self.id = np.zeros((self.h, self.w), int)
         self.col = np.zeros((self.h, self.w, 3))
+        self.dep = np.zeros((self.h, self.w))
         self.em = np.zeros((self.h, self.w))
         self.far = np.zeros((self.h, self.w))
         self.gloss = np.zeros((self.h, self.w))
         self.n = 0
+        self.place()
         self.rng = np.random.default_rng(seed)
         r = self.rng.standard_normal((self.h, self.w))
         g = lambda s: (lambda a: a / a.std())(nd.gaussian_filter(r, s))
         self.fine, self.mid, self.big = g(1.6), g(7), g(38)
+
+    def place(self, k=1.0, rot=0.0, about=(0, 0), move=(0, 0), depth=0.0, haze=0.0):
+        """Scale, turn (radians, anticlockwise) and shift everything drawn next."""
+        self.k, self.rot, self.about, self.move, self.depth, self.haze = k, rot, np.array(about, float), np.array(move, float), depth, haze
+
+    def _t(self, p):
+        p = np.asarray(p, float) - self.about
+        c, d = np.cos(self.rot), np.sin(self.rot)
+        return np.stack([p[:, 0] * c - p[:, 1] * d, p[:, 0] * d + p[:, 1] * c], -1) * self.k + self.about + self.move
 
     def px(self, p):
         p = np.asarray(p, float)
@@ -49,20 +60,23 @@ class Sketch:
         self.n += 1
         z = base + h
         m = mask & (z > self.z[sl])
-        for arr, v in ((self.z, z), (self.id, self.n), (self.far, far), (self.em, glow), (self.gloss, gloss)):
+        for arr, v in ((self.z, z), (self.id, self.n), (self.far, far), (self.dep, self.depth), (self.em, glow), (self.gloss, gloss)):
             a = arr[sl]
             a[m] = v[m] if isinstance(v, np.ndarray) else v
         self.col[sl][m] = col
 
     def stroke(self, pts, w, base=0.0, col=(.2, .1, .08), far=0.0, glow=0.0, tex=None, k=0, amt=.12, gloss=.3):
         """Tapered stroke. tex: 'fib' sinew, 'seg' overlapping rings, 'rib' ridges."""
-        w = np.interp(np.linspace(0, 1, len(pts)), np.linspace(0, 1, len(w)), w)
+        pts, base, far = self._t(pts), base * self.k + self.depth, max(far, self.haze)
+        w = self.k * np.interp(np.linspace(0, 1, len(pts)), np.linspace(0, 1, len(w)), w)
         c = curve(np.column_stack([np.asarray(pts, float), w]))
         r = np.maximum(c[:, 2], .0015) * PPM
         q = self.px(c[:, :2])
         m = int(r.max() * 1.3 + 4)
         x0, y0 = np.maximum(q.min(0).astype(int) - m, 0)
         x1, y1 = q.max(0).astype(int) + m
+        if min(y1, self.h) - y0 < 2 or min(x1, self.w) - x0 < 2:
+            return              # off the canvas
         sl = (slice(y0, min(y1, self.h)), slice(x0, min(x1, self.w)))
         yy, xx = np.mgrid[sl]
         if yy.size == 0:
@@ -88,10 +102,14 @@ class Sketch:
 
     def shape(self, pts, base=0.0, col=(.1, .06, .06), bulge=.09, far=0.0, glow=0.0, tex=None, k=0, amt=.05, gloss=.6, sharp=False, soft=.12):
         """Filled outline, domed toward the viewer."""
-        c = np.asarray(pts, float) if sharp else curve(list(pts) + [pts[0]])[:, :2]
+        pts, base, far = self._t(pts), base * self.k + self.depth, max(far, self.haze)
+        bulge, soft = bulge * self.k, soft * self.k
+        c = pts if sharp else curve(np.vstack([pts, pts[:1]]))[:, :2]
         q = self.px(c)
         x0, y0 = np.maximum(q.min(0).astype(int) - 3, 0)
         x1, y1 = q.max(0).astype(int) + 3
+        if min(y1, self.h) - y0 < 2 or min(x1, self.w) - x0 < 2:
+            return              # off the canvas
         sl = (slice(y0, min(y1, self.h)), slice(x0, min(x1, self.w)))
         from PIL import ImageDraw
         im = Image.new("L", (sl[1].stop - x0, sl[0].stop - y0))
@@ -112,7 +130,7 @@ class Sketch:
         self._put(sl, m, h, base, col, far, glow, gloss)
 
     def render(self, scale=.5, figure=None):
-        z = np.where(self.id > 0, self.z, 0)
+        z = np.where(self.id > 0, self.z - self.dep, 0)
         on = self.id > 0
         zz = nd.gaussian_filter(z, 1.0) * PPM + self.fine * .16 + self.mid * .13
         gy, gx = np.gradient(zz)
