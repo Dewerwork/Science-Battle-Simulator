@@ -1,4 +1,4 @@
-"""Hologram war table stinger, built and rendered with Blender (Cycles).
+"""Hologram war table stinger with a missile strike, built and rendered with Blender (Cycles).
 
     python stinger.py                     render every frame to out/exr/
     python stinger.py --frames 10,45,70   render only these frames
@@ -22,9 +22,9 @@ from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FPS = 30
-DURATION = 3.0
+DURATION = 5.0
 NF = int(FPS * DURATION)
-T_CHARGE, T_CLASH, T_LOCK = 0.85, 1.5, 2.02
+T_CHARGE, T_CLASH, T_LOCK = 0.85, 2.5, 3.05  # T_CLASH is the missile impact
 GREEN = (0.03, 1.0, 0.2)
 PALE = (0.3, 1.0, 0.6)
 TEXT_Z = 1.95
@@ -148,21 +148,31 @@ def principled(nt, base, rough, metallic=0.0, emit=None, emit_strength=0.0):
 
 
 # hologram units: fresnel rim + wireframe + rolling scan lines, tinted per object
-mat_holo, nt, out = new_mat('Hologram')
-oi = nt.nodes.new('ShaderNodeObjectInfo')
-lw = nt.nodes.new('ShaderNodeLayerWeight')
-lw.inputs['Blend'].default_value = 0.3
-wire = nt.nodes.new('ShaderNodeWireframe')
-wire.use_pixel_size = True
-wire.inputs['Size'].default_value = 1.3
-geo = nt.nodes.new('ShaderNodeNewGeometry')
-sep = nt.nodes.new('ShaderNodeSeparateXYZ')
-nt.links.new(geo.outputs['Position'], sep.inputs[0])
-scan = m(nt, 'SINE', m(nt, 'SUBTRACT', m(nt, 'MULTIPLY', sep.outputs['Z'], 85.0), value(nt, 'scan')))
-scan = m(nt, 'MULTIPLY', m(nt, 'GREATER_THAN', scan, 0.55), 0.55)
-fac = m(nt, 'ADD', m(nt, 'MULTIPLY', lw.outputs['Facing'], 1.6), m(nt, 'MULTIPLY', wire.outputs['Fac'], 3.5))
-fac = m(nt, 'ADD', m(nt, 'ADD', fac, scan), 0.06)
-additive(nt, out, oi.outputs['Color'], m(nt, 'MULTIPLY', m(nt, 'MULTIPLY', fac, oi.outputs['Alpha']), 0.75))
+def holo_material(name, gain):
+    mat, nt, out = new_mat(name)
+    oi = nt.nodes.new('ShaderNodeObjectInfo')
+    lw = nt.nodes.new('ShaderNodeLayerWeight')
+    lw.inputs['Blend'].default_value = 0.3
+    wire = nt.nodes.new('ShaderNodeWireframe')
+    wire.use_pixel_size = True
+    wire.inputs['Size'].default_value = 1.3
+    geo = nt.nodes.new('ShaderNodeNewGeometry')
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(geo.outputs['Position'], sep.inputs[0])
+    scan = m(nt, 'SINE', m(nt, 'SUBTRACT', m(nt, 'MULTIPLY', sep.outputs['Z'], 85.0), value(nt, 'scan')))
+    scan = m(nt, 'MULTIPLY', m(nt, 'GREATER_THAN', scan, 0.55), 0.55)
+    fac = m(nt, 'ADD', m(nt, 'MULTIPLY', lw.outputs['Facing'], 1.6), m(nt, 'MULTIPLY', wire.outputs['Fac'], 3.5))
+    fac = m(nt, 'ADD', m(nt, 'ADD', fac, scan), 0.06)
+    additive(nt, out, oi.outputs['Color'], m(nt, 'MULTIPLY', m(nt, 'MULTIPLY', fac, oi.outputs['Alpha']), gain))
+    return mat
+
+
+mat_holo = holo_material('Hologram', 0.75)
+mat_missile = holo_material('Missile', 1.2)
+mat_dome = holo_material('BlastDome', 1.6)
+
+mat_exhaust, nt, out = new_mat('Exhaust')
+additive(nt, out, (0.75, 1.0, 0.65), 9.0)
 
 # table grid: radial power-on reveal and a shockwave travelling along the lines
 mat_grid, nt, out = new_mat('Grid')
@@ -408,28 +418,42 @@ for side in (-1, 1):
     add_unit(ME_TANK, side, 4.5, -2.55, 0.42)
     add_unit(ME_WALK, side, 4.9, 0, 1.05)
 
-CHARGE_DIST = 2.0
+CHARGE_DIST = 1.35  # the armies stop short; the missile lands between them
 
 
 def unit_x(u, t):
-    c = float(clamp01((t - T_CHARGE) / (T_CLASH - T_CHARGE))) ** 2.2
+    c = float(clamp01((t - T_CHARGE) / (T_CLASH - T_CHARGE))) ** 1.7
     return u['x0'] - u['side'] * CHARGE_DIST * c
 
 
 KEY_FRAMES = range(-2, NF + 3)
+SHOCK_SPEED = 16.0
 for u in units:
     ob = u['ob']
+    xc = unit_x(u, T_CLASH)
+    r0 = math.hypot(xc, u['y']) + 1e-6
+    dx, dy = xc / r0, u['y'] / r0
+    yaw = 0 if u['side'] < 0 else math.pi
+    spin = (rng.random(3) - 0.5) * 16
+    push = 14.0 / (0.7 + 0.25 * r0)
+    lift = 5.0 + rng.random() * 8.0
     for f in KEY_FRAMES:
         t = f / FPS
         s = float(clamp01((t - u['spawn']) / 0.22))
         flick = 1.0 if s >= 1 else (1.0 if hash01(u['id'], f) > 0.35 else 0.15)
-        vanish = 1 - float(smooth(T_CLASH - 0.03, T_CLASH + 0.04, t))
+        tb = t - T_CLASH - r0 / SHOCK_SPEED  # time since the blast wave reached this unit
+        e = (1 - math.exp(-4 * tb)) / 4 if tb > 0 else 0.0
+        vanish = 1 - float(smooth(0.04, 0.3, tb))
         alpha = (0.35 + 0.65 * s) * flick * vanish if s > 0 else 0.0
-        charging = float(smooth(T_CHARGE, T_CHARGE + 0.15, t))
-        ob.location = (unit_x(u, t), u['y'], abs(math.sin(t * 26 + u['phase'])) * 0.035 * charging)
+        charging = float(smooth(T_CHARGE, T_CHARGE + 0.15, t)) * (1 - float(smooth(T_CLASH - 0.1, T_CLASH, t)))
+        ob.location = (unit_x(u, t) + dx * push * e, u['y'] + dy * push * e,
+                       abs(math.sin(t * 26 + u['phase'])) * 0.035 * charging + lift * e)
+        tt = max(tb, 0.0)
+        ob.rotation_euler = (spin[0] * tt, spin[1] * tt, yaw + spin[2] * tt)
         ob.scale = (1, 1, 0.05 + 0.95 * float(ease_out(s)))
         ob.color = (*u['color'], alpha)
         ob.keyframe_insert('location', frame=f)
+        ob.keyframe_insert('rotation_euler', frame=f)
         ob.keyframe_insert('scale', frame=f)
         ob.keyframe_insert('color', frame=f)
 
@@ -458,7 +482,7 @@ def streak_coords(tail, head, size):
     return co.astype(np.float32).ravel()
 
 
-N_TR = 44
+N_TR = 76
 tracers = []
 for i in range(N_TR):
     side = 1 if i % 2 else -1
@@ -484,6 +508,74 @@ def tracer_coords(t):
         size[i] = 0.012
     return streak_coords(tail, head, size)
 
+
+# ---------------------------------------------------------------- missile
+M_T0 = 1.75
+M_START = np.array([7.5, 5.5, 8.5])
+M_END = np.array([0.0, 0.0, 0.2])
+M_DIR = (M_END - M_START) / np.linalg.norm(M_END - M_START)
+
+
+def missile_pos(t):
+    u = float(clamp01((t - M_T0) / (T_CLASH - M_T0)))
+    return M_START + (M_END - M_START) * u ** 1.4
+
+
+bm = bmesh.new()
+cone(bm, 0.1, 0.1, 0.9, 10, 0, 0, 0, ROT_X)
+cone(bm, 0.1, 0.006, 0.36, 10, 0.63, 0, 0, ROT_X)
+cone(bm, 0.07, 0.1, 0.1, 10, -0.5, 0, 0, ROT_X)
+for a in range(4):
+    rot = Matrix.Rotation(a * math.pi / 2, 4, 'X')
+    bmesh.ops.create_cube(bm, size=1.0, matrix=rot @ Matrix.Translation((-0.32, 0, 0.17)) @ Matrix.Diagonal((0.26, 0.015, 0.16, 1)))
+missile = add_obj('Missile', mesh_from(bm, 'Missile'))
+missile.data.materials.append(mat_missile)
+missile.rotation_mode = 'QUATERNION'
+missile.rotation_quaternion = Vector(M_DIR).to_track_quat('X', 'Z')
+missile.scale = (1.5, 1.5, 1.5)
+missile_light = add_obj('MissileLight', bpy.data.lights.new('MissileLight', 'POINT'))
+missile_light.data.color = (0.7, 1.0, 0.7)
+missile_light.data.shadow_soft_size = 0.2
+missile_light.visible_glossy = False
+for f in KEY_FRAMES:
+    t = f / FPS
+    missile.location = missile_pos(t)
+    missile.color = (0.75, 1.0, 0.8, 1.0 if M_T0 <= t < T_CLASH else 0.0)
+    missile_light.location = missile_pos(t) - M_DIR * 0.7
+    missile.keyframe_insert('location', frame=f)
+    missile.keyframe_insert('color', frame=f)
+    missile_light.keyframe_insert('location', frame=f)
+
+N_EX = 16
+exhaust_ob = streak_mesh('Exhaust', N_EX, mat_exhaust)
+
+
+def exhaust_coords(t):
+    tail = np.zeros((N_EX, 3))
+    head = np.zeros((N_EX, 3))
+    size = np.zeros(N_EX)
+    if M_T0 <= t < T_CLASH:
+        for i in range(N_EX):
+            head[i] = missile_pos(t - i * 0.011) - M_DIR * 0.85
+            tail[i] = missile_pos(t - (i + 1) * 0.011) - M_DIR * 0.85
+            size[i] = 0.1 * (1 - i / N_EX) ** 1.5
+    return streak_coords(tail, head, size)
+
+
+# blast dome: a hologram shell racing outward from the impact
+bm = bmesh.new()
+bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+dome = add_obj('BlastDome', mesh_from(bm, 'BlastDome'))
+dome.data.materials.append(mat_dome)
+for f in KEY_FRAMES:
+    tc = f / FPS - T_CLASH
+    sc = 0.3 + 10.0 * (1 - math.exp(-tc * 3.5)) if tc > 0 else 0.0
+    dome.scale = (sc, sc, sc * 0.8)
+    dome.rotation_euler = (0, 0, tc * 1.5)
+    dome.color = (*PALE, math.exp(-tc * 7.5) if tc > 0 else 0.0)
+    dome.keyframe_insert('scale', frame=f)
+    dome.keyframe_insert('rotation_euler', frame=f)
+    dome.keyframe_insert('color', frame=f)
 
 # dust motes for depth and bokeh
 bm = bmesh.new()
@@ -534,7 +626,7 @@ text_me.calc_loop_triangles()
 tris = [lt for lt in text_me.loop_triangles if lt.normal.y < -0.9]
 tri_v = np.array([[world_co[v] for v in lt.vertices] for lt in tris])
 tri_a = np.array([lt.area for lt in tris])
-N_P = 8000
+N_P = 11000
 pick = rng.choice(len(tris), size=N_P, p=tri_a / tri_a.sum())
 u1, u2 = rng.random(N_P), rng.random(N_P)
 flip = u1 + u2 > 1
@@ -546,7 +638,12 @@ src = rng.integers(len(units), size=N_P)
 P_ORIGIN = np.array([[unit_x(units[i], T_CLASH), units[i]['y'], 0.0] for i in src])
 P_ORIGIN[:, :2] += (rng.random((N_P, 2)) - 0.5) * 0.3
 P_ORIGIN[:, 2] = rng.random(N_P) * np.array([units[i]['height'] for i in src])
-ang, el, sp = rng.random(N_P) * math.tau, rng.random(N_P) * 1.2, 3 + rng.random(N_P) * 9
+# each unit's debris waits for the blast wave; the rest is the fireball at the impact point
+P_T0 = np.hypot(P_ORIGIN[:, 0], P_ORIGIN[:, 1]) / SHOCK_SPEED
+core = rng.random(N_P) < 0.4
+P_ORIGIN[core] = (rng.random((int(core.sum()), 3)) - 0.5) * 0.4 + np.array([0, 0, 0.3])
+P_T0[core] = 0.0
+ang, el, sp = rng.random(N_P) * math.tau, rng.random(N_P) * 1.2, 4 + rng.random(N_P) * 13
 P_VEL = np.stack([np.cos(ang) * np.cos(el) * sp, np.sin(ang) * np.cos(el) * sp, np.sin(el) * sp * 0.8 + 1.0], axis=1)
 P_DELAY = rng.random(N_P) * 0.14
 P_SEED = rng.random(N_P)
@@ -562,7 +659,7 @@ ca.data.foreach_set('color', np.repeat(pc, 6, axis=0).astype(np.float32).ravel()
 
 def particle_pos(t):
     tc = max(t - T_CLASH, 0.0)
-    e = (1 - math.exp(-4.5 * tc)) / 4.5
+    e = ((1 - np.exp(-4.5 * np.maximum(tc - P_T0, 0.0))) / 4.5)[:, None]
     k = ease_in_out((tc - 0.1 - P_DELAY) / 0.3)[:, None]
     drift = max(0.0, t - T_LOCK - 0.05) * (P_SEED - 0.3) * 0.5
     tgt = P_TARGET.copy()
@@ -584,10 +681,11 @@ for f in KEY_FRAMES:
 # ---------------------------------------------------------------- camera
 CAM_KEYS = [
     (0.00, (-10.5, -5.0, 0.9), (-3.0, 0.0, 0.3)),
-    (0.85, (-4.2, -7.2, 2.0), (-0.4, 0.0, 0.4)),
-    (1.50, (0.0, -5.6, 1.5), (0.0, 0.0, 0.6)),
-    (2.05, (0.0, -8.7, 2.2), (0.0, 0.0, 1.72)),
-    (3.00, (0.0, -9.15, 2.25), (0.0, 0.0, 1.74)),
+    (1.00, (-4.6, -7.4, 2.0), (-0.4, 0.0, 0.4)),
+    (1.90, (-1.6, -8.2, 2.3), (0.0, 0.0, 0.5)),
+    (2.50, (0.0, -6.2, 1.6), (0.0, 0.0, 0.6)),
+    (3.10, (0.0, -8.7, 2.2), (0.0, 0.0, 1.72)),
+    (5.00, (0.0, -9.3, 2.27), (0.0, 0.0, 1.74)),
 ]
 
 
@@ -631,7 +729,10 @@ for f in KEY_FRAMES:
     t = f / FPS
     tc = t - T_CLASH
     p, l = hermite(1, t), hermite(2, t)
-    shake = 0.16 * math.exp(-tc * 7) if tc > 0 else 0.0
+    # tilt up to catch the missile, then follow it down to the impact
+    follow = 0.42 * float(smooth(1.5, 1.95, t)) * (1 - float(smooth(T_CLASH, T_CLASH + 0.3, t)))
+    l = l + (missile_pos(t) - l) * follow
+    shake = 0.3 * math.exp(-tc * 6) if tc > 0 else 0.0
     p = p + np.array([math.sin(t * 91) * shake, 0, math.sin(t * 117 + 1) * shake])
     q = (Vector(l) - Vector(p)).to_track_quat('-Z', 'Y')
     if prev_q is not None and q.dot(prev_q) < 0:
@@ -639,7 +740,7 @@ for f in KEY_FRAMES:
     prev_q = q.copy()
     cam.location = p
     cam.rotation_quaternion = q
-    fov = FOV + (5 * math.exp(-tc * 6) if tc > 0 else 0)
+    fov = FOV + (7 * math.exp(-tc * 5) if tc > 0 else 0)
     cam_data.lens = 12 / math.tan(math.radians(fov) / 2)
     focus.location = l
     cam.keyframe_insert('location', frame=f)
@@ -658,12 +759,12 @@ def apply_frame(f):
     setv('grid_lead', 2.0 if t < 0.6 else 0.0)
     setv('grid_settle', power * (1 - 0.35 * float(smooth(T_CLASH + 0.3, T_CLASH + 0.9, t))))
     if tc > 0:
-        rs = tc * 12.0
+        rs = tc * SHOCK_SPEED
         setv('ring_r', rs)
         setv('ring_amp', 5.0 * math.exp(-tc * 2.6))
         setv('ring_str', 14.0 * math.exp(-tc * 5.5))
         shock.scale = (rs, rs, 1)
-        flash.data.energy = 7000 * math.exp(-tc * 9)
+        flash.data.energy = 16000 * math.exp(-tc * 7)
     else:
         setv('ring_r', -10)
         setv('ring_amp', 0)
@@ -674,12 +775,15 @@ def apply_frame(f):
 
     tracer_ob.data.vertices.foreach_set('co', tracer_coords(t))
     tracer_ob.data.update()
+    exhaust_ob.data.vertices.foreach_set('co', exhaust_coords(t))
+    exhaust_ob.data.update()
+    missile_light.data.energy = 900 * float(smooth(M_T0, M_T0 + 0.2, t)) if t < T_CLASH else 0.0
 
     if tc > 0:
         head = particle_pos(t)
         tail = particle_pos(t - 0.5 / FPS)
-        particle_ob.data.vertices.foreach_set('co', streak_coords(tail, head, P_SIZE))
-        setv('p_str', 3.2 * (1 - 0.97 * float(smooth(T_LOCK, T_LOCK + 0.3, t))))
+        particle_ob.data.vertices.foreach_set('co', streak_coords(tail, head, np.where(tc > P_T0, P_SIZE, 0.0)))
+        setv('p_str', 3.2 * (1 - 0.985 * float(smooth(T_LOCK, T_LOCK + 0.3, t))))
     else:
         particle_ob.data.vertices.foreach_set('co', np.zeros(N_P * 18, dtype=np.float32))
         setv('p_str', 0)
@@ -717,8 +821,8 @@ cy.sample_clamp_indirect = 6
 cy.caustics_reflective = cy.caustics_refractive = False
 
 if args.save:
-    apply_frame(70)
-    scene.frame_set(70)
+    scene.frame_set(NF - 20)
+    apply_frame(NF - 20)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.save))
 
 frames = [int(x) for x in args.frames.split(',')] if args.frames else list(range(NF))

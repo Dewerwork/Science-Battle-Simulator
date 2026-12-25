@@ -1,9 +1,9 @@
-// Synthesizes the stinger sound (rising sweep, impact, lock-in chord) to out/audio.wav.
+// Synthesizes the stinger sound (rising sweep, missile whistle, explosion, lock-in chord) to out/audio.wav.
 const fs = require('fs');
 const path = require('path');
 
-const SR = 48000, DUR = 3.0, N = Math.round(SR * DUR);
-const T_CLASH = 1.5, T_LOCK = 2.02;
+const SR = 48000, DUR = 5.0, N = Math.round(SR * DUR);
+const T_CLASH = 2.5, T_LOCK = 3.05;
 const L = new Float64Array(N), R = new Float64Array(N);
 
 let seed = 99;
@@ -14,7 +14,7 @@ const TAU = Math.PI * 2;
 // state variable band-pass for the sweep
 function svf() { let lo = 0, bp = 0; return (x, fc, q) => { const f = 2 * Math.sin(Math.PI * Math.min(fc, SR / 6) / SR); lo += f * bp; const hi = x - lo - q * bp; bp += f * hi; return bp; }; }
 const bpL = svf(), bpR = svf();
-let lpL = 0, lpR = 0, sweepPhase = 0, subPhase = 0;
+let lpL = 0, lpR = 0, sweepPhase = 0, subPhase = 0, whPhase = 0, rumL = 0, rumR = 0;
 
 for (let i = 0; i < N; i++) {
   const t = i / SR;
@@ -34,15 +34,25 @@ for (let i = 0; i < N; i++) {
     l += hum; r += hum;
   }
 
+  // incoming missile: falling whistle that gets louder
+  if (t >= 1.75 && t < T_CLASH) {
+    const u = (t - 1.75) / (T_CLASH - 1.75);
+    whPhase += TAU * (2600 * Math.pow(0.24, u) * (1 + 0.012 * Math.sin(TAU * 9 * t))) / SR;
+    const a = (0.04 + 0.2 * u * u) * Math.min(1, u / 0.05);
+    l += Math.sin(whPhase) * a * (0.4 + 0.6 * u) + noise() * a * 0.25;
+    r += Math.sin(whPhase) * a * (1.0 - 0.4 * u) + noise() * a * 0.25;
+  }
+
   // impact
   const tc = t - T_CLASH;
   if (tc >= 0) {
     subPhase += TAU * (38 + 80 * Math.exp(-tc * 14)) / SR;
-    const sub = Math.sin(subPhase) * 0.95 * Math.exp(-tc * 3.2);
+    const sub = Math.sin(subPhase) * 1.0 * Math.exp(-tc * 2.3);
     const nl = noise(), nr = noise();
     lpL += 0.18 * (nl - lpL); lpR += 0.18 * (nr - lpR);
-    l += sub + nl * 0.5 * Math.exp(-tc * 22) + lpL * 0.6 * Math.exp(-tc * 6);
-    r += sub + nr * 0.5 * Math.exp(-tc * 22) + lpR * 0.6 * Math.exp(-tc * 6);
+    rumL += 0.02 * (nl - rumL); rumR += 0.02 * (nr - rumR);
+    l += sub + nl * 0.55 * Math.exp(-tc * 18) + lpL * 0.8 * Math.exp(-tc * 4.5) + rumL * 3.0 * Math.exp(-tc * 1.8);
+    r += sub + nr * 0.55 * Math.exp(-tc * 18) + lpR * 0.8 * Math.exp(-tc * 4.5) + rumR * 3.0 * Math.exp(-tc * 1.8);
   }
 
   // lock-in chord when the name resolves
@@ -67,7 +77,7 @@ function blip(t0, f0, f1, dur, amp, pan) {
   }
 }
 for (let k = 0; k < 12; k++) blip(0.18 + k * 0.045 + rnd() * 0.02, 1800 + rnd() * 1800, 1800 + rnd() * 1800, 0.022, 0.07, rnd());
-for (let k = 0; k < 14; k++) blip(0.65 + rnd() * 0.8, 2800 + rnd() * 800, 500, 0.07, 0.06, rnd());
+for (let k = 0; k < 24; k++) blip(0.65 + rnd() * 1.75, 2800 + rnd() * 800, 500, 0.07, 0.06, rnd());
 blip(T_LOCK - 0.03, 900, 3200, 0.05, 0.08, 0.5);
 
 // master: soft clip, fades, 16 bit stereo wav
@@ -78,7 +88,7 @@ buf.writeUInt32LE(SR, 24); buf.writeUInt32LE(SR * 4, 28); buf.writeUInt16LE(4, 3
 buf.write('data', 36); buf.writeUInt32LE(N * 4, 40);
 for (let i = 0; i < N; i++) {
   const t = i / SR;
-  const fade = Math.min(1, t / 0.005) * Math.min(1, (DUR - t) / 0.3);
+  const fade = Math.min(1, t / 0.005) * Math.min(1, (DUR - t) / 0.6);
   buf.writeInt16LE(Math.round(Math.tanh(L[i] * 1.1) * fade * 0.89 * 32767), 44 + i * 4);
   buf.writeInt16LE(Math.round(Math.tanh(R[i] * 1.1) * fade * 0.89 * 32767), 46 + i * 4);
 }

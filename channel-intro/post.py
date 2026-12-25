@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FPS, T_CLASH, T_LOCK = 30, 1.5, 2.02
+FPS, T_CLASH, T_LOCK = 30, 2.5, 3.05
 ap = argparse.ArgumentParser()
 ap.add_argument('--src', default=os.path.join(HERE, 'out', 'exr'))
 ap.add_argument('--stills', default='')
@@ -39,9 +39,9 @@ def grade(img, f):
     h, w = img.shape[:2]
     k = h / 1080.0
     img = np.nan_to_num(np.clip(img, 0, 60))
-    flash = 0.45 * math.exp(-tc * 12) if tc > 0 else 0.1 * smooth(T_CLASH - 0.12, T_CLASH, t)
+    flash = 0.7 * math.exp(-tc * 9) if tc > 0 else 0.1 * smooth(T_CLASH - 0.12, T_CLASH, t)
     glitch = (1 - smooth(0.0, 0.14, t)) + 0.9 * smooth(T_LOCK - 0.06, T_LOCK, t) * (1 - smooth(T_LOCK + 0.02, T_LOCK + 0.12, t))
-    if 2.6 < t < 2.66:
+    if 4.0 < t < 4.06:
         glitch += 0.35
 
     # bloom: wide gaussians of the bright parts, added back
