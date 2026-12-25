@@ -1,0 +1,5 @@
+out/exr/
+out/preview/
+out/audio.wav
+__pycache__/
+*.blend1
