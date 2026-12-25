@@ -113,7 +113,7 @@ else:
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{w}x{h}', '-r', str(FPS), '-i', '-']
     if os.path.exists(audio):
         cmd += ['-i', audio, '-c:a', 'aac', '-b:a', '256k']
-    cmd += ['-c:v', 'libx264', '-preset', 'slow', '-crf', '14', '-pix_fmt', 'yuv420p', '-t', str(len(frames) / FPS),
+    cmd += ['-vf', 'crop=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'slow', '-crf', '14', '-pix_fmt', 'yuv420p', '-t', str(len(frames) / FPS),
             '-movflags', '+faststart', os.path.join(HERE, 'out', 'stinger.mp4')]
     ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     for f in frames:
