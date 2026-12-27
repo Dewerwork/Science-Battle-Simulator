@@ -40,7 +40,7 @@ LAYERS = [
     ('OBSESSION', '"It all connects"', 1.9, (1.0, 0.62, 0.03), 0.08),
     ('MANIA', '"The numbers are talking"', 2.0, (1.0, 0.16, 0.03), 0.22),
     ('OBLIVION', '"..."', 1.8, (0.42, 0.1, 0.1), 0.5),
-    ('TRANSCENDENCE', '"One page more"', 2.4, (1.0, 0.82, 0.5), 0.0),
+    ('TRANSCENDENCE', '"It was this simple all along"', 2.4, (1.0, 0.82, 0.5), 0.0),
 ]
 ZTOP = [0.0]
 for L in LAYERS:
@@ -631,14 +631,14 @@ def setup(k, mode):
         rr = float(radius(k, 0.0, 0.5)) if k < 6 else 2.4
         d = max(2.1 * h, 3.1 * rr)
         fw = 2 * d * math.tan(math.radians(19)) * 16 / 9
-        target = Vector((-0.27 * fw, 0, zc + (0.4 if k == 0 else 0.0)))
+        target = Vector((-0.27 * fw, 0, zc + (0.3 if k == 0 else -0.14 * h)))
         cam.location = target + Vector((-0.12 * d, -d, 0.2 * d))
     cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
     for ob, layer, base, thick in OBJS:
         if mode == 'wide':
             mult = 1.0 if layer is None else (1.7 if layer == k else (0.8 if layer < k else 0.45))
         else:
-            mult = 1.0 if layer is None else (1.5 if layer == k else 0.22)
+            mult = 1.5 if layer == k else 1.0
         ob.color[3] = base * mult
         if thick is not None:
             ob.data.bevel_depth = 0.0011 * d * thick
@@ -737,7 +737,16 @@ def save(name, img):
     print('[concept] wrote', name, flush=True)
 
 
+def show(idx, k):
+    """Render only layer idx (None for everything)."""
+    for ob, layer, base, thick in OBJS:
+        ob.hide_render = idx is not None and not (layer == idx or (layer is None and idx == 0))
+    for ob in (marker, halo, trail):
+        ob.hide_render = idx is not None and idx != k
+
+
 def shot_wide(k):
+    show(None, k)
     setup(k, 'wide')
     img = render()
     items = []
@@ -758,7 +767,11 @@ def shot_wide(k):
 def shot_card(k):
     name, sub, h, colr, glitch = LAYERS[k]
     setup(k, 'card')
+    show(k, k)
     img = render()
+    if k < 6:  # the next layer down, out of focus
+        show(k + 1, k)
+        img = img + cv2.GaussianBlur(render(), (0, 0), H * 0.014) * 0.8
     xx = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
     img = img * (0.12 + 0.88 * np.clip((xx - 0.3) / 0.25, 0, 1) ** 1.5)  # quiet the left side for the type
     x0 = W * 0.075
@@ -792,6 +805,6 @@ def shot_card(k):
     save(f'card{k + 1}', grade(img + txt, glitch, 50 + k))
 
 
-shots = [s for s in args.only.split(',') if s] or ['wide1', 'wide3'] + [f'card{i}' for i in range(1, 8)]
+shots = [s for s in args.only.split(',') if s] or [f'card{i}' for i in range(1, 8)]
 for s in shots:
     (shot_wide if s.startswith('wide') else shot_card)(int(s[-1]) - 1)
