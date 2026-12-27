@@ -1,16 +1,18 @@
-"""Concept stills for the "seven layers of madness" chapter cards (Blender, Cycles).
+"""Animated chapter cards for the "seven layers of madness" (Blender, Cycles).
 
-    python concept.py                 every still: wide map plus a card per layer
-    python concept.py --only wide3,card5
-    python concept.py --scale 50      quicker, smaller
+    python cards.py                      render and encode all seven cards to out/
+    python cards.py --cards 3            only layer 3
+    python cards.py --cards 3 --frames 20,60,100   graded stills to out/stills/
+    python cards.py --scale 50 --samples 8         quick preview quality
 
-Writes PNGs to concept/. Needs: pip install bpy opencv-python-headless pillow
+Frames are kept as EXR in out/exr/ and skipped when they exist, so a run can be resumed.
+Needs: pip install bpy opencv-python-headless pillow, and ffmpeg.
 """
 import argparse
 import math
 import os
+import subprocess
 import sys
-import tempfile
 
 import bpy
 import bmesh
@@ -23,14 +25,19 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
 ap = argparse.ArgumentParser()
-ap.add_argument('--only', default='')
-ap.add_argument('--scale', type=int, default=67)
-ap.add_argument('--samples', type=int, default=32)
+ap.add_argument('--cards', default='1,2,3,4,5,6,7')
+ap.add_argument('--frames', default='')
+ap.add_argument('--scale', type=int, default=100)
+ap.add_argument('--samples', type=int, default=16)
+ap.add_argument('--force', action='store_true')
+ap.add_argument('--render-only', action='store_true')
 args = ap.parse_args(argv)
 
 rng = np.random.default_rng(7)
 PI = math.pi
 NT = 61  # points along each half ring
+FPS, DUR = 30, 4.0
+NF = int(FPS * DUR)
 
 # name, subtitle, height, colour (linear), glitch amount on the card
 LAYERS = [
@@ -390,6 +397,33 @@ def ladder(top, length, w=0.06):
     return l + [A(top + [-w, 0, -z], top + [w, 0, -z]) for z in np.arange(0.05, length, 0.09)]
 
 
+MAT_SOLID = additive_mat('solid', 1.0)
+ANIM = []  # (objects, location, rotation, spin per second, bob)
+
+
+def add_solid(name, faces, color, base, layer):
+    bm = bmesh.new()
+    for f in faces:
+        bm.faces.new([bm.verts.new(tuple(p)) for p in f])
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(MAT_SOLID)
+    ob = add_obj(name, me)
+    ob.color = (*color, base)
+    OBJS.append((ob, layer, base, None))
+    return ob
+
+
+def moving(name, lines, faces, k, at, rot, spin, bob=0.0, base=1.5):
+    """A landmark built around the origin so it can turn in place."""
+    c = LAYERS[k][3]
+    obs = [add_lines(name, lines, tuple(x * 0.55 + 0.45 for x in c) if base > 1 else c, base, k, 1.0 if base > 1 else 0.6)]
+    if faces:
+        obs.append(add_solid(name + 'solid', faces, c, 0.2, k))
+    ANIM.append((obs, tuple(at), rot, spin, bob))
+
+
 D = [[] for _ in range(7)]   # supporting detail
 BG = [[] for _ in range(7)]  # dim background detail
 MK = [[] for _ in range(7)]  # the landmark of each layer
@@ -510,11 +544,9 @@ for th, u in ((0.5, 0.2), (1.2, 0.35), (2.0, 0.15), (2.6, 0.5), (0.9, 0.7), (2.2
     D[3].append(np.array([ow(3, th + a, u + b, 0.04) for a, b in ((0, 0), (0.3, 0), (0.3, 0.12), (0, 0.12), (0, 0))]))
 
 # 5 mania: the engine
-for x, y, dz, rr, n in ((-0.8, 1.25, 0.3, 0.8, 14), (0.5, 1.35, -0.55, 0.62, 11)):
-    BG[4] += xf(gear(rr, n), at=(x, y, zc[4] + dz), ry=rng.uniform(0, 1))
-di = dict(at=(0.85, 0.25, zc[4] + 0.12), rz=0.6, rx=0.5, ry=0.35)
-MK[4] += xf(die(1.0), **di)
-SF[4] += xf(xf(box_faces(1.0, 1.0, 1.0), at=(0, 0, -0.5)), **di)
+for x, y, dz, rr, n, w in ((-0.8, 1.25, 0.3, 0.8, 14, 1.1), (0.5, 1.35, -0.55, 0.62, 11, -1.4)):
+    moving(f'gear{n}', gear(rr, n), None, 4, (x, y, zc[4] + dz), (0, 0.3, 0), (0, w, 0), base=0.3)
+moving('die', die(1.0), xf(box_faces(1.0, 1.0, 1.0), at=(0, 0, -0.5)), 4, (0.85, 0.25, zc[4] + 0.12), (0.5, 0.35, 0.6), (0.55, 0.8, 0.3))
 tips = []
 for _ in range(12):  # crystals bursting from the walls
     th, u = rng.uniform(0.1, PI - 0.1), rng.uniform(0.08, 0.92)
@@ -556,8 +588,7 @@ MK[5] += lake
 PGC = A(0, 0.25, ZTOP[6] - 2.05)
 pg = [A((-0.5, 0, -0.7), (0.5, 0, -0.7), (0.5, 0, 0.7), (-0.5, 0, 0.7), (-0.5, 0, -0.7)), A((-0.36, 0, 0.5), (0.2, 0, 0.5)), A((-0.36, 0, 0.46), (0.2, 0, 0.46))]
 pg += [A((-0.36, 0, z), (-0.36 + w, 0, z)) for z, w in zip(np.arange(0.3, -0.56, -0.1), (0.72, 0.66, 0.72, 0.5, 0.72, 0.7, 0.6, 0.72, 0.35))]
-MK[6] += xf(pg, at=PGC, rz=0.1, s=1.4)
-SF[6] += xf([pg[0][:4]], at=PGC, rz=0.1, s=1.4) * 2
+moving('page', xf(pg, s=1.4), xf([pg[0][:4]], s=1.4) * 2, 6, PGC, (0, 0, 0.3), (0, 0, -0.1), 0.06)
 for rr in (1.6, 2.0):
     D[6] += xf([circle(rr, 60)], at=PGC, rx=PI / 2)
 for rr in (4.5, 6.5, 9.0, 12.0):  # a horizon on the far side
@@ -568,23 +599,13 @@ for i in range(24):
         p = PGC + [rr * math.cos(t), 0, rr * math.sin(t)]
         BG[6] += [A(p - [0.05, 0, 0], p + [0.05, 0, 0]), A(p - [0, 0, 0.05], p + [0, 0, 0.05])]
 
-MAT_SOLID = additive_mat('solid', 1.0)
 for k in range(7):
     c = LAYERS[k][3]
     add_lines(f'L{k + 1}bg', BG[k], c, 0.28, k, 0.5)
     add_lines(f'L{k + 1}detail', D[k], tuple(x * 0.85 + 0.15 for x in c), 0.75, k, 0.7)
     add_lines(f'L{k + 1}mark', MK[k], tuple(x * 0.55 + 0.45 for x in c), 1.5, k, 1.0)
     if SF[k]:
-        bm = bmesh.new()
-        for f in SF[k]:
-            bm.faces.new([bm.verts.new(tuple(p)) for p in f])
-        me = bpy.data.meshes.new(f'L{k + 1}solid')
-        bm.to_mesh(me)
-        bm.free()
-        me.materials.append(MAT_SOLID)
-        ob = add_obj(f'L{k + 1}solid', me)
-        ob.color = (*c, 0.2)
-        OBJS.append((ob, k, 0.2, None))
+        add_solid(f'L{k + 1}solid', SF[k], c, 0.2, k)
 
 # the ground around it: strata on the cut face, and the surface behind
 XS = np.linspace(0, 1, 90)
@@ -644,66 +665,89 @@ scene.camera = cam
 r = scene.render
 r.engine = 'CYCLES'
 r.resolution_x, r.resolution_y, r.resolution_percentage = 1920, 1080, args.scale
+r.fps = FPS
+r.use_motion_blur = True
+r.motion_blur_shutter = 0.4
+r.use_persistent_data = True
 r.image_settings.file_format = 'OPEN_EXR'
 r.image_settings.color_depth = '16'
+r.image_settings.exr_codec = 'ZIP'
 cy = scene.cycles
 cy.device = 'CPU'
 cy.samples = args.samples
+cy.use_adaptive_sampling = False
 cy.use_denoising = True
-cy.max_bounces = 2
-cy.transparent_max_bounces = 64
+cy.max_bounces = 1
+cy.transparent_max_bounces = 48
 W, H = 1920 * args.scale // 100, 1080 * args.scale // 100
 
 
-def setup(k, mode):
-    """Aim the camera and light the layers for layer k. Returns the camera distance."""
+def smooth(a, b, x):
+    u = min(1.0, max(0.0, (x - a) / (b - a)))
+    return u * u * (3 - 2 * u)
+
+
+def framing(k):
+    """Where the camera ends up for the card of layer k: target, offset direction, distance."""
+    h = LAYERS[k][2]
+    rr = float(radius(k, 0.0, 0.5)) if k < 6 else 2.4
+    d = max(2.1 * h, 3.1 * rr)
+    fw = 2 * d * math.tan(math.radians(19)) * 16 / 9
+    target = Vector((-0.27 * fw, 0, ZTOP[k] - h * 0.5 + (0.3 if k == 0 else -0.14 * h)))
+    if k == 2:
+        target.z -= 0.12 * h
+    if k == 6:  # look up at the page
+        target.z = ZTOP[6] - 1.75
+    off = {2: (-0.1, -0.8, 0.6), 6: (-0.06, -1.0, -0.14)}.get(k, (-0.12, -1.0, 0.2))
+    return target, Vector(off), d
+
+
+def pose(k, f):
+    """Set everything for frame f of the card for layer k."""
+    t = f / FPS
     h = LAYERS[k][2]
     zc = ZTOP[k] - h * (0.5 if k < 6 else 0.3)
-    if mode == 'wide':
-        target, d = Vector((1.5, 0, -6.9)), 27.0
-        cam.location = target + Vector((-3.0, -d, 3.2))
-    else:
-        rr = float(radius(k, 0.0, 0.5)) if k < 6 else 2.4
-        d = max(2.1 * h, 3.1 * rr)
-        fw = 2 * d * math.tan(math.radians(19)) * 16 / 9
-        target = Vector((-0.27 * fw, 0, zc + (0.3 if k == 0 else -0.14 * h)))
-        if k == 6:  # look up at the page
-            target.z = ZTOP[6] - 1.75
-        off = {2: (-0.1, -0.8, 0.6), 6: (-0.06, -1.0, -0.14)}.get(k, (-0.12, -1.0, 0.2))
-        if k == 2:
-            target.z -= 0.12 * h
-        cam.location = target + Vector(off) * d
+    target, off, d = framing(k)
+    e = smooth(0.0, 1.8, t)
+    d = d * (1.5 - 0.5 * e) * (1 - 0.035 * smooth(1.6, DUR, t))  # push in, then a slow drift
+    target = target + Vector((0, 0, 0.6 * h * (1 - e)))
+    cam.location = target + off * d
     cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    flick = 0.75 + 0.25 * math.sin(f * 2.3) if t < 0.5 else 1.0
     for ob, layer, base, thick in OBJS:
-        if mode == 'wide':
-            mult = 1.0 if layer is None else (1.7 if layer == k else (0.8 if layer < k else 0.45))
-        else:
-            mult = 1.5 if layer == k else 1.0
+        ob.hide_render = not (layer == k or layer == k + 1 or (layer is None and k == 0))
+        mult = 1.5 * smooth(0.0, 0.45, t) * flick if layer == k else smooth(0.3, 1.0, t)
         ob.color[3] = base * mult
         if thick is not None:
             ob.data.bevel_depth = 0.0011 * d * thick
-    s = 0.012 * d
-    marker.location = (0, 0, zc)
+    for obs, loc, rot0, spin, bob in ANIM:
+        for ob in obs:
+            ob.rotation_euler = tuple(rot0[i] + spin[i] * t for i in range(3))
+            ob.location = (loc[0], loc[1], loc[2] + bob * math.sin(t * 1.6))
+    u = min(1.0, t / 1.4)
+    zm = zc + (0.75 * h + 0.5) * (1 - u) ** 3  # the marker drops in from the layer above
+    s = 0.012 * d * (1 + 0.08 * math.sin(t * 8))
+    marker.location = (0, 0, zm)
     marker.scale = (s, s, s)
+    marker.rotation_euler = (0, 0, t * 2.0)
     halo.location, halo.scale = marker.location, marker.scale
     halo.data.bevel_depth = 0.0011 * d / s
     trail_cu.splines.clear()
-    z = 1.2
-    while z > zc + 3.5 * s:  # dashed path already travelled
+    z = ZTOP[k] + 2.5
+    while z > zm + 3.5 * s:  # dashed path already travelled
         sp = trail_cu.splines.new('POLY')
         sp.points.add(1)
         sp.points[0].co = (0, 0, z, 1)
-        sp.points[1].co = (0, 0, max(z - 0.014 * d, zc + 3.5 * s), 1)
+        sp.points[1].co = (0, 0, max(z - 0.014 * d, zm + 3.5 * s), 1)
         z -= 0.024 * d
     trail_cu.bevel_depth = 0.0012 * d
+    for ob in (marker, halo, trail, cam):
+        ob.keyframe_insert('location', frame=f)
+        ob.keyframe_insert('rotation_euler', frame=f)
     bpy.context.view_layer.update()
-    return d
 
 
-def render():
-    path = os.path.join(tempfile.gettempdir(), 'pit_concept.exr')
-    r.filepath = path
-    bpy.ops.render.render(write_still=True)
+def load(path):
     im = bpy.data.images.load(path)
     w, h = im.size
     px = np.empty(w * h * 4, dtype=np.float32)
@@ -721,6 +765,8 @@ def text_layer(items):
     """items: (x, y, text, font, tracking px, colour, gain). Returns linear RGB light."""
     out = np.zeros((H, W, 3), np.float32)
     for x, y, text, fnt, track, colr, gain in items:
+        if gain <= 0 or not text:
+            continue
         mask = Image.new('L', (W, H), 0)
         dr = ImageDraw.Draw(mask)
         for ch in text:
@@ -738,6 +784,11 @@ def pale(c, a):
     return tuple(x * (1 - a) + a for x in c)
 
 
+YY, XX = np.mgrid[0:H, 0:W].astype(np.float32)
+VIGNETTE = (1 - 0.55 * np.sqrt(((XX / W - 0.5) * 1.2) ** 2 + ((YY / H - 0.5) * 1.2) ** 2) ** 2.2)[:, :, None]
+SCAN = (1 - 0.1 * (YY.astype(np.int32) % 3 == 0))[:, :, None]
+
+
 def grade(img, glitch, seed):
     k = H / 1080.0
     small = cv2.resize(img, (W // 4, H // 4), interpolation=cv2.INTER_AREA)
@@ -750,7 +801,7 @@ def grade(img, glitch, seed):
     g = np.random.default_rng(seed)
     if glitch > 0.01:  # horizontal tearing
         for b in range(40):
-            if g.random() < 0.1 + 0.3 * glitch:
+            if g.random() < 0.06 + 0.3 * glitch:
                 y0, y1 = b * H // 40, (b + 1) * H // 40
                 img[y0:y1] = np.roll(img[y0:y1], int((g.random() - 0.5) * 0.09 * glitch * W), axis=1)
     ca = 0.0012 + 0.005 * glitch
@@ -758,62 +809,25 @@ def grade(img, glitch, seed):
     for ch, s in ((0, 1 + ca), (2, 1 - ca)):
         mat = np.array([[s, 0, (1 - s) * W / 2], [0, s, (1 - s) * H / 2]], dtype=np.float32)
         out[:, :, ch] = cv2.warpAffine(img[:, :, ch], mat, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    img = out
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    rr = np.sqrt(((xx / W - 0.5) * 1.2) ** 2 + ((yy / H - 0.5) * 1.2) ** 2)
-    img = img * (1 - 0.55 * rr ** 2.2)[:, :, None]
-    img = img * (1 - 0.1 * (yy.astype(np.int32) % 3 == 0))[:, :, None]  # scan lines
+    img = out * VIGNETTE * SCAN
     img = 1 - np.exp(-img * 1.15)
     lum = img.max(axis=2, keepdims=True)
     img = img + (lum - img) * (lum ** 8) * 0.35
     img = np.power(np.clip(img, 0, 1), 1 / 2.2)
-    img = img + (g.random((H, W, 1), dtype=np.float32) - 0.5) * (0.02 + 0.05 * glitch)
+    img = img + (g.random((H, W, 1), dtype=np.float32) - 0.5) * (0.02 + 0.04 * glitch)
     return (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
-def save(name, img):
-    os.makedirs(os.path.join(HERE, 'concept'), exist_ok=True)
-    cv2.imwrite(os.path.join(HERE, 'concept', name + '.png'), img[:, :, ::-1])
-    print('[concept] wrote', name, flush=True)
-
-
-def show(idx, k):
-    """Render only layer idx (None for everything)."""
-    for ob, layer, base, thick in OBJS:
-        ob.hide_render = idx is not None and not (layer == idx or (layer is None and idx == 0))
-    for ob in (marker, halo, trail):
-        ob.hide_render = idx is not None and idx != k
-
-
-def shot_wide(k):
-    show(None, k)
-    setup(k, 'wide')
-    img = render()
-    items = []
-    f_num, f_name = font('Orbitron-Black.otf', H * 0.026), font('Orbitron-Medium.otf', H * 0.026)
-    for j, L in enumerate(LAYERS):
-        x_edge = float(radius(j, 0.0, 0.5)) if j < 6 else 2.0
-        p = world_to_camera_view(scene, cam, Vector((x_edge + 0.7, 0, ZTOP[j] - L[2] * 0.5)))
-        x, y = max(p.x * W, 0.6 * W), (1 - p.y) * H - H * 0.016
-        gain = 1.5 if j == k else (0.55 if j < k else 0.3)
-        colr = pale(L[3], 0.35)
-        items.append((x, y, f'{j + 1:02d}', f_num, 2, colr, gain))
-        items.append((x + H * 0.06, y, L[0], f_name, 3, colr, gain))
-    items.append((W * 0.04, H * 0.88, 'DESCENT MAP', font('Orbitron-Medium.otf', H * 0.022), 6, pale(LAYERS[0][3], 0.3), 0.6))
-    items.append((W * 0.04, H * 0.92, f'CURRENT POSITION  //  LAYER {k + 1:02d}', font('Orbitron-Medium.otf', H * 0.016), 4, pale(LAYERS[k][3], 0.3), 0.5))
-    save(f'wide{k + 1}', grade(img + text_layer(items), 0.3 * LAYERS[k][4], k))
-
-
-def shot_card(k):
+def compose(k, f, img):
+    """Soften the next layer, add the type, grade. Returns uint8 RGB."""
     name, sub, h, colr, glitch = LAYERS[k]
-    setup(k, 'card')
-    show(k, k)
-    img = render()
-    if k < 6:  # the next layer down, out of focus
-        show(k + 1, k)
-        img = img + cv2.GaussianBlur(render(), (0, 0), H * 0.014) * 0.8
-    xx = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
-    img = img * (0.12 + 0.88 * np.clip((xx - 0.3) / 0.25, 0, 1) ** 1.5)  # quiet the left side for the type
+    t = f / FPS
+    if k < 6:  # the next layer down sits out of focus
+        yb = (1 - world_to_camera_view(scene, cam, Vector((0, 0, ZTOP[k + 1]))).y) * H
+        m = np.clip((YY - (yb - 0.03 * H)) / (0.09 * H), 0, 1)[:, :, None]
+        img = img * (1 - m) + cv2.GaussianBlur(img, (0, 0), H * 0.014) * m * 0.85
+    on = smooth(1.35, 1.8, t)
+    img = img * (1 - on * (0.88 - 0.88 * np.clip((XX / W - 0.3) / 0.25, 0, 1) ** 1.5))[:, :, None]  # quiet the left side for the type
     x0 = W * 0.075
     size = H * 0.15
     f_title = font('Orbitron-Black.otf', size)
@@ -822,29 +836,72 @@ def shot_card(k):
     if tw > wmax:
         size *= wmax / tw
         f_title = font('Orbitron-Black.otf', size)
+        tw = wmax
     y_title = H * 0.47 - size * 0.6
     f_small = font('Orbitron-Medium.otf', H * 0.034)
     f_sub = font('Orbitron-Medium.otf', H * 0.04)
-    bright = 0.55 if k == 5 else 1.0
+    bright = 0.6 if k == 5 else 1.0
+    n_title = int(np.clip((t - 1.65) / 0.22, 0, 1) * len(name) + 0.999) if t > 1.65 else 0
+    n_sub = int(np.clip((t - 2.15) * 34, 0, len(sub)))
+    hit = 1 + 1.6 * math.exp(-max(0.0, t - 1.87) * 7) if t > 1.65 else 0
     items = [
-        (x0, y_title - H * 0.075, f'LAYER {k + 1:02d}', f_small, H * 0.012, pale(colr, 0.45), 0.9 * bright),
-        (x0, y_title, name, f_title, size * 0.04, pale(colr, 0.3), 1.7 * bright),
-        (x0, y_title + size * 1.42, sub, f_sub, H * 0.004, pale(colr, 0.55), 0.8 * bright),
+        (x0, y_title - H * 0.075, f'LAYER {k + 1:02d}', f_small, H * 0.012, pale(colr, 0.45), 0.9 * bright * smooth(1.45, 1.6, t) * (0.6 + 0.4 * (f % 2) if t < 1.7 else 1)),
+        (x0, y_title, name[:n_title], f_title, size * 0.04, pale(colr, 0.3), 1.7 * bright * hit),
+        (x0, y_title + size * 1.42, sub[:n_sub], f_sub, H * 0.004, pale(colr, 0.55), 0.8 * bright),
     ]
     txt = text_layer(items)
     y_bar = int(y_title + size * 1.22)
-    txt[y_bar:y_bar + max(2, H // 300), int(x0):int(x0 + min(tw, wmax))] += np.array(pale(colr, 0.3), np.float32) * 1.2 * bright
-    g = np.random.default_rng(100 + k)
+    bar = int(tw * smooth(1.85, 2.15, t))
+    txt[y_bar:y_bar + max(2, H // 300), int(x0):int(x0) + bar] += np.array(pale(colr, 0.3), np.float32) * 1.2 * bright
     if k == 4:  # the type starts to double
-        txt = txt + 0.35 * np.roll(txt, (int(H * 0.008), int(W * 0.012)), axis=(0, 1))
+        g = np.random.default_rng(f // 2)
+        txt = txt + 0.35 * np.roll(txt, (int(H * 0.008 * g.uniform(0.3, 1.6)), int(W * 0.012 * g.uniform(-1.5, 1.5))), axis=(0, 1))
     if k == 5:  # and then starts to go missing
-        for _ in range(70):
+        g = np.random.default_rng(105)
+        for _ in range(int(80 * smooth(2.3, 3.5, t))):
             bw, bh = int(g.uniform(0.01, 0.07) * W), int(g.uniform(0.004, 0.03) * H)
             bx, by = int(g.uniform(0, 0.6) * W), int(g.uniform(0.3, 0.7) * H)
             txt[by:by + bh, bx:bx + bw] *= g.choice([0.0, 0.0, 0.25])
-    save(f'card{k + 1}', grade(img + txt, glitch, 50 + k))
+    burst = math.exp(-abs(t - 1.75) * 9) + smooth(DUR - 0.3, DUR - 0.05, t)
+    fade = smooth(0.0, 0.2, t) * (1 - smooth(DUR - 0.22, DUR, t))
+    wob = 0.6 + 0.4 * math.sin(f * 1.7) * math.sin(f * 0.31)
+    return grade((img + txt) * fade, glitch * wob + 0.5 * burst, 1000 * k + f)
 
 
-shots = [s for s in args.only.split(',') if s] or [f'card{i}' for i in range(1, 8)]
-for s in shots:
-    (shot_wide if s.startswith('wide') else shot_card)(int(s[-1]) - 1)
+cards = [int(x) - 1 for x in args.cards.split(',')]
+frames = [int(x) for x in args.frames.split(',')] if args.frames else list(range(NF))
+os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)
+for k in cards:
+    exr = os.path.join(HERE, 'out', 'exr', f'card{k + 1}')
+    os.makedirs(exr, exist_ok=True)
+    for f in frames:  # render what is missing
+        path = os.path.join(exr, f'f{f:04d}.exr')
+        if os.path.exists(path) and not args.force:
+            continue
+        for g in (f - 1, f + 1, f):  # neighbours first, for motion blur
+            pose(k, g)
+        scene.frame_set(f)
+        pose(k, f)
+        r.filepath = path
+        bpy.ops.render.render(write_still=True)
+        print(f'[cards] card {k + 1} frame {f} rendered', flush=True)
+    if args.render_only:
+        continue
+    slug = f'layer{k + 1}_{LAYERS[k][0].lower()}'
+    if args.frames:  # stills for checking
+        os.makedirs(os.path.join(HERE, 'out', 'stills'), exist_ok=True)
+        for f in frames:
+            pose(k, f)
+            img = compose(k, f, load(os.path.join(exr, f'f{f:04d}.exr')))
+            cv2.imwrite(os.path.join(HERE, 'out', 'stills', f'{slug}_f{f:04d}.png'), img[:, :, ::-1])
+        continue
+    cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+           '-vf', 'crop=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p',
+           '-movflags', '+faststart', os.path.join(HERE, 'out', slug + ('' if args.scale == 100 else f'_{H}p') + '.mp4')]
+    ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    for f in frames:
+        pose(k, f)
+        ff.stdin.write(compose(k, f, load(os.path.join(exr, f'f{f:04d}.exr'))).tobytes())
+    ff.stdin.close()
+    ff.wait()
+    print(f'[cards] wrote {slug}', flush=True)
