@@ -196,7 +196,7 @@ for k, (name, sub, h, colr, _) in enumerate(LAYERS):
     add_lines(f'L{k + 1}verts', verts, colr, 0.14, k, 0.6)
     add_lines(f'L{k + 1}edges', edges, colr, 1.2, k, 1.5)
 
-    if k == 6:  # the bottom opens into light
+    if False:
         rays = []
         for th in np.linspace(0, PI, 21):
             for el in (0.25, 0.6, 1.0, 1.35):
@@ -277,7 +277,7 @@ def crane(h, jib, drop):
     return lines
 
 
-def figure(s=0.14):
+def figure(s=0.26):
     return [A((-0.25 * s, 0, 0), (0, 0, 0.72 * s), (0.25 * s, 0, 0), (-0.25 * s, 0, 0))] + xf([circle(0.16 * s, 8)], at=(0, 0, 0.9 * s), rx=PI / 2)
 
 
@@ -306,9 +306,9 @@ def island(r):
     rr = r * (0.75 + 0.35 * rng.random(n))
     rr = np.append(rr, rr[0])
     top = np.stack([rr * np.cos(a), rr * np.sin(a), 0 * a], -1)
-    mid = top * 0.55 + [0, 0, -0.55 * r]
-    tip = A(0.1 * r, 0, -1.1 * r)
-    return [top, mid] + [A(top[i], mid[i], tip) for i in range(n)]
+    mid = top * 0.85 + [0, 0, -0.16 * r]
+    low = top * 0.4 + [0, 0, -0.42 * r]
+    return [top, mid, low] + [A(top[i], mid[i], low[i]) for i in range(n)]
 
 
 def stalactite(r, length):
@@ -391,128 +391,151 @@ def ladder(top, length, w=0.06):
 
 
 D = [[] for _ in range(7)]   # supporting detail
+BG = [[] for _ in range(7)]  # dim background detail
 MK = [[] for _ in range(7)]  # the landmark of each layer
+SF = [[] for _ in range(7)]  # faintly filled faces, so landmarks read as solid
 zc = [ZTOP[k] - LAYERS[k][2] * 0.5 for k in range(7)]
 
+
+def box_faces(sx, sy, sz):
+    b = box(sx, sy, sz)
+    lo, hi = b[0][:4], b[1][:4]
+    return [lo, hi] + [np.array([lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]]) for i in range(4)]
+
+
+def tent_faces(s):
+    w, l, h = s, s * 1.4, s * 0.8
+    return [A((-w, -l, 0), (0, -l, h), (0, l, h), (-w, l, 0)), A((w, -l, 0), (0, -l, h), (0, l, h), (w, l, 0)), A((-w, -l, 0), (0, -l, h), (w, -l, 0))]
+
+
 # 1 curiosity: the rim camp
-MK[0] += xf(crane(1.25, 3.0, 1.75), at=(-3.0, 0.15, 0))
-for x, y, rz in ((3.2, 0.6, 0.3), (4.1, 1.5, -0.4), (3.0, 2.0, 1.2), (-4.2, 1.0, 0.5)):
-    D[0] += xf(tent(0.32), at=(x, y, 0), rz=rz)
-D[0] += [A((5.0, 0.5, 0), (5.0, 0.5, 1.5))] + [A((5.0 - w, 0.5, z), (5.0 + w, 0.5, z)) for z, w in ((1.0, 0.22), (1.2, 0.15), (1.38, 0.09))]
-D[0] += [A((5.0, 0.5, 1.1), (5.6, 0.9, 0)), A((5.0, 0.5, 1.1), (4.5, 1.0, 0))]
-for x, y in ((-3.5, 0.5), (-3.75, 0.75), (-3.55, 0.6)):
-    D[0] += xf(box(0.22, 0.22, 0.2), at=(x, y, 0 if y != 0.6 else 0.2), rz=x)
-for x, y in ((3.7, 0.3), (2.8, 1.2), (-3.3, 1.2)):
+cr = dict(at=(-3.0, 0.15, 0))
+MK[0] += xf(crane(1.25, 3.0, 1.75), **cr)
+SF[0] += xf([A((-.1, -.1, 0), (.1, -.1, 0), (.1, -.1, 1.25), (-.1, -.1, 1.25))], **cr)
+SF[0] += xf(xf([A((-.06, -.06, 0), (.06, -.06, 0), (.06, -.06, 3.5), (-.06, -.06, 3.5))], at=(-0.5, 0, 1.25), ry=PI / 2), **cr)
+for x, y, rz in ((3.3, 0.7, 0.3), (4.6, 1.6, -0.4), (-4.3, 1.0, 0.5)):
+    D[0] += xf(tent(0.5), at=(x, y, 0), rz=rz)
+    SF[0] += xf(tent_faces(0.5), at=(x, y, 0), rz=rz)
+D[0] += [A((5.6, 0.5, 0), (5.6, 0.5, 1.7))] + [A((5.6 - w, 0.5, z), (5.6 + w, 0.5, z)) for z, w in ((1.15, 0.26), (1.38, 0.18), (1.58, 0.1))]
+D[0] += [A((5.6, 0.5, 1.2), (6.3, 0.9, 0)), A((5.6, 0.5, 1.2), (5.0, 1.0, 0))]
+for x, y, z in ((-3.6, 0.5, 0), (-3.95, 0.7, 0), (-3.7, 0.6, 0.3)):
+    D[0] += xf(box(0.32, 0.32, 0.3), at=(x, y, z), rz=x)
+    SF[0] += xf(box_faces(0.32, 0.32, 0.3), at=(x, y, z), rz=x)
+for x, y in ((3.95, 0.3), (-3.25, 0.9)):
     D[0] += xf(figure(), at=(x, y, 0))
-D[0] += ledge(0, 0.45, 0.2, 1.25, 0.45) + ledge(0, 0.85, 1.35, 2.85, 0.5)
-D[0] += stairs(ow(0, 1.25, 0.45, 0.25), ow(0, 1.45, 0.85, 0.25), 8)
-D[0] += stairs(ow(0, 2.85, 0.85, 0.25), ow(0, 3.0, 1.15, 0.3), 6)
-D[0] += ladder(ow(0, 0.6, 0.0, 0.05), 0.68) + ladder(ow(0, 2.2, 0.0, 0.05), 1.27)
-D[0] += xf(desk(0.36), at=ow(0, 2.1, 0.85, 0.27), rz=0.25)
-D[0] += xf(figure(), at=ow(0, 1.75, 0.85, 0.28)) + xf(figure(), at=ow(0, 0.7, 0.45, 0.25))
-for th in (0.5, 0.9):
-    D[0] += xf(box(0.16, 0.16, 0.14), at=ow(0, th, 0.45, 0.22), rz=th)
+D[0] += ledge(0, 0.45, 0.2, 1.25, 0.5) + ledge(0, 0.85, 1.35, 2.85, 0.6)
+D[0] += stairs(ow(0, 1.25, 0.45, 0.25), ow(0, 1.45, 0.85, 0.25), 6)
+D[0] += ladder(ow(0, 0.6, 0.0, 0.05), 0.68, 0.09) + ladder(ow(0, 2.3, 0.0, 0.05), 1.27, 0.09)
+dk0 = dict(at=ow(0, 2.05, 0.85, 0.3), rz=0.25)
+MK[0] += xf(desk(0.55), **dk0)
+SF[0] += xf(box_faces(0.55, 0.3, 0.275), **dk0)
+D[0] += xf(figure(), at=ow(0, 1.7, 0.85, 0.3)) + xf(figure(), at=ow(0, 0.7, 0.45, 0.25))
 
 # 2 delusion: a pleasant garden that makes no sense
 D[1] += ledge(1, 0.38, 0.25, 1.35, 0.5, False) + ledge(1, 0.74, 1.6, 2.9, 0.55, False)
-for th, ins, s in ((0.4, 0.2, 0.36), (0.75, 0.3, 0.28), (1.1, 0.22, 0.4)):
+for th, ins, s in ((0.45, 0.22, 0.55), (1.05, 0.25, 0.65)):
     D[1] += xf(tree(s), at=ow(1, th, 0.38, ins))
-    D[1] += xf(tree(s * 0.9), at=ow(1, th + 0.1, 0.38, ins + 0.05) - [0, 0, 0.02], rx=PI)  # and the same trees hanging underneath
-for th, ins, s, tilt in ((1.8, 0.25, 0.34, 0.0), (2.3, 0.3, 0.3, 0.0), (2.7, 0.25, 0.36, PI / 2)):
-    D[1] += xf(tree(s), at=ow(1, th, 0.74, ins) + [0, 0, 0.1 if tilt else 0], ry=tilt)
-for dx in (-0.06, 0.0, 0.06):  # a waterfall running upward
+    D[1] += xf(tree(s * 0.9), at=ow(1, th + 0.12, 0.38, ins + 0.05) - [0, 0, 0.02], rx=PI)  # and the same trees hanging underneath
+D[1] += xf(tree(0.55), at=ow(1, 1.85, 0.74, 0.28)) + xf(tree(0.55), at=ow(1, 2.7, 0.74, 0.25) + [0, 0, 0.15], ry=PI / 2)
+for dx in (-0.07, 0.0, 0.07):  # a waterfall running upward
     u = np.linspace(0.98, 0.05, 30)
     p = np.array([ow(1, 1.48 + dx, x, 0.06) for x in u])
     p[:, 0] += 0.015 * np.sin(u * 40 + dx * 50)
     D[1].append(p)
-for u in np.arange(0.15, 0.95, 0.13):
+for u in np.arange(0.15, 0.95, 0.16):
     c = ow(1, 1.48, u, 0.1)
-    D[1].append(A(c + [-0.09, 0, -0.07], c, c + [0.09, 0, -0.07]))
+    D[1].append(A(c + [-0.13, 0, -0.1], c, c + [0.13, 0, -0.1]))
 loop = []
 for i in range(4):  # a staircase that always climbs and joins its own start
-    a = A(*[(-1, -1), (1, -1), (1, 1), (-1, 1)][i], 0) * 0.42
-    b = A(*[(1, -1), (1, 1), (-1, 1), (-1, -1)][i], 0) * 0.42
-    for j in range(6):
-        p, q = a + (b - a) * j / 6, a + (b - a) * (j + 1) / 6
-        loop += [p + [0, 0, 0.0], p + [0, 0, 0.07], q + [0, 0, 0.07]]
+    a = A(*[(-1, -1), (1, -1), (1, 1), (-1, 1)][i], 0) * 0.7
+    b = A(*[(1, -1), (1, 1), (-1, 1), (-1, -1)][i], 0) * 0.7
+    for j in range(5):
+        p, q = a + (b - a) * j / 5, a + (b - a) * (j + 1) / 5
+        loop += [p + [0, 0, 0.0], p + [0, 0, 0.1], q + [0, 0, 0.1]]
 loop.append(loop[0])
-inner = [p * [0.62, 0.62, 1] for p in loop]
-MK[1] += xf([np.array(loop), np.array(inner)] + [A(loop[i], inner[i]) for i in range(0, len(loop), 3)], at=(0.85, 0.75, zc[1] + 0.05), rx=-0.75, rz=0.5)
+inner = [p * [0.6, 0.6, 1] for p in loop]
+lp = dict(at=(-1.0, 0.55, zc[1] + 0.3), rx=-0.8, rz=0.5)
+MK[1] += xf([np.array(loop), np.array(inner)] + [A(loop[i], inner[i]) for i in range(0, len(loop), 3)], **lp)
+SF[1] += xf([np.array([loop[i], loop[i + 1], inner[i + 1], inner[i]]) for i in range(len(loop) - 1)], **lp)
 D[1] += bridge(ow(1, 0.8, 0.38, 0.5), ow(1, 2.35, 0.38, 0.02), 0.12)  # a bridge to a blank wall
-for th, u, ins in ((0.55, 0.38, 0.4), (2.05, 0.74, 0.42), (2.5, 0.74, 0.2)):
-    D[1] += xf(arch(0.2, 0.36), at=ow(1, th, u, ins), rz=th - PI / 2)
-D[1] += xf(arch(0.22, 0.4), at=(-0.9, 0.4, zc[1] + 0.35), rz=0.4, ry=0.5)  # a door in mid air
-D[1] += xf(tent(0.26), at=ow(1, 2.15, 0.74, 0.3) + [0, 0, 0.26], ry=PI / 2)  # the camp again, slightly wrong
-D[1] += xf(tent(0.26), at=ow(1, 0.95, 0.38, 0.3) - [0, 0, 0.03], rx=PI)
-D[1] += xf(figure(), at=ow(1, 1.95, 0.74, 0.35)) + xf(figure(), at=ow(1, 0.6, 0.38, 0.3) - [0, 0, 0.03], rx=PI)
-D[1] += ladder(ow(1, 3.0, 0.0, 0.08), 1.2) + ladder(ow(1, 2.85, 0.74, 0.5), 0.5)
+for th, u, ins in ((0.7, 0.38, 0.4), (2.25, 0.74, 0.4)):
+    D[1] += xf(arch(0.3, 0.55), at=ow(1, th, u, ins), rz=th - PI / 2)
+D[1] += xf(arch(0.3, 0.55), at=(0.5, 1.0, zc[1] - 0.55), rz=0.4, ry=0.5)  # a door in mid air
+D[1] += xf(tent(0.38), at=ow(1, 0.95, 0.38, 0.3) - [0, 0, 0.03], rx=PI)  # the camp again, upside down
+D[1] += xf(figure(), at=ow(1, 2.05, 0.74, 0.35)) + xf(figure(), at=ow(1, 0.6, 0.38, 0.3) - [0, 0, 0.03], rx=PI)
+D[1] += ladder(ow(1, 3.0, 0.0, 0.08), 1.2, 0.09)
 
 # 3 vertigo: the great drop
-ISL = [(-2.0, 0.9, 0.36, 0.5), (1.9, 1.2, 0.46, 0.6), (-1.0, 1.9, 0.6, 0.42), (1.0, 0.7, 0.72, 0.36), (-2.5, 0.5, 0.64, 0.3), (2.6, 0.5, 0.3, 0.32)]
+ISL = [(-2.0, 0.9, 0.36, 0.62), (1.9, 1.2, 0.46, 0.75), (-0.9, 1.9, 0.6, 0.5), (1.0, 0.7, 0.72, 0.45), (-2.5, 0.5, 0.66, 0.38), (2.6, 0.5, 0.3, 0.4)]
 ipos = [A(x, y, ZTOP[2] - 3.0 * u) for x, y, u, r in ISL]
 for p, (_, _, _, r) in zip(ipos, ISL):
-    D[2] += xf(island(r), at=p)
+    isl = xf(island(r), at=p)
+    D[2] += isl
+    SF[2].append(isl[0][:-1])
 for i, j in ((0, 2), (2, 3), (1, 3), (0, 4), (1, 5)):
     d = ipos[j] - ipos[i]
     d /= np.linalg.norm(d)
     D[2] += bridge(ipos[i] + d * ISL[i][3] * 0.8, ipos[j] - d * ISL[j][3] * 0.8, 0.22)
-D[2] += xf(figure(), at=ipos[0]) + xf(tent(0.18), at=ipos[1] + [0.1, 0, 0]) + xf(tree(0.3), at=ipos[2])
-for th, rr, ln in ((0.3, 2.3, 0.9), (0.8, 2.5, 0.6), (1.25, 2.0, 1.2), (1.7, 2.6, 0.7), (2.2, 2.2, 1.0), (2.75, 2.5, 0.75), (1.5, 1.2, 0.5), (0.5, 1.4, 0.45)):
-    D[2] += xf(stalactite(0.2 + ln * 0.12, ln), at=(rr * math.cos(th), rr * math.sin(th), ZTOP[2] - 0.12))
+D[2] += xf(figure(), at=ipos[0] + [0.15, 0, 0]) + xf(tree(0.5), at=ipos[0] - [0.2, 0, 0]) + xf(tent(0.3), at=ipos[1] + [0.1, 0, 0], rz=0.5)
+D[2] += xf(figure(), at=ipos[1] - [0.35, 0, 0]) + xf(tree(0.55), at=ipos[2]) + xf(figure(), at=ipos[3]) + xf(tree(0.35), at=ipos[4]) + xf(box(0.2, 0.2, 0.2), at=ipos[5])
+for th, rr, ln in ((0.25, 2.6, 1.0), (0.85, 2.7, 0.6), (2.3, 2.7, 0.9), (2.9, 2.5, 0.65)):
+    BG[2] += xf(stalactite(0.2 + ln * 0.12, ln), at=(rr * math.cos(th), rr * math.sin(th), ZTOP[2] - 0.12))
 for i, z in enumerate(np.arange(ZTOP[2] + 0.1, ZTOP[3] - 0.1, -0.13)):  # the one cable down the middle
     MK[2] += xf([circle(0.055, 8) * [0.6, 1, 1]], at=(0, 0, z), rx=PI / 2, rz=PI / 2 * (i % 2))
-MK[2] += [circle(0.38, 20) + [0, 0, zc[2] - 0.22], circle(0.38, 20) + [0, 0, zc[2] - 0.08]]
-MK[2] += [A((0.38 * math.cos(t), 0.38 * math.sin(t), zc[2] - 0.22), (0.38 * math.cos(t), 0.38 * math.sin(t), zc[2] - 0.08)) for t in np.arange(8) * PI / 4]
+MK[2] += [circle(0.42, 20) + [0, 0, zc[2] - 0.24], circle(0.42, 20) + [0, 0, zc[2] - 0.08]]
+MK[2] += [A((0.42 * math.cos(t), 0.42 * math.sin(t), zc[2] - 0.24), (0.42 * math.cos(t), 0.42 * math.sin(t), zc[2] - 0.08)) for t in np.arange(8) * PI / 4]
+SF[2].append(circle(0.42, 20)[:-1] + [0, 0, zc[2] - 0.24])
 for _ in range(40):  # tiny lights far below
     t, rr = rng.uniform(0, PI), rng.uniform(0.3, 2.3)
     p = A(rr * math.cos(t), rr * math.sin(t), ZTOP[2] - 3.0 * rng.uniform(0.82, 0.97))
-    D[2] += [A(p - [0.03, 0, 0], p + [0.03, 0, 0]), A(p - [0, 0, 0.03], p + [0, 0, 0.03])]
+    BG[2] += [A(p - [0.03, 0, 0], p + [0.03, 0, 0]), A(p - [0, 0, 0.03], p + [0, 0, 0.03])]
 
 # 4 obsession: the archive
 us4 = np.linspace(0, 1, 30)
 for i in range(29):  # every shelf is full
     for th in rng.uniform(0.03, PI - 0.03, 22):
-        D[3].append(A(ow(3, th, us4[i + 1], 0.02), ow(3, th, us4[i + 1] - rng.uniform(0.5, 0.95) / 29, 0.02)))
+        BG[3].append(A(ow(3, th, us4[i + 1], 0.02), ow(3, th, us4[i + 1] - rng.uniform(0.5, 0.95) / 29, 0.02)))
 tt = np.linspace(0, 1, 400)
 hel = np.stack([1.2 * np.cos(tt * 7 * PI), 1.2 * np.abs(np.sin(tt * 7 * PI)), ZTOP[3] - 1.9 * tt], -1)  # stair going round the same shelves
-D[3] += [hel, hel * [0.86, 0.86, 1]] + [A(hel[i], hel[i] * [0.86, 0.86, 1]) for i in range(0, 400, 5)]
-dk = A(0.12, 0.2, zc[3] - 0.3)
-MK[3] += [circle(0.42, 20) + [0, 0, dk[2]]] + xf(desk(0.34), at=dk) + xf(figure(), at=dk + [-0.26, 0, 0])
-pins = [ow(3, rng.uniform(0.1, PI - 0.1), rng.uniform(0.05, 0.95), 0.03) for _ in range(26)]
+BG[3] += [hel, hel * [0.86, 0.86, 1]] + [A(hel[i], hel[i] * [0.86, 0.86, 1]) for i in range(0, 400, 5)]
+dk = A(0.15, 0.2, zc[3] - 0.38)
+MK[3] += [circle(0.5, 20) + [0, 0, dk[2]]] + xf(desk(0.5), at=dk) + xf(figure(), at=dk + [-0.4, 0, 0])
+SF[3] += xf(box_faces(0.5, 0.275, 0.25), at=dk) + [circle(0.5, 20)[:-1] + [0, 0, dk[2]]]
+pins = [ow(3, rng.uniform(0.1, PI - 0.1), rng.uniform(0.05, 0.95), 0.03) for _ in range(22)]
 for i, p in enumerate(pins):  # notes joined by string
-    D[3].append(A(p, pins[(i * 7 + 3) % 26]))
+    D[3].append(A(p, pins[(i * 7 + 3) % 22]))
     if i % 3 == 0:
-        D[3].append(A(p, dk + [0, 0, 0.3]))
+        D[3].append(A(p, dk + [0, 0, 0.45]))
 for th, u in ((0.5, 0.2), (1.2, 0.35), (2.0, 0.15), (2.6, 0.5), (0.9, 0.7), (2.2, 0.8)):
     D[3].append(np.array([ow(3, th + a, u + b, 0.04) for a, b in ((0, 0), (0.3, 0), (0.3, 0.12), (0, 0.12), (0, 0))]))
 
 # 5 mania: the engine
-for x, y, dz, rr, n in ((-0.85, 1.1, 0.35, 0.68, 14), (0.27, 1.1, 0.45, 0.45, 9), (0.35, 1.3, -0.72, 0.5, 10), (-1.15, 0.7, -0.6, 0.36, 8), (1.3, 0.9, -0.35, 0.3, 7)):
-    D[4] += xf(gear(rr, n), at=(x, y, zc[4] + dz), ry=rng.uniform(0, 1))
-MK[4] += xf(die(0.62), at=(0.95, 0.3, zc[4] + 0.12), rz=0.6, rx=0.5, ry=0.35)
-for x, y, dz in ((-0.6, 0.4, -0.2), (-1.3, 0.3, 0.55), (0.4, 0.5, 0.8)):
-    D[4] += xf(die(0.2), at=(x, y, zc[4] + dz), rz=x * 3, rx=dz * 4, ry=y)
+for x, y, dz, rr, n in ((-0.8, 1.25, 0.3, 0.8, 14), (0.5, 1.35, -0.55, 0.62, 11)):
+    BG[4] += xf(gear(rr, n), at=(x, y, zc[4] + dz), ry=rng.uniform(0, 1))
+di = dict(at=(0.85, 0.25, zc[4] + 0.12), rz=0.6, rx=0.5, ry=0.35)
+MK[4] += xf(die(1.0), **di)
+SF[4] += xf(xf(box_faces(1.0, 1.0, 1.0), at=(0, 0, -0.5)), **di)
 tips = []
-for _ in range(16):  # crystals bursting from the walls
+for _ in range(12):  # crystals bursting from the walls
     th, u = rng.uniform(0.1, PI - 0.1), rng.uniform(0.08, 0.92)
-    base = [ow(4, th + a, u + b, 0.05) for a, b in ((-0.07, 0), (0.07, 0), (0, 0.07), (-0.07, 0))]
-    tip = ow(4, th + rng.uniform(-0.2, 0.2), u + rng.uniform(-0.1, 0.1), rng.uniform(0.4, 0.9))
+    base = [ow(4, th + a, u + b, 0.05) for a, b in ((-0.09, 0), (0.09, 0), (0, 0.09), (-0.09, 0))]
+    tip = ow(4, th + rng.uniform(-0.2, 0.2), u + rng.uniform(-0.1, 0.1), rng.uniform(0.4, 0.8))
     tips.append(tip)
-    D[4] += [np.array(base)] + [A(b, tip) for b in base[:3]]
-for i in range(6):  # lightning between them
-    a, b = tips[i], tips[(i * 5 + 7) % 16]
+    BG[4] += [np.array(base)] + [A(b, tip) for b in base[:3]]
+for i in range(4):  # lightning between them
+    a, b = tips[i], tips[(i * 5 + 7) % 12]
     t = np.linspace(0, 1, 9)[:, None]
     p = a + (b - a) * t
     p[1:-1] += rng.normal(0, 0.09, (7, 3))
-    MK[4].append(p)
-for i in range(46):  # paper caught in the storm
-    t = i / 46
+    D[4].append(p)
+for i in range(18):  # paper caught in the storm
+    t = i / 18
     c = A(1.3 * (1 - 0.5 * t) * math.cos(t * 13), 0.2 + 0.9 * abs(math.sin(t * 13)), ZTOP[4] - 2.0 * (0.05 + 0.9 * t))
-    D[4] += xf([A((-0.05, 0, -0.07), (0.05, 0, -0.07), (0.05, 0, 0.07), (-0.05, 0, 0.07), (-0.05, 0, -0.07))], at=c, rz=rng.uniform(0, 6), rx=rng.uniform(0, 6))
-for x in (-1.5, -0.95, -0.2, 0.75, 1.45):  # numbers streaming up the walls
+    D[4] += xf([A((-0.08, 0, -0.11), (0.08, 0, -0.11), (0.08, 0, 0.11), (-0.08, 0, 0.11), (-0.08, 0, -0.11))], at=c, rz=rng.uniform(0, 6), rx=rng.uniform(0, 6))
+for x in (-1.5, -0.2, 1.45):  # numbers streaming up the walls
     y = math.sqrt(max(0.1, 1.7 ** 2 - x * x)) - 0.05
-    for j in range(13):
-        D[4] += xf(digit(int(rng.integers(0, 10)), 0.045), at=(x, y, ZTOP[4] - 0.15 - j * 0.14))
+    for j in range(11):
+        BG[4] += xf(digit(int(rng.integers(0, 10)), 0.06), at=(x, y, ZTOP[4] - 0.15 - j * 0.17))
 
 # 6 oblivion: the drowned dark
 zl = ZTOP[5] - 1.8 * 0.62
@@ -523,33 +546,45 @@ ruins = xf(crane(1.25, 1.6, 0.5), at=(-0.75, 0.55, zl - 0.55), ry=-0.45, rz=0.3)
 ruins += xf(gear(0.5, 10), at=(0.95, 0.75, zl - 0.05), ry=0.4)
 shelf = [A((-0.3, 0, z), (0.3, 0, z)) for z in np.arange(0, 0.85, 0.16)] + [A((x, 0, 0), (x, 0, 0.8)) for x in (-0.3, 0, 0.3)]
 ruins += xf(shelf, at=(0.25, 1.2, zl - 0.25), ry=0.35, rz=-0.3)
-ruins += xf(box(0.3, 0.3, 0.3), at=(-0.2, 0.9, zl - 0.12), ry=0.5, rz=0.4)
 D[5] += clip(ruins, zl)
-half = ledge(5, 0.28, 2.0, 2.9, 0.45, False)
-D[5] += half + xf(tent(0.24), at=ow(5, 2.5, 0.28, 0.25), rz=1.0) + xf(tent(0.24), at=ow(5, 2.2, 0.28, 0.25), rz=0.3, ry=0.5)
+D[5] += ledge(5, 0.28, 2.0, 2.9, 0.45, False) + xf(tent(0.36), at=ow(5, 2.45, 0.28, 0.25), rz=1.0)
 D[5] += [np.array(stairs(ow(5, 2.0, 0.28, 0.3), ow(5, 1.3, 0.5, 0.5), 9)[0][:11])]  # a stair that just stops
-D[5] += bridge(ow(5, 0.5, 0.2, 0.05), A(0.3, 0.5, ZTOP[5] - 0.45), 0.1)[:2]
 D[5] = broken(D[5], 0.8, 5, 12)
 MK[5] += lake
 
 # 7 transcendence: the other side
+PGC = A(0, 0.25, ZTOP[6] - 2.05)
 pg = [A((-0.5, 0, -0.7), (0.5, 0, -0.7), (0.5, 0, 0.7), (-0.5, 0, 0.7), (-0.5, 0, -0.7)), A((-0.36, 0, 0.5), (0.2, 0, 0.5)), A((-0.36, 0, 0.46), (0.2, 0, 0.46))]
 pg += [A((-0.36, 0, z), (-0.36 + w, 0, z)) for z, w in zip(np.arange(0.3, -0.56, -0.1), (0.72, 0.66, 0.72, 0.5, 0.72, 0.7, 0.6, 0.72, 0.35))]
-MK[6] += xf(pg, at=(0, 0.25, ZTOP[6] - 1.55), rz=0.22, rx=-0.4)
-for rr in (0.95, 1.25):
-    D[6] += xf([circle(rr, 48)], at=(0, 0.25, ZTOP[6] - 1.55), rx=PI / 2)
-for rr in (3.5, 5.5, 8.0, 11.0):  # a horizon on the far side
-    D[6] += [circle(rr, 90, 0, PI) + [0, 0, ZTOP[6] - 2.9]]
+MK[6] += xf(pg, at=PGC, rz=0.1, s=1.4)
+SF[6] += xf([pg[0][:4]], at=PGC, rz=0.1, s=1.4) * 2
+for rr in (1.6, 2.0):
+    D[6] += xf([circle(rr, 60)], at=PGC, rx=PI / 2)
+for rr in (4.5, 6.5, 9.0, 12.0):  # a horizon on the far side
+    BG[6] += [circle(rr, 90, 0, PI) + [0, 0, ZTOP[6] - 3.6]]
 for i in range(24):
-    t = PI * (i + 0.5) / 24
-    for rr in (2.2, 3.1):
-        p = A(rr * math.cos(t), 0.25, ZTOP[6] - 1.55 + rr * math.sin(t) * (1 if i % 2 else -1) * 0.75)
-        D[6] += [A(p - [0.05, 0, 0], p + [0.05, 0, 0]), A(p - [0, 0, 0.05], p + [0, 0, 0.05])]
+    t = 2 * PI * (i + 0.5) / 24
+    for rr in (2.6, 3.4):
+        p = PGC + [rr * math.cos(t), 0, rr * math.sin(t)]
+        BG[6] += [A(p - [0.05, 0, 0], p + [0.05, 0, 0]), A(p - [0, 0, 0.05], p + [0, 0, 0.05])]
 
+MAT_SOLID = additive_mat('solid', 1.0)
 for k in range(7):
     c = LAYERS[k][3]
-    add_lines(f'L{k + 1}detail', D[k], tuple(x * 0.85 + 0.15 for x in c), 0.75, k, 0.6)
-    add_lines(f'L{k + 1}mark', MK[k], tuple(x * 0.55 + 0.45 for x in c), 1.4, k, 0.85)
+    add_lines(f'L{k + 1}bg', BG[k], c, 0.28, k, 0.5)
+    add_lines(f'L{k + 1}detail', D[k], tuple(x * 0.85 + 0.15 for x in c), 0.75, k, 0.7)
+    add_lines(f'L{k + 1}mark', MK[k], tuple(x * 0.55 + 0.45 for x in c), 1.5, k, 1.0)
+    if SF[k]:
+        bm = bmesh.new()
+        for f in SF[k]:
+            bm.faces.new([bm.verts.new(tuple(p)) for p in f])
+        me = bpy.data.meshes.new(f'L{k + 1}solid')
+        bm.to_mesh(me)
+        bm.free()
+        me.materials.append(MAT_SOLID)
+        ob = add_obj(f'L{k + 1}solid', me)
+        ob.color = (*c, 0.2)
+        OBJS.append((ob, k, 0.2, None))
 
 # the ground around it: strata on the cut face, and the surface behind
 XS = np.linspace(0, 1, 90)
@@ -632,7 +667,12 @@ def setup(k, mode):
         d = max(2.1 * h, 3.1 * rr)
         fw = 2 * d * math.tan(math.radians(19)) * 16 / 9
         target = Vector((-0.27 * fw, 0, zc + (0.3 if k == 0 else -0.14 * h)))
-        cam.location = target + Vector((-0.12 * d, -d, 0.2 * d))
+        if k == 6:  # look up at the page
+            target.z = ZTOP[6] - 1.75
+        off = {2: (-0.1, -0.8, 0.6), 6: (-0.06, -1.0, -0.14)}.get(k, (-0.12, -1.0, 0.2))
+        if k == 2:
+            target.z -= 0.12 * h
+        cam.location = target + Vector(off) * d
     cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
     for ob, layer, base, thick in OBJS:
         if mode == 'wide':
