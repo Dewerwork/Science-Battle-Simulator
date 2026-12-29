@@ -94,6 +94,9 @@ public:
 
     ArmyAI& ai(int side) { return ai_[size_t(side)]; }
     std::ostream* trace = nullptr;     // play-by-play
+    // Called when a unit starts something, before any dice of it are rolled: "activate", "shoot",
+    // "fight", "strike_back", "morale", "cast" or "dangerous", the unit, and the enemy it is aimed at (or -1).
+    std::function<void(const char*, int, int)> doing;
     std::function<void(const ArmyState&, size_t)> watch;   // called after every activation with who acted
     bool terrain = true;
     const Table* table = nullptr;      // play on this table, with army 0 at the edge y = 0, not on a random one
@@ -170,6 +173,9 @@ private:
         std::string out = std::string(f.side ? "B" : "A") + std::to_string(f.kit->entry) + " " + std::string(f.kit->body.name.view());
         if (f.kit->part_count > 1) out += " + " + std::string(f.part(1).unit->name.view());
         return out;
+    }
+    void act(const char* what, size_t i, int foe = -1) {
+        if (doing) doing(what, int(i), foe);
     }
     template <class... A> void say(const A&... parts) {
         if (!trace) return;
@@ -713,6 +719,7 @@ private:
         auto& f = at(i);
         f.done = true;
         acting_ = int(i);
+        act("activate", i);
         for (auto& unit : units()) {
             unit.state.scourge = 0;
             unit.state.shot = unit.fought = unit.crossed = false;
@@ -1028,6 +1035,7 @@ private:
 
     // One die for each wound it would take to destroy the unit; every 1 is a wound.
     void dangerous(size_t i, size_t by) {
+        act("dangerous", i);
         const u32 dice = u32(at(i).left);
         const u32 ones = dice - dice_.roll_d6_target(dice, 2);
         if (ones) say(name(i), " takes ", ones, " wounds from dangerous terrain");
@@ -1069,6 +1077,7 @@ private:
     // A Morale Test forced by a special rule.
     bool passes_test(size_t i) {
         auto& f = at(i);
+        act("morale", i);
         ready_for_morale(f);
         const bool passed = roll_morale_test(UnitView(&defender_unit(i, -1), &f.state), dice_, nullptr, true);
         use_up(i, 0);
@@ -1493,6 +1502,7 @@ private:
     }
     void cast_as(size_t i, int p, int c, int target) {
         auto& f = at(i);
+        act("cast", i);
         const Unit* caster = f.part(p).unit;
         f.state.spells_attempted = 0;
         const FactionSpellList* book = SpellRegistry::instance().get_faction_spells(caster->faction.view());
@@ -1878,6 +1888,7 @@ private:
 
     void shoot_at(size_t i, size_t y, u32 weapons, const Aim& aim, bool moved, bool rushed) {
         auto &f = at(i), &g = at(y);
+        act("shoot", i, int(y));
         const int d = aim.d;
         take_spell_marks(i, y, false);
         read_ground(f);
@@ -2176,6 +2187,7 @@ private:
             own |= USE_ATTACK | USE_MELEE | USE_CHARGE | slay;
             theirs |= USE_ATTACKED | USE_TARGETED | guarded_d;
             mine.struck = true;
+            act("fight", a, int(d));
             strikes(a, d, [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) {
                 const CombatResult r = combat_.resolve_melee_phased(x, y, true, brace, filter, inches, impact_done, step, &volley);
                 brace = r.brace_left;
@@ -2189,6 +2201,7 @@ private:
             back_theirs |= USE_ATTACKED | guarded_a;
             if (!foes.struck) take_spell_marks(d, a, true);       // a marked charger is easier to hit, too
             foes.struck = true;
+            act("strike_back", d, int(a));
             strikes(d, a, [&](UnitView x, UnitView y, u8 step, RegistryCombatResolver::Volley& volley) { return combat_.resolve_melee_phased(x, y, false, 0, filter, 0, false, step, &volley); }, &foes.own);
             answers();
         };

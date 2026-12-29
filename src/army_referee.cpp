@@ -14,6 +14,7 @@
 //   {"t":"setup"...}   the table and the units, once
 //   {"t":"state"...}   where everything is, before every question
 //   {"t":"say"...}     what happened, in words
+//   {"t":"act","what":"shoot","unit":3,"foe":9}   a unit starts something, before its dice (foe -1: none)
 //   {"t":"roll","n":3,"why":"hit","need":4}     answer: dice 2 4 6
 //   {"t":"ask","what":"deploy_unit","side":0,"units":[..]}                   answer: unit 3
 //   {"t":"ask","what":"activate_unit","side":0,"units":[..],"delay":[..]}    answer: unit 3 | delay 3
@@ -459,6 +460,9 @@ int run(int argc, char** argv) {
             std::ostream told(&telling);
             battle.trace = &told;
             battle.watch = [&](const ArmyState&, size_t) { answers.mark(); };
+            battle.doing = [&](const char* what, int unit, int foe) {
+                answers.tell("{\"t\":\"act\",\"what\":\"" + std::string(what) + "\",\"unit\":" + std::to_string(unit) + ",\"foe\":" + std::to_string(foe) + "}");
+            };
             answers.show = [&] { std::cout << state_json(battle.state()) << std::endl; };
             const auto result = battle.play();
             answers.show = nullptr;

@@ -53,6 +53,11 @@ The numbers at the top of the script place the 72" x 48" play area on the table:
 The panel in the lower right shows the round, who holds the objectives, what the script is
 waiting for and the last lines of the log.
 
+A card at the top of the screen says what is going on: whose unit acts, what it does and to
+whom, who rolls which dice and for what, and how it ended. On the table an arrow shows each
+move of the acting unit (blue for yours, orange for the AI's), a yellow arrow a shot and a
+red one a melee attack, and the two units light up.
+
 - **Choosing a unit or a spot:** ping it (Tab by default) with the pointer on a model or
   on the table.
 - **An activation:** ping your unit, press Hold, Advance, Rush or Charge, ping the spot or

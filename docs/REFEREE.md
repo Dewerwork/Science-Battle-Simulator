@@ -22,6 +22,7 @@ It writes one JSON object per line and reads one line for each question.
 | `{"t":"setup",...}` | the table and every unit with its number, once | |
 | `{"t":"state",...}` | where every unit is and how it is doing, before each question | |
 | `{"t":"say","text":...}` | what happened, in words | |
+| `{"t":"act","what":"shoot","unit":3,"foe":9}` | a unit starts something, before its dice are rolled: `activate`, `shoot`, `fight`, `strike_back`, `morale`, `cast` or `dangerous`; `foe` is -1 when it is aimed at nobody | |
 | `{"t":"roll","n":3,"why":"hit","need":4}` | roll three dice; each one that reaches 4 hits | `dice 2 4 6` |
 | `{"t":"ask","what":"deploy_unit","side":0,"units":[..]}` | which unit to deploy | `unit 3` |
 | `{"t":"ask","what":"deploy_spot","unit":3,"depth":12}` | where its middle goes | `at 30.5 6` |
