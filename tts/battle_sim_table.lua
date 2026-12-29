@@ -6,10 +6,10 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29"         -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29b"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
-SURFACE = 1.0                  -- height of the play area
+SURFACE = 1.0                  -- height of the play area: read from where the models stand
 DICE_AT = {x = 0, z = -32}     -- where dice are rolled: off the table, on army A's side
 GRAVEYARD = {x = 44, z = 0}    -- where removed models wait (they come back after an undo)
 MAX_DICE = 40                  -- dice on the table at once; bigger rolls come in several throws
@@ -30,11 +30,15 @@ function bs_question() return question end
 function bs_units() return units end
 
 -- ---------------------------------------------------------------- coordinates
+-- TURN is 1 when the player's army waits on the low-z side of the table and -1 when it
+-- waits on the other: the play area is then turned around its middle, so that the
+-- player's deployment zone is always the one nearest to the player's army.
+TURN = 1
 function world(x, y, up)
-    return {x = CENTER.x + x - 36, y = SURFACE + (up or 0), z = CENTER.z + y - 24}
+    return {x = CENTER.x + TURN * (x - 36), y = SURFACE + (up or 0), z = CENTER.z + TURN * (y - 24)}
 end
 function inches(p)
-    return p.x - CENTER.x + 36, p.z - CENTER.z + 24
+    return TURN * (p.x - CENTER.x) + 36, TURN * (p.z - CENTER.z) + 24
 end
 
 -- ---------------------------------------------------------------- the link
@@ -167,6 +171,13 @@ local function plain(name)
     return name:lower():gsub("^%s+", ""):gsub("%s+$", "")
 end
 
+local function army_tag(obj)
+    for _, tag in ipairs(obj.getTags()) do
+        if tag:sub(1, 17) == "OPRAFTTS_army_id_" then return tag end
+    end
+    return "none"
+end
+
 local function unit_tag(obj)
     for _, tag in ipairs(obj.getTags()) do
         if tag:sub(1, 17) == "OPRAFTTS_unit_id_" then return tag end
@@ -178,7 +189,7 @@ end
 -- Army A is the one on the low-z half of the table (or beside it).
 function read_armies()
     units, of_object = {}, {}
-    local found = {}                                   -- tag -> {models, name, side}
+    local found = {}                                   -- unit tag -> {models, names, army, z, y}
     for _, obj in ipairs(getObjects()) do
         local tag = unit_tag(obj)
         if tag then
@@ -186,39 +197,85 @@ function read_armies()
             if not group then
                 local memo = {}
                 pcall(function() memo = JSON.decode(obj.memo or "") or {} end)
-                group = {models = {}, name = plain(memo.unitName or obj.getName()), z = 0}
+                local name = plain(memo.unitName or obj.getName())
+                -- A unit with a name of its own is "Jimmy (Grunt Leader)": both names count.
+                group = {models = {}, names = {name}, army = army_tag(obj), z = 0, y = 1e9}
+                local inner = name:match("%(([^()]+)%)%s*$")
+                if inner then table.insert(group.names, (inner:gsub("^%s+", ""):gsub("%s+$", ""))) end
                 found[tag] = group
             end
             table.insert(group.models, obj)
-            group.z = group.z + obj.getPosition().z
+            local at = obj.getPosition()
+            group.z = group.z + at.z
+            group.y = math.min(group.y, at.y)
         end
     end
-    local free = {}
-    for _, group in pairs(found) do
-        group.side = (group.z / #group.models) < CENTER.z and 0 or 1
-        table.insert(free, group)
+    local function named(group, name)
+        for _, n in ipairs(group.names) do if n == plain(name) then return true end end
+        return false
     end
-    local function take(side, name, count)
-        local best, best_gap = nil, 1e9
-        for k, group in ipairs(free) do
-            if group.side == side and group.name == plain(name) then
-                local gap = math.abs(#group.models - count)
-                if gap < best_gap then best, best_gap = k, gap end
+    -- Whose army an imported army is: the side whose list names more of its units. Where
+    -- the lists cannot tell (both sides play the same list), the low-z army is the player's.
+    local armies = {}                                  -- army tag -> {score = {side 0, side 1}, z, n}
+    for _, group in pairs(found) do
+        local army = armies[group.army] or {score = {0, 0}, z = 0, n = 0}
+        armies[group.army] = army
+        army.z, army.n = army.z + group.z, army.n + #group.models
+        for side = 0, 1 do
+            for _, u in ipairs(setup.units) do
+                if u.side == side and (named(group, u.name) or (u.hero and named(group, u.hero))) then
+                    army.score[side + 1] = army.score[side + 1] + 1
+                    break
+                end
             end
         end
-        return best and table.remove(free, best) or nil
     end
-    local missing = {}
+    local best = {}                                    -- side -> the army that fits it best
+    for tag, army in pairs(armies) do
+        local side = army.score[1] > army.score[2] and 0 or army.score[2] > army.score[1] and 1 or nil
+        if side == nil and army.score[1] > 0 then side = (army.z / army.n) < CENTER.z and 0 or 1 end
+        army.side = side
+        if side and (not best[side] or army.score[side + 1] > armies[best[side]].score[side + 1]) then best[side] = tag end
+    end
+    local free, lowest = {}, 1e9
+    for _, group in pairs(found) do
+        group.side = best[armies[group.army].side or -1] == group.army and armies[group.army].side or nil
+        if group.side then lowest = math.min(lowest, group.y) end
+        table.insert(free, group)
+    end
+    -- The table's height is where the models stand, and the play area is turned so that the
+    -- player's zone is on the side where the player's army waits.
+    if lowest < 1e9 then SURFACE = lowest end
+    local mine = best[PLAYER_SIDE] and armies[best[PLAYER_SIDE]]
+    if mine then TURN = ((mine.z / mine.n) < CENTER.z) == (PLAYER_SIDE == 0) and 1 or -1 end
+
+    -- The group for a unit: of its side, with one of the names, nearest in model count.
+    local function take(side, names, count, most)
+        local pick, pick_gap = nil, 1e9
+        for k, group in ipairs(free) do
+            local fits = false
+            for _, name in ipairs(names) do fits = fits or named(group, name) end
+            if group.side == side and fits and #group.models <= (most or 1e9) then
+                local gap = math.abs(#group.models - count)
+                if gap < pick_gap then pick, pick_gap = k, gap end
+            end
+        end
+        return pick and table.remove(free, pick) or nil
+    end
+    local missing, uneven = {}, {}
     for _, u in ipairs(setup.units) do
         local entry = {models = {}, lost = {}, name = u.name, side = u.side, names = {}}
-        local squad_models = u.models - (u.hero and 1 or 0)
-        local squad = take(u.side, u.name, squad_models)
-        if squad then for _, obj in ipairs(squad.models) do table.insert(entry.models, obj) end
-        else table.insert(missing, u.name) end
-        if u.hero then
-            local hero = take(u.side, u.hero, 1)
-            if hero then for _, obj in ipairs(hero.models) do table.insert(entry.models, obj) end
-            else table.insert(missing, u.hero) end
+        -- The importer keeps a Hero and the unit it joined as one unit, named after either.
+        local group = take(u.side, {u.name, u.hero}, u.models)
+        if group then
+            for _, obj in ipairs(group.models) do table.insert(entry.models, obj) end
+            if u.hero and #entry.models < u.models then
+                local rest = take(u.side, {named(group, u.name) and u.hero or u.name}, u.models - #entry.models, u.models - #entry.models)
+                if rest then for _, obj in ipairs(rest.models) do table.insert(entry.models, obj) end end
+            end
+            if #entry.models ~= u.models then table.insert(uneven, u.name .. " (" .. #entry.models .. " on the table, " .. u.models .. " in the list)") end
+        else
+            table.insert(missing, u.name)
         end
         for _, obj in ipairs(entry.models) do
             of_object[obj.getGUID()] = u.id
@@ -231,7 +288,11 @@ function read_armies()
     else
         say_local("[88ff88]Armies read: " .. #setup.units .. " units matched.")
     end
-    if #free > 0 then say_local("[ffaa44]" .. #free .. " imported units on the table are not in the lists.") end
+    if #uneven > 0 then say_local("[ffaa44]Other number of models than the list: " .. table.concat(uneven, "; ")) end
+    local strays = 0
+    for _, group in ipairs(free) do if group.side then strays = strays + 1 end end
+    if strays > 0 then say_local("[ffaa44]" .. strays .. " imported units of these armies are not in the lists.") end
+    draw_table()
 end
 
 -- ---------------------------------------------------------------- showing the state
@@ -280,9 +341,10 @@ function show_state(done)
                 for _, obj in ipairs(entry.models) do spacing = math.max(spacing, width_of(obj)) end
                 local spots = formation(#entry.models, spacing + 0.15)
                 local middle = world(u.x, u.y, 0.3)
-                local facing = entry.side == 0 and 0 or 180
+                local ahead = (entry.side == 0 and 1 or -1) * TURN      -- towards the enemy's edge
+                local facing = ahead == 1 and 0 or 180
                 for k, obj in ipairs(entry.models) do
-                    local to = {x = middle.x + spots[k].x, y = middle.y, z = middle.z + (entry.side == 0 and spots[k].z or -spots[k].z)}
+                    local to = {x = middle.x + spots[k].x, y = middle.y, z = middle.z + ahead * spots[k].z}
                     local at = obj.getPosition()
                     if math.abs(at.x - to.x) + math.abs(at.z - to.z) > 0.15 then
                         obj.setPositionSmooth(to, false, false)
@@ -366,7 +428,7 @@ function roll_dice(m, done)
             local row, col = math.floor((k - 1) / 8), (k - 1) % 8
             spawnObject({
                 type = "Die_6",
-                position = {x = CENTER.x + DICE_AT.x + (col - 3.5) * 1.3, y = SURFACE + 3 + row * 0.2, z = CENTER.z + DICE_AT.z - row * 1.3},
+                position = {x = CENTER.x + DICE_AT.x + (col - 3.5) * 1.3, y = SURFACE + 3 + row * 0.2, z = CENTER.z + TURN * (DICE_AT.z - row * 1.3)},
                 rotation = {x = math.random(0, 3) * 90, y = math.random(0, 359), z = math.random(0, 3) * 90},
                 callback_function = function(die)
                     die.randomize()
