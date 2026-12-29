@@ -26,16 +26,27 @@ from urllib.parse import parse_qs, urlparse
 class Referee:
     """Runs army_referee and keeps everything it has said, numbered from 1."""
 
-    def __init__(self, command, cwd=None):
+    def __init__(self, command, cwd=None, record=None):
         # No console window of its own on Windows, where the launcher has none either.
         quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if hasattr(subprocess, "CREATE_NO_WINDOW") else {}
         self.proc = subprocess.Popen([str(c) for c in command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", cwd=cwd, **quiet)
         self.messages = []
+        # Everything said and answered, as it happens, for a report of what went wrong.
+        self.record = open(record, "a", encoding="utf-8") if record else None
+        self.write(time.strftime("=== %Y-%m-%d %H:%M:%S  ") + " ".join(str(c) for c in command[1:]))
         self.changed = threading.Condition()
         self.running = True
         self.error = ""
         threading.Thread(target=self._read, daemon=True).start()
+
+    def write(self, line):
+        if self.record:
+            try:
+                self.record.write(line + "\n")
+                self.record.flush()
+            except (OSError, ValueError):
+                pass
 
     def _read(self):
         for line in self.proc.stdout:
@@ -44,7 +55,10 @@ class Referee:
                 with self.changed:
                     self.messages.append(line)
                     self.changed.notify_all()
+                self.write(time.strftime("%H:%M:%S ") + line)
         error = self.proc.stderr.read().strip()
+        if error:
+            self.write("stopped: " + error)
         with self.changed:
             self.running = False
             self.error = error
@@ -62,6 +76,7 @@ class Referee:
         try:
             self.proc.stdin.write(line.replace("\n", " ") + "\n")
             self.proc.stdin.flush()
+            self.write(time.strftime("%H:%M:%S ") + "> " + line.replace("\n", " "))
             return True
         except OSError:
             return False
@@ -73,6 +88,9 @@ class Referee:
                 self.proc.wait(timeout=5)
             except (OSError, subprocess.TimeoutExpired):
                 self.proc.kill()
+        if self.record:
+            self.record.close()
+            self.record = None
 
 
 def serve(referee, port):

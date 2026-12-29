@@ -22,6 +22,8 @@ import tts_bridge  # noqa: E402
 
 ListError = army_forge_list.ListError
 PORT = 39500                       # the port tts/battle_sim_table.lua asks on
+LOG_NAME = "game_log.txt"          # every message of the game program and every answer: for a bug report
+STORY_NAME = "game_story.txt"      # what happened, in words
 SAVE_NAME = "battle_sim_game.save"  # the file the table's Save button writes
 MAX_RECENT = 12
 
@@ -148,7 +150,8 @@ class Game:
         command = [referee, "units.txt", "armies.txt", "--human", "a", "--dice", "outside", "--table", "table.txt"]
         command += ["--resume", SAVE_NAME] if resume else ["--seed", info["seed"]]
         self.folder = game
-        self.referee = tts_bridge.Referee(command, cwd=str(game))
+        self.referee = tts_bridge.Referee(command, cwd=str(game), record=game / LOG_NAME)
+        self.story = game / STORY_NAME
         try:
             self.server = tts_bridge.serve(self.referee, port)
         except OSError as e:
@@ -180,6 +183,12 @@ class Game:
                 lines.append("The last step was taken back.")
             elif m.get("t") == "end":
                 end = m
+        if lines:
+            try:
+                with open(self.story, "a", encoding="utf-8") as out:
+                    out.write("\n".join(lines) + "\n")
+            except OSError:
+                pass
         return {"lines": lines, "running": running, "error": error, "end": end}
 
     def stop(self) -> None:

@@ -67,6 +67,7 @@ class PlayWizard(tk.Toplevel):
         self.armies: Optional[List[dict]] = None
         self.checked_links: Optional[List[str]] = None
         self.game: Optional[play.Game] = None
+        self.last_folder: Optional[Path] = None
         self.step = 0
 
         self.header = ttk.Frame(self, padding=(14, 10))
@@ -344,6 +345,8 @@ class PlayWizard(tk.Toplevel):
         self.stop_btn.pack(side="left", padx=6)
         self.folder_btn = ttk.Button(row, text="Open the game's folder", command=self.open_folder, state="disabled")
         self.folder_btn.pack(side="left")
+        ttk.Label(row, text="  Holds game_story.txt and game_log.txt.",
+                  foreground="#555555").pack(side="left")
         self.lamp = tk.Label(page, text="Not started", anchor="w", justify="left", padx=10, pady=6, background="#dddddd")
         self.lamp.pack(fill="x")
         ttk.Label(page, text=PLAY_HELP, justify="left").pack(anchor="w", pady=8)
@@ -368,6 +371,7 @@ class PlayWizard(tk.Toplevel):
                     raise play.ListError("Go back to step 2 and check the lists.")
                 folder, resume = play.new_game(self.armies, self.checked_links or [], self.table_file(), self.games), False
             self.game = play.Game(referee, folder, resume)
+            self.last_folder = folder
         except (play.ListError, OSError) as e:
             messagebox.showerror("Start the game", str(e), parent=self)
             return
@@ -394,8 +398,8 @@ class PlayWizard(tk.Toplevel):
         self._mode_changed()
 
     def open_folder(self) -> None:
-        if self.game is not None:
-            open_path(self.game.folder)
+        if self.last_folder is not None:
+            open_path(self.last_folder)
 
     def _pump_game(self) -> None:
         if self.game is None:
