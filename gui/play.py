@@ -18,6 +18,7 @@ from typing import Dict, List, Optional
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import army_forge_list  # noqa: E402
+import make_tts_save  # noqa: E402,F401  (the wizard uses it)
 import tts_bridge  # noqa: E402
 
 ListError = army_forge_list.ListError

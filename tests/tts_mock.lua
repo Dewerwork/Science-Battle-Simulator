@@ -129,14 +129,29 @@ local function object(name, tags, memo, x, z)
     function o.destruct() o.destroyed = true end
     function o.randomize() o.value = math.random(1, 6) end
     function o.getValue() return o.value end
+    function o.hasTag(tag) for _, t in ipairs(o.tags) do if t == tag then return true end end return false end
+    function o.addTag(tag) table.insert(o.tags, tag) end
+    function o.setLock() end
+    function o.getScale() return o.scale or {x = 1, y = 1, z = 1} end
+    function o.setScale(s) o.scale = s end
+    function o.setPosition(p) o.pos = {x = p.x, y = p.y, z = p.z} end
+    function o.setColorTint() end
+    o.TextTool = {setValue = function(text) o.name = text end, setFontSize = function() end, setFontColor = function() end}
     return o
 end
 function getObjects() return objects end
+spawned = {}                    -- what the script put on the table, by kind
 function spawnObject(spec)
-    local die = object("die", {}, "", spec.position.x, spec.position.z)
-    spec.callback_function(die)
-    return die
+    local made = object(spec.type, {}, "", spec.position.x, spec.position.z)
+    made.pos.y = spec.position.y
+    if spec.type == "BlockSquare" then made.getBoundsNormalized = function() return {size = {x = 2, y = 2, z = 2}} end end
+    spawned[spec.type] = spawned[spec.type] or {}
+    table.insert(spawned[spec.type], made)
+    if spec.type ~= "Die_6" then table.insert(objects, made) end
+    spec.callback_function(made)
+    return made
 end
+function broadcastToAll(text) table.insert(printed, "BROADCAST " .. text) end
 
 -- ---------------------------------------------------------------- the armies, as the importer leaves them
 local function fetch(path)
@@ -293,6 +308,20 @@ for _, line in ipairs(printed) do
     if line:find("Armies read", 1, true) or line:find("No models found", 1, true) or line:find("Other number", 1, true) then print(line) end
 end
 if far then assert(TURN == -1 and SURFACE == -0.35, "the table was not turned to the player's side") end
+if LAYOUT then
+    -- The Battle Sim table save: the script laid the table out itself, to size.
+    local slabs, texts = spawned.BlockSquare or {}, spawned["3DText"] or {}
+    assert(#slabs == 2 + #LAYOUT.terrain, "pieces laid out: " .. #slabs)
+    assert(#texts == #LAYOUT.terrain + #LAYOUT.objectives + 4, "words laid out: " .. #texts)
+    local mat = slabs[2]
+    assert(mat.name == "Battlefield" and mat.scale.x == 36 and mat.scale.z == 24 and mat.hasTag("battle_sim_table"), "the mat is not 72 x 48")
+    assert(SURFACE == 0.1 and TURN == 1, "the table's own height was not kept")
+    local before = #slabs
+    build_table()
+    assert(#spawned.BlockSquare == before, "laid out twice")
+    print("table laid out: " .. #slabs .. " pieces, " .. #texts .. " words")
+end
+assert(text:find("BROADCAST Round 2 of 4", 1, true), "the rounds were not announced")
 assert(ui.card, "the action card was never filled")
 print("card: " .. ui.card)
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")
