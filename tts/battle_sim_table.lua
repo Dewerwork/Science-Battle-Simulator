@@ -6,6 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
+VERSION = "2026-12-29"         -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area
@@ -50,10 +51,26 @@ function answer(line)
     end)
 end
 
+-- Says in the panel's first line what the link is doing, so that a table that does not
+-- connect shows where it stops: the script not running, a request the game never answers,
+-- or a request that fails and why.
+local hosts = {BRIDGE, "http://localhost:39500"}
+local host, tries, asked_at = 1, 0, 0
+
 local function poll()
-    if polling then return end
+    if polling then
+        if os.time() - asked_at < 10 then return end
+        -- No answer and no error for ten seconds: the game is holding the request back.
+        set_status(false, "try " .. tries .. ": the game sent no answer to the request for 10 seconds. "
+            .. "It may be waiting for you to allow the script to use the network")
+        host = host % #hosts + 1
+    end
     polling = true
-    WebRequest.get(BRIDGE .. "/poll?wait=0&after=" .. next_message, function(r)
+    tries = tries + 1
+    asked_at = os.time()
+    BRIDGE = hosts[host]
+    if not connected and tries <= 3 then set_status(false, "try " .. tries .. ": asking " .. BRIDGE) end
+    local asked, problem = pcall(WebRequest.get, BRIDGE .. "/poll?wait=0&after=" .. next_message, function(r)
         polling = false
         if r.is_error or r.response_code ~= 200 then
             if connected then say_local("[ff6666]Lost the Battle Sim program.") end
@@ -61,11 +78,15 @@ local function poll()
             -- Why, in the panel: a refused request (the game's Network Access setting) reads
             -- differently from a program that is not running.
             local why = r.is_error and tostring(r.error) or ("answer " .. tostring(r.response_code))
-            set_status(false, why)
+            set_status(false, "try " .. tries .. ", " .. BRIDGE .. ": " .. why)
+            host = host % #hosts + 1
             return
         end
         local ok, reply = pcall(JSON.decode, r.text)
-        if not ok or type(reply) ~= "table" then return end
+        if not ok or type(reply) ~= "table" then
+            set_status(false, "try " .. tries .. ": the answer could not be read: " .. tostring(reply))
+            return
+        end
         if not connected then
             connected = true
             set_status(true)
@@ -79,6 +100,10 @@ local function poll()
         for _, m in ipairs(reply.messages or {}) do table.insert(queue, m) end
         pump()
     end)
+    if not asked then
+        polling = false
+        set_status(false, "try " .. tries .. ": the game refused the request: " .. tostring(problem))
+    end
 end
 
 function pump()
@@ -629,13 +654,13 @@ end
 
 function set_status(on, why)
     UI.setAttribute("bs_status", "color", on and "#44dd44" or "#dd4444")
-    UI.setValue("bs_status", on and "Connected" or ("Not connected (" .. (why or "no answer") .. ")"))
+    UI.setValue("bs_status", on and "Connected" or ("Not connected (" .. (why or "no answer") .. ") [script " .. VERSION .. "]"))
 end
 
 PANEL = [[
-<Panel id="bs_panel" rectAlignment="LowerRight" width="460" height="330" offsetXY="-10 60" color="#000000cc" padding="8 8 8 8">
+<Panel id="bs_panel" rectAlignment="LowerRight" width="460" height="350" offsetXY="-10 60" color="#000000cc" padding="8 8 8 8">
   <VerticalLayout spacing="4" childForceExpandHeight="false">
-    <Text id="bs_status" fontSize="12" color="#dd4444" alignment="MiddleLeft" preferredHeight="32">Not connected: start Battle Sim on this PC</Text>
+    <Text id="bs_status" fontSize="12" color="#dd4444" alignment="MiddleLeft" preferredHeight="46">The script has not started yet</Text>
     <Text id="bs_banner" fontSize="15" color="#ffffff" fontStyle="Bold" alignment="MiddleLeft" preferredHeight="22"></Text>
     <Text id="bs_prompt" fontSize="15" color="#ffee88" alignment="MiddleLeft" preferredHeight="44"></Text>
     <HorizontalLayout id="bs_orders" active="false" spacing="4" preferredHeight="32">
@@ -663,5 +688,11 @@ PANEL = [[
 
 function onLoad()
     UI.setXml(PANEL)
-    Wait.time(poll, 0.3, -1)
+    printToAll("Battle Sim script " .. VERSION .. " loaded.", {0.5, 0.8, 1})
+    -- The panel exists a moment after setXml: say then that the script runs.
+    Wait.time(function() if not connected then set_status(false, "script running, first request not sent yet") end end, 1)
+    Wait.time(function()
+        local ok, problem = pcall(poll)
+        if not ok then set_status(false, "script error: " .. tostring(problem)) end
+    end, 0.3, -1)
 end
