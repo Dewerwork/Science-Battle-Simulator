@@ -24,10 +24,15 @@ follow the window. It has four pages:
    the script is there for every later game.
 4. **Play.** Starts the game and shows whether the table is connected and what happens.
 
-In Tabletop Simulator both armies are imported with Tombola's OPR AF to TTS importer, yours
-on your side of the middle of the table (the low-z half) and the AI's on the other. The
-script matches the importer's units to the referee's by side, name and number of models,
-and says in chat which it could not find.
+In Tabletop Simulator both armies are imported with Tombola's OPR AF to TTS importer and
+can wait anywhere, such as on the trays beside the mat. The script tells whose army an
+imported army is by the unit names of the two lists (by its side of the table only when
+both lists are the same), and matches units by name and number of models. A Hero and the
+unit it joined count as one unit under either name, and a unit with a name of its own
+("Jimmy (Grunt Leader)") is known by the name in brackets. It says in chat which units it
+could not find and which have another number of models than the list. The play area is
+turned so that your deployment zone is on the side where your army waits, and its height
+is taken from where the models stand.
 
 Each game gets a folder of its own in `Documents/Battle Sim games`: the army files, the
 table, and the save the table's Save button makes. The folder is outside the program's, so

@@ -142,18 +142,32 @@ end
 local setup = fetch("/poll?after=0&wait=5").messages[1]
 assert(setup.t == "setup", "no setup")
 local tags = 0
-local function import(name, count, side)
+-- "far" (a third argument) leaves the armies the way a real table had them: the player's
+-- army on the high-z side, a Hero and its unit as one imported unit named after the Hero,
+-- a unit with a name of its own, one model too many, another army's unit lying around,
+-- and the models standing below zero.
+local far = arg[3] == "far"
+local function import(name, count, side, shown)
     tags = tags + 1
     for k = 1, count do
-        local memo = '{"unitName":"' .. name .. ' w/ Something, Other","unitId":"u' .. tags .. '"}'
-        table.insert(objects, object("[b]" .. name .. "[/b]\r\n[ef4444][b]Q5[/b]+[-]", {"OPRAFTTS_army_id_a" .. side, "OPRAFTTS_unit_id_u" .. tags},
-            memo, 50 + k, side == 0 and -40 - tags or 40 + tags))
+        local memo = '{"unitName":"' .. (shown or (name .. " w/ Something, Other")) .. '","unitId":"u' .. tags .. '"}'
+        local o = object("[b]" .. name .. "[/b]\r\n[ef4444][b]Q5[/b]+[-]", {"OPRAFTTS_army_id_a" .. side, "OPRAFTTS_unit_id_u" .. tags},
+            memo, 50 + k, ((side == 0) ~= far) and -40 - tags or 40 + tags)
+        if far then o.pos.y = -0.35 end
+        table.insert(objects, o)
     end
 end
-for _, u in ipairs(setup.units) do
-    import(u.name, u.models - (u.hero and 1 or 0), u.side)
-    if u.hero then import(u.hero, 1, u.side) end
+for k, u in ipairs(setup.units) do
+    if not far then
+        import(u.name, u.models - (u.hero and 1 or 0), u.side)
+        if u.hero then import(u.hero, 1, u.side) end
+    elseif u.hero then
+        import(u.hero, u.models, u.side, u.hero)
+    else
+        import(u.name, u.models + (k == 1 and 1 or 0), u.side, k == 2 and ("Jimmy (" .. u.name .. ")") or nil)
+    end
 end
+if far then import("Somebody Else", 1, 2) end
 table.insert(objects, object("a rock", {}, "", 0, 0))
 
 -- ---------------------------------------------------------------- the script and a player
@@ -269,4 +283,8 @@ local names = {}
 for k in pairs(kinds) do table.insert(names, k) end
 table.sort(names)
 print("asked: " .. table.concat(names, " "))
+for _, line in ipairs(printed) do
+    if line:find("Armies read", 1, true) or line:find("No models found", 1, true) or line:find("Other number", 1, true) then print(line) end
+end
+if far then assert(TURN == -1 and SURFACE == -0.35, "the table was not turned to the player's side") end
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")

@@ -24,13 +24,15 @@ def main():
         return 77
     exe = Path(sys.argv[1]).resolve()
     play(lua, exe, "lists.txt")
+    far = play(lua, exe, "lists.txt", "far")         # the armies as a real table had them
+    assert "units matched" in far and "No models found" not in far, far
     asked = play(lua, exe, "choices.txt")            # an army with every kind of choice
     for what in ("ambush", "scout", "load", "arrive", "vanguard", "activate_again", "coordinate", "delay", "leave"):
         assert what in asked, asked
     return 0
 
 
-def play(lua, exe, lists):
+def play(lua, exe, lists, *more):
     """One game through the bridge. Returns what the script and its player printed."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -45,7 +47,7 @@ def play(lua, exe, lists):
             assert "Waiting for the table" in bridge.stdout.readline()
             script = (ROOT / "tts/battle_sim_table.lua").read_text(encoding="utf-8").replace("127.0.0.1:39500", f"127.0.0.1:{port}")
             (tmp / "table.lua").write_text(script, encoding="utf-8")
-            done = subprocess.run([lua, str(ROOT / "tests/tts_mock.lua"), str(tmp / "table.lua"), str(port)],
+            done = subprocess.run([lua, str(ROOT / "tests/tts_mock.lua"), str(tmp / "table.lua"), str(port), *more],
                                   capture_output=True, text=True, encoding="utf-8", timeout=600)
             assert done.returncode == 0 and "mock ok" in done.stdout, done.stdout[-3000:] + done.stderr[-3000:]
             print(done.stdout.strip())
