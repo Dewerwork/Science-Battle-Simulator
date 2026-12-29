@@ -808,7 +808,10 @@ private:
         if (trace && (plan.kind != Plan::HOLD || shifts))
             say(name(i), shifts ? " moves " : plan.kind == Plan::ADVANCE ? " advances " : plan.kind == Plan::RUSH ? " rushes " : " charges ", std::lround(went * 10) / 10.0,
                 "\" to ", std::lround(plan.to.x), ",", std::lround(plan.to.y),
-                plan.way.placed ? ", teleporting" : "", plan.way.bent ? ", going around" : "");
+                plan.way.placed ? ", teleporting" : "", plan.way.bent ? ", going around" : "",
+                (plan.kind == Plan::RUSH || plan.kind == Plan::CHARGE) && went <= 6.05 + extra[plan.kind == Plan::RUSH ? 1 : 2] &&
+                (s_.slowed(f, plan.way.start, plan.way.bent ? plan.way.bend : plan.way.to) || (plan.way.bent && s_.slowed(f, plan.way.bend, plan.way.to)))
+                    ? ", held to 6\" by difficult terrain" : "");
         if (moving) {
             travel(i, plan.way);
             f.state.speed_spell = 0;
@@ -1782,7 +1785,11 @@ private:
         const bool held = !moved && !rushed;
         if (rushed && !mind(i).can_shoot_after_rush(f)) return;
         Volley volley = mind(i).best_volley(i, f.at, held, rushed);
-        if (volley.foe[0] < 0) return;
+        if (volley.foe[0] < 0) {
+            // A player is told why nothing is asked: the unit has guns and nobody to aim them at.
+            if (players[size_t(f.side)] && f.kit->body.max_range) say(name(i), " has no enemy in range and in sight to shoot");
+            return;
+        }
         if (auto* who = players[size_t(f.side)]; who && !f.has(RuleId::Instinctive)) {     // Instinctive: the closest, no choice
             std::vector<int> in_reach;
             for (size_t j = 0; j < units().size(); ++j) {
