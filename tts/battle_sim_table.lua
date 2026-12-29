@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29b"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29c"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -24,6 +24,10 @@ local game = nil                 -- which run of the program the messages belong
 local question = nil           -- the "ask" being answered
 local choice = {}              -- what the player picked so far for it
 local log_lines = {}
+local acting = nil             -- the referee's last "act": {what, unit, foe}
+local arrows = {}              -- lines for the acting unit's moves and attacks
+local stood = {}               -- unit id -> {x, y} at the state before, to show moves
+local dice_text = ""           -- the card's line about the dice being rolled
 
 -- For tests: what the script is waiting for, and the units it matched.
 function bs_question() return question end
@@ -133,11 +137,16 @@ function handle(m, done)
         done()
     elseif m.t == "state" then
         state = m
+        note_moves()
         show_banner()
         show_state(done)
     elseif m.t == "say" then
         say_local(m.text)
+        card_result(m.text)
         Wait.time(done, 0.4)
+    elseif m.t == "act" then
+        show_act(m)
+        Wait.time(done, m.what == "activate" and 0.9 or 0.6)
     elseif m.t == "roll" then
         roll_dice(m, done)
     elseif m.t == "ask" then
@@ -147,6 +156,7 @@ function handle(m, done)
         say_local("[ffaa44]Not allowed: " .. m.why)
         done()
     elseif m.t == "rewound" then
+        forget_moves()
         say_local("[88ccff]Taken back.")
         done()
     elseif m.t == "saved" then
@@ -411,8 +421,149 @@ function draw_table()
         table.insert(lines, circle(o[1], o[2], 3, color, 0.12))
         table.insert(lines, circle(o[1], o[2], 0.5, color, 0.2))
     end
+    for _, line in ipairs(arrows) do table.insert(lines, line) end
     if preview then table.insert(lines, preview) end
     Global.setVectorLines(lines)
+end
+
+-- ---------------------------------------------------------------- the action card and arrows
+-- A card at the top of the screen says who is doing what to whom and what the dice are
+-- for; arrows on the table show the moves and the attacks of the unit that is acting.
+local SIDE_COLOR = {[true] = "#66aaff", [false] = "#ff7766"}        -- yours, the AI's
+
+local function is_mine(id) return units[id] ~= nil and units[id].side == PLAYER_SIDE end
+local function owned(id)
+    local name = units[id] and units[id].name or ("unit " .. id)
+    return (is_mine(id) and "your " or "the AI's ") .. name
+end
+
+-- An arrow on the table from one spot to another, in inches, as lines for setVectorLines.
+local function arrow(x0, y0, x1, y1, color, thickness)
+    local dx, dy = x1 - x0, y1 - y0
+    local long = math.sqrt(dx * dx + dy * dy)
+    if long < 0.5 then return {} end
+    dx, dy = dx / long, dy / long
+    local head = math.min(2.5, long / 2)
+    local bx, by = x1 - dx * head, y1 - dy * head
+    return {
+        {points = {world(x0, y0, 0.12), world(x1, y1, 0.12)}, color = color, thickness = thickness},
+        {points = {world(bx - dy * head / 2, by + dx * head / 2, 0.12), world(x1, y1, 0.12), world(bx + dy * head / 2, by - dx * head / 2, 0.12)},
+         color = color, thickness = thickness},
+    }
+end
+
+local function spot_of(id)
+    for _, u in ipairs(state and state.units or {}) do
+        if u.id == id and u.where == "table" then return u.x, u.y, u.radius or 1 end
+    end
+    return nil
+end
+
+local function add_arrow(x0, y0, x1, y1, color, thickness)
+    for _, line in ipairs(arrow(x0, y0, x1, y1, color, thickness)) do table.insert(arrows, line) end
+end
+
+local function show_card(title, mine)
+    UI.setAttribute("bs_card", "active", "true")
+    UI.setAttribute("bs_card_title", "color", SIDE_COLOR[mine])
+    UI.setValue("bs_card_title", title)
+end
+
+function hide_card()
+    acting = nil
+    arrows = {}
+    UI.setAttribute("bs_card", "active", "false")
+end
+
+-- Called with every new state: an arrow for each unit that moved while a unit is acting.
+function note_moves()
+    for _, u in ipairs(state.units) do
+        local before = stood[u.id]
+        if u.where ~= "table" then
+            stood[u.id] = nil
+        else
+            if before and acting and (before.x - u.x) ^ 2 + (before.y - u.y) ^ 2 > 1 then
+                add_arrow(before.x, before.y, u.x, u.y, is_mine(u.id) and {0.3, 0.7, 1} or {1, 0.55, 0.2}, 0.18)
+            end
+            stood[u.id] = {x = u.x, y = u.y}
+        end
+    end
+end
+
+-- After a step is taken back the units jump: no arrows for that.
+function forget_moves()
+    stood, arrows = {}, {}
+    hide_card()
+end
+
+local VERBS = {
+    shoot = "shoots at %s", fight = "attacks %s in melee", strike_back = "strikes back at %s",
+    morale = "takes a morale test", cast = "casts a spell", dangerous = "tests for dangerous terrain", activate = "activates",
+}
+
+function show_act(m)
+    acting = m
+    local mine = is_mine(m.unit)
+    local name = units[m.unit] and units[m.unit].name or ("unit " .. m.unit)
+    if m.what == "activate" then arrows = {} end
+    show_card((mine and "YOUR " or "THE AI'S ") .. name:upper(), mine)
+    UI.setValue("bs_card_action", string.format(VERBS[m.what] or m.what, m.foe >= 0 and owned(m.foe) or ""))
+    UI.setValue("bs_card_dice", "")
+    UI.setValue("bs_card_result", "")
+    if units[m.unit] then highlight({m.unit}, mine and {0.3, 0.6, 1} or {1, 0.4, 0.3}) end
+    if m.foe >= 0 then
+        local ax, ay, ar = spot_of(m.unit)
+        local bx, by, br = spot_of(m.foe)
+        if ax and bx then
+            -- From edge to edge of the two units, so that the arrow is not hidden under the models.
+            local far = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+            local ux, uy = (bx - ax) / math.max(far, 0.01), (by - ay) / math.max(far, 0.01)
+            local from, to = math.min(ar, far / 3), math.min(br, far / 3)
+            add_arrow(ax + ux * from, ay + uy * from, bx - ux * to, by - uy * to,
+                m.what == "shoot" and {1, 0.85, 0.1} or {1, 0.2, 0.2}, 0.25)
+        end
+        if units[m.foe] then highlight({m.foe}, {1, 0.2, 0.2}) end
+    end
+    draw_table()
+end
+
+-- Who rolls and what for, on the card. Returns the words for the chat as well.
+local function card_dice(m)
+    local who = nil
+    if acting then
+        local id = m.why == "block" and acting.foe >= 0 and acting.foe or acting.unit
+        who = owned(id)
+    end
+    local what = m.why == "hit" and ("to hit, needing " .. m.need .. "+") or m.why == "block" and ("to block, needing " .. m.need .. "+")
+        or m.why == "test" and ("needing " .. m.need .. "+") or ""
+    local text = (who and (who:sub(1, 1):upper() .. who:sub(2)) or "Rolling") .. (who and (m.n == 1 and " roll 1 die " or " roll " .. m.n .. " dice ") or
+        (m.n == 1 and " 1 die " or " " .. m.n .. " dice ")) .. what
+    dice_text = text
+    if acting then UI.setValue("bs_card_dice", text) end
+    return text
+end
+
+local function card_rolled(m, faces, hits)
+    if not acting then return end
+    local outcome = table.concat(faces, " ", 1, math.min(#faces, 30)) .. (#faces > 30 and " ..." or "")
+    if m.need > 0 then
+        local word = m.why == "hit" and " hit" or m.why == "block" and " blocked" or " passed"
+        if m.n == 1 and m.why ~= "hit" and m.why ~= "block" then outcome = outcome .. ":  " .. (hits == 1 and "passed" or "failed")
+        else outcome = outcome .. ":  " .. hits .. " of " .. m.n .. word end
+    end
+    UI.setValue("bs_card_dice", dice_text .. "\n" .. outcome)
+end
+
+-- "A3 Spotters" in the referee's words is "your Spotters" for the player.
+function friendly(text)
+    local function owner(letter) return (letter == "A") == (PLAYER_SIDE == 0) and "your " or "the AI's " end
+    text = text:gsub("^([AB])%d+ ", owner)
+    text = text:gsub(" ([AB])%d+ ", function(letter) return " " .. owner(letter) end)
+    return (text:gsub("^%l", string.upper))
+end
+
+function card_result(text)
+    if acting then UI.setValue("bs_card_result", friendly(text)) end
 end
 
 -- ---------------------------------------------------------------- dice
@@ -420,7 +571,8 @@ function roll_dice(m, done)
     local faces, left = {}, m.n
     local label = m.why == "hit" and ("to hit, " .. m.need .. "+") or m.why == "block" and ("to block, " .. m.need .. "+")
         or m.why == "test" and (m.need .. "+ needed") or "roll"
-    say_local("[cccccc]Rolling " .. m.n .. (m.n == 1 and " die: " or " dice: ") .. label)
+    local _ = label
+    say_local("[cccccc]" .. card_dice(m))
     local function throw()
         local count = math.min(left, MAX_DICE)
         local dice, ready = {}, 0
@@ -451,6 +603,7 @@ function roll_dice(m, done)
                 for _, value in ipairs(faces) do if m.need > 0 and value >= m.need then hits = hits + 1 end end
                 if m.need > 0 then say_local("[cccccc]  " .. table.concat(faces, " ") .. "   (" .. hits .. " of " .. m.n .. ")")
                 else say_local("[cccccc]  " .. table.concat(faces, " ")) end
+                card_rolled(m, faces, hits)
                 answer_dice(faces)
                 done()
             end, 1.0)
@@ -494,6 +647,7 @@ function ask(m)
     UI.setAttribute("bs_stay", "active", (m.what == "order" and m.carried) and "true" or "false")
     UI.setAttribute("bs_cast", "active", (m.what == "order" and m.cast) and "true" or "false")
     UI.setAttribute("bs_board", "active", (m.what == "order" and m.board and #m.board > 0) and "true" or "false")
+    if m.what == "deploy_unit" or m.what == "activate_unit" then hide_card() draw_table() end
     if m.what == "deploy_unit" then
         show_prompt("Deployment: ping (Tab) one of your units to place it.")
         highlight(m.units, {0.3, 0.6, 1})
@@ -702,6 +856,7 @@ end
 
 -- ---------------------------------------------------------------- the panel
 function say_local(text)
+    text = friendly(text)
     printToAll(text, {1, 1, 1})
     table.insert(log_lines, (text:gsub("%[[0-9a-fA-F]+%]", ""):gsub("%[%-%]", "")))
     while #log_lines > 200 do table.remove(log_lines, 1) end
@@ -744,6 +899,14 @@ PANEL = [[
       <Button id="bs_save" onClick="bs_save_clicked">Save</Button>
     </HorizontalLayout>
     <Text id="bs_log" fontSize="12" color="#dddddd" alignment="UpperLeft" preferredHeight="120"></Text>
+  </VerticalLayout>
+</Panel>
+<Panel id="bs_card" active="false" rectAlignment="UpperCenter" width="640" height="170" offsetXY="0 -80" color="#000000dd" padding="12 12 8 8">
+  <VerticalLayout spacing="2" childForceExpandHeight="false">
+    <Text id="bs_card_title" fontSize="20" fontStyle="Bold" color="#ffffff" alignment="MiddleCenter" preferredHeight="28"></Text>
+    <Text id="bs_card_action" fontSize="17" color="#ffee88" alignment="MiddleCenter" preferredHeight="24"></Text>
+    <Text id="bs_card_dice" fontSize="15" color="#dddddd" alignment="MiddleCenter" preferredHeight="44"></Text>
+    <Text id="bs_card_result" fontSize="15" color="#ffffff" alignment="MiddleCenter" preferredHeight="44"></Text>
   </VerticalLayout>
 </Panel>
 ]]

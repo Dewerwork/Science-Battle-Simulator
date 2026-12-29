@@ -191,6 +191,9 @@ def check_game(referee, army, folder):
         assert "Game saved." in lines, lines
     finally:
         game.stop()
+    log = (game_folder / play.LOG_NAME).read_text(encoding="utf-8")
+    assert '"t":"setup"' in log and f"> save {play.SAVE_NAME}" in log and log.startswith("==="), log[:300]
+    assert "Game saved." in (game_folder / play.STORY_NAME).read_text(encoding="utf-8")
     saved = play.saved_games(folder)
     assert [g["folder"] for g in saved] == [game_folder] and "against The Other Side" in play.game_title(saved[0])
 

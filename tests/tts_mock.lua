@@ -101,7 +101,13 @@ Wait = {
 }
 UI = {
     setXml = function(xml) ui.xml = xml end,
-    setValue = function(id, text) ui[id] = text end,
+    setValue = function(id, text)
+        ui[id] = text
+        -- The fullest action card of the game, to show at the end.
+        if id == "bs_card_result" and text ~= "" and (ui.bs_card_dice or ""):find("\n", 1, true) and ui.bs_card_action:find(" at ", 1, true) then
+            ui.card = ui.bs_card_title .. " | " .. ui.bs_card_action .. " | " .. ui.bs_card_dice:gsub("\n", " / ") .. " | " .. text
+        end
+    end,
     setAttribute = function(id, name, text) ui[id .. "." .. name] = text end,
 }
 Global = {setVectorLines = function(lines) ui.lines = #lines end}
@@ -178,7 +184,7 @@ onLoad()
 local tries, last, asked, over = 0, nil, 0, false
 local function ping_unit(id)
     local entry = bs_units()[id]
-    assert(entry and #entry.models > 0, "no models for unit " .. tostring(id))
+    assert(entry and #entry.models > 0, "no models for unit " .. tostring(id) .. "\n" .. table.concat(printed, "\n"))
     onPlayerPing(nil, entry.models[1].getPosition(), entry.models[1])
 end
 local function bs_round() return tonumber((ui.bs_banner or ""):match("Round (%d)") or 1) end
@@ -287,4 +293,6 @@ for _, line in ipairs(printed) do
     if line:find("Armies read", 1, true) or line:find("No models found", 1, true) or line:find("Other number", 1, true) then print(line) end
 end
 if far then assert(TURN == -1 and SURFACE == -0.35, "the table was not turned to the player's side") end
+assert(ui.card, "the action card was never filled")
+print("card: " .. ui.card)
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")
