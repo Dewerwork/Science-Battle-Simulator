@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29h"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29j"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -403,6 +403,43 @@ local function width_of(obj)
     return math.max(0.9, math.min(6, math.max(size.x, size.z)))
 end
 
+function bs_nothing() end       -- a health label is a button that does nothing
+
+-- The wounds a Tough unit has left, floating over its first model (the last one to go)
+-- and readable from above: green, yellow under two thirds, red under one third.
+local function show_health(entry, u, full, tough)
+    for _, obj in ipairs(entry.lost) do
+        for _, b in ipairs(obj.getButtons() or {}) do
+            if b.click_function == "bs_nothing" then obj.removeButton(b.index) end
+        end
+    end
+    for k, obj in ipairs(entry.models) do
+        local mine = nil
+        for _, b in ipairs(obj.getButtons() or {}) do
+            if b.click_function == "bs_nothing" then mine = b.index end
+        end
+        if k > 1 or not tough then
+            if mine then obj.removeButton(mine) end
+        else
+            local part = u.wounds / math.max(full, 1)
+            local color = part > 0.66 and {0.4, 1, 0.4} or part > 0.33 and {1, 0.9, 0.2} or {1, 0.3, 0.3}
+            local label = u.wounds .. "/" .. full
+            if mine then
+                obj.editButton({index = mine, label = label, font_color = color})
+            else
+                local scale = obj.getScale()
+                local high = obj.getBoundsNormalized().size.y
+                obj.createButton({
+                    click_function = "bs_nothing", function_owner = Global, label = label,
+                    position = {0, (high + 0.4) / math.max(scale.y, 0.01), 0}, rotation = {0, 180, 0},
+                    scale = {1 / math.max(scale.x, 0.01), 1, 1 / math.max(scale.z, 0.01)},
+                    width = 0, height = 0, font_size = 330, font_color = color,
+                })
+            end
+        end
+    end
+end
+
 local function status_text(u)
     local words = {}
     if u.shaken then table.insert(words, "[ff6666]Shaken[-]") end
@@ -471,7 +508,18 @@ function show_state(done)
                     end
                 end
             end
+            local first = setup.units[u.id + 1]
+            local full = first and first.wounds or u.wounds
+            local tough = first ~= nil and first.wounds > first.models       -- some model takes more than one wound
+            local ok, problem = pcall(show_health, entry, u, full, tough)
+            if not ok and not shown.health_problem then
+                shown.health_problem = true
+                say_local("[ffaa44]Health numbers could not be shown: " .. tostring(problem))
+            end
             local extra = status_text(u)
+            if tough then
+                extra = "[66ff66]Wounds left: " .. u.wounds .. " of " .. full .. "[-]" .. (extra ~= "" and (" " .. extra) or "")
+            end
             for _, obj in ipairs(entry.models) do
                 local name = entry.names[obj.getGUID()] or obj.getName()
                 obj.setName(extra ~= "" and (name .. "\n" .. extra) or name)
@@ -669,6 +717,11 @@ local function card_dice(m)
         or m.why == "test" and ("needing " .. m.need .. "+") or ""
     local text = (who and (who:sub(1, 1):upper() .. who:sub(2)) or "Rolling") .. (who and (m.n == 1 and " roll 1 die " or " roll " .. m.n .. " dice ") or
         (m.n == 1 and " 1 die " or " " .. m.n .. " dice ")) .. what
+    if m.weapon then
+        -- Which weapon the dice are for: "With 4x plas-blob rifle (24", A2, AP(2))".
+        local count = (m.carried or 1) > 1 and (m.carried .. "x ") or ""
+        text = (m.why == "block" and "Against " or "With ") .. count .. m.weapon .. " (" .. (m.profile or "") .. ")\n" .. text
+    end
     dice_text = text
     if acting then UI.setValue("bs_card_dice", text) end
     return text
@@ -712,7 +765,7 @@ function roll_dice(m, done)
     local label = m.why == "hit" and ("to hit, " .. m.need .. "+") or m.why == "block" and ("to block, " .. m.need .. "+")
         or m.why == "test" and (m.need .. "+ needed") or "roll"
     local _ = label
-    say_local("[cccccc]" .. card_dice(m))
+    say_local("[cccccc]" .. card_dice(m):gsub("\n", ": "))
     local function throw()
         local count = math.min(left, MAX_DICE)
         local dice, ready = {}, 0
@@ -1046,11 +1099,11 @@ PANEL = [[
     <Text id="bs_log" fontSize="12" color="#dddddd" alignment="UpperLeft" preferredHeight="120"></Text>
   </VerticalLayout>
 </Panel>
-<Panel id="bs_card" active="false" rectAlignment="UpperCenter" width="640" height="170" offsetXY="0 -80" color="#000000dd" padding="12 12 8 8">
+<Panel id="bs_card" active="false" rectAlignment="UpperCenter" width="680" height="195" offsetXY="0 -80" color="#000000dd" padding="12 12 8 8">
   <VerticalLayout spacing="2" childForceExpandHeight="false">
     <Text id="bs_card_title" fontSize="20" fontStyle="Bold" color="#ffffff" alignment="MiddleCenter" preferredHeight="28"></Text>
     <Text id="bs_card_action" fontSize="17" color="#ffee88" alignment="MiddleCenter" preferredHeight="24"></Text>
-    <Text id="bs_card_dice" fontSize="15" color="#dddddd" alignment="MiddleCenter" preferredHeight="44"></Text>
+    <Text id="bs_card_dice" fontSize="15" color="#dddddd" alignment="MiddleCenter" preferredHeight="66"></Text>
     <Text id="bs_card_result" fontSize="15" color="#ffffff" alignment="MiddleCenter" preferredHeight="44"></Text>
   </VerticalLayout>
 </Panel>

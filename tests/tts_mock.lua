@@ -103,6 +103,8 @@ UI = {
     setXml = function(xml) ui.xml = xml end,
     setValue = function(id, text)
         ui[id] = text
+        if id == "bs_card_dice" and text:find("^With .+%(.+%)\n") then ui.named_hit = text end
+        if id == "bs_card_dice" and text:find("^Against .+%(.+%)\n") then ui.named_block = text end
         -- The fullest action card of the game, to show at the end.
         if id == "bs_card_result" and text ~= "" and (ui.bs_card_dice or ""):find("\n", 1, true) and ui.bs_card_action:find(" at ", 1, true) then
             ui.card = ui.bs_card_title .. " | " .. ui.bs_card_action .. " | " .. ui.bs_card_dice:gsub("\n", " / ") .. " | " .. text
@@ -137,6 +139,15 @@ local function object(name, tags, memo, x, z)
     function o.setScale(s) o.scale = s end
     function o.setPosition(p) o.pos = {x = p.x, y = p.y, z = p.z} end
     function o.setColorTint() end
+    o.buttons = {}
+    function o.getButtons()
+        local list = {}
+        for k, b in ipairs(o.buttons) do list[k] = {index = k - 1, click_function = b.click_function, label = b.label} end
+        return list
+    end
+    function o.createButton(b) table.insert(o.buttons, b) labels_made = (labels_made or 0) + 1 end
+    function o.editButton(b) o.buttons[b.index + 1].label = b.label labels_changed = (labels_changed or 0) + 1 end
+    function o.removeButton(index) table.remove(o.buttons, index + 1) end
     o.TextTool = {setValue = function(text) o.name = text end, setFontSize = function() end, setFontColor = function() end}
     return o
 end
@@ -345,6 +356,20 @@ for face = 1, 6 do
     total, most, least = total + n, math.max(most, n), math.min(least, n)
 end
 assert(total > 150 and most < 1.6 * least, "the dice are not fair: " .. most .. " against " .. least .. " of " .. total)
+assert((labels_made or 0) > 0 and (labels_changed or 0) > 0, "no health was shown on Tough units")
+for id, entry in pairs(bs_units()) do
+    for k, o in ipairs(entry.models) do
+        assert(#o.buttons <= 1 and (k == 1 or #o.buttons == 0), "health labels pile up")
+        if o.buttons[1] then assert(o.buttons[1].label:match("^%d+/%d+$"), o.buttons[1].label) end
+        if o.buttons[1] then
+            local full = tonumber(o.buttons[1].label:match("/(%d+)$"))
+            assert(full > setup.units[id + 1].models, "health on a unit without Tough")
+        end
+    end
+    for _, o in ipairs(entry.lost) do assert(#o.buttons == 0, "a removed model still shows health") end
+end
 assert(ui.card, "the action card was never filled")
+assert(ui.named_hit and ui.named_block, "the card does not name the weapon of a roll")
+assert(text:find("%]With [^\n]+%): [^\n]+ to hit, needing"), "the log does not name the weapon of a roll")
 print("card: " .. ui.card)
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")

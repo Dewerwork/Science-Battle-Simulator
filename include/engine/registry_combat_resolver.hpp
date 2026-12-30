@@ -1418,6 +1418,9 @@ private:
         bool moved = false,
         DamagePacket* pending = nullptr
     ) {
+#ifdef BATTLE_OUTSIDE_DICE
+        const DiceRoller::Subject rolling_for(dice_, &base_weapon, models_attacking);     // for a person at the table
+#endif
         // A mark is bound to this challenger in the two-unit game. Apply only
         // to the next eligible weapon, leaving unrelated grants untouched.
         std::optional<Weapon> granted;
