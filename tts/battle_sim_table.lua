@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29f"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29h"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -617,6 +617,24 @@ function show_act(m)
     if m.what == "activate" then arrows = {} end
     show_card((mine and "YOUR " or "THE AI'S ") .. name:upper(), mine)
     UI.setValue("bs_card_action", string.format(VERBS[m.what] or m.what, m.foe >= 0 and owned(m.foe) or ""))
+    if m.what == "activate" then
+        local side_of, waiting, shaken = {}, 0, false
+        for _, u in ipairs(setup.units) do side_of[u.id] = u.side end
+        for _, u in ipairs(state and state.units or {}) do
+            if u.id == m.unit then shaken = u.shaken end
+            if side_of[u.id] == PLAYER_SIDE and u.id ~= m.unit and not u.done and (u.where == "table" or u.where == "reserve") then
+                waiting = waiting + 1
+            end
+        end
+        -- A Shaken unit can only stand still to recover: say so, as nothing else is asked.
+        if shaken then UI.setValue("bs_card_action", "is Shaken: it spends this activation recovering") end
+        -- The AI going several times in a row looks like skipped turns unless the reason is told.
+        if not mine and waiting == 0 and shown.alone ~= state.round then
+            shown.alone = state.round
+            broadcastToAll("All your units have activated this round: the AI now activates the rest of its units", {1, 0.8, 0.4})
+            say_local("[ffcc66]All your units have activated this round: the AI now activates the rest of its units.")
+        end
+    end
     UI.setValue("bs_card_dice", "")
     UI.setValue("bs_card_result", "")
     if units[m.unit] then highlight({m.unit}, mine and {0.3, 0.6, 1} or {1, 0.4, 0.3}) end
@@ -680,6 +698,15 @@ function card_result(text)
 end
 
 -- ---------------------------------------------------------------- dice
+-- How a die is turned when it is dropped: one of its six faces up, each as likely as the
+-- other, and turned any way around. (Quarter turns picked freely about two axes put two of
+-- the faces up twice as often as the other four.)
+local FACE_UP = {{0, 0}, {0, 90}, {0, 180}, {0, 270}, {90, 0}, {270, 0}}
+function die_rotation()
+    local up = FACE_UP[math.random(1, 6)]
+    return {x = up[1], y = math.random(0, 359), z = up[2]}
+end
+
 function roll_dice(m, done)
     local faces, left = {}, m.n
     local label = m.why == "hit" and ("to hit, " .. m.need .. "+") or m.why == "block" and ("to block, " .. m.need .. "+")
@@ -694,14 +721,19 @@ function roll_dice(m, done)
             spawnObject({
                 type = "Die_6",
                 position = {x = CENTER.x + DICE_AT.x + (col - 3.5) * 1.3, y = SURFACE + 3 + row * 0.2, z = CENTER.z + TURN * (DICE_AT.z - row * 1.3)},
-                rotation = {x = math.random(0, 3) * 90, y = math.random(0, 359), z = math.random(0, 3) * 90},
+                rotation = die_rotation(),
                 callback_function = function(die)
-                    die.randomize()
                     table.insert(dice, die)
-                    ready = ready + 1
+                    -- A tumble for the eye, a moment after the die exists. The roll is fair
+                    -- with or without it: the die was dropped with a face picked evenly.
+                    Wait.time(function()
+                        pcall(function() die.roll() end)
+                        ready = ready + 1
+                    end, 0.2)
                 end,
             })
         end
+        local thrown = os.time()
         local function read()
             for _, die in ipairs(dice) do
                 local value = die.getValue()
@@ -722,7 +754,7 @@ function roll_dice(m, done)
             end, 1.0)
         end
         Wait.condition(read, function()
-            if ready < count then return false end
+            if ready < count or os.time() - thrown < 1 then return false end
             for _, die in ipairs(dice) do if not die.resting then return false end end
             return true
         end, 12, read)

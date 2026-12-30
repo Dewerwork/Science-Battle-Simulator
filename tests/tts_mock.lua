@@ -127,7 +127,8 @@ local function object(name, tags, memo, x, z)
     function o.highlightOn() end
     function o.isDestroyed() return o.destroyed == true end
     function o.destruct() o.destroyed = true end
-    function o.randomize() o.value = math.random(1, 6) end
+    function o.randomize() end          -- as seen in the game: a die stays as it was dropped
+    function o.roll() end
     function o.getValue() return o.value end
     function o.hasTag(tag) for _, t in ipairs(o.tags) do if t == tag then return true end end return false end
     function o.addTag(tag) table.insert(o.tags, tag) end
@@ -141,10 +142,18 @@ local function object(name, tags, memo, x, z)
 end
 function getObjects() return objects end
 spawned = {}                    -- what the script put on the table, by kind
+faces_seen = {}                 -- how often each face of a die came up
 function spawnObject(spec)
     local made = object(spec.type, {}, "", spec.position.x, spec.position.z)
     made.pos.y = spec.position.y
     if spec.type == "BlockSquare" then made.getBoundsNormalized = function() return {size = {x = 2, y = 2, z = 2}} end end
+    if spec.type == "Die_6" then
+        -- The face that is up follows from how the die was turned when it was dropped.
+        local r = spec.rotation
+        local side = {[0] = {[0] = 2, [90] = 3, [180] = 5, [270] = 4}, [180] = {[0] = 5, [90] = 4, [180] = 2, [270] = 3}}
+        made.value = r.x == 90 and 1 or r.x == 270 and 6 or side[r.x][r.z]
+        faces_seen[made.value] = (faces_seen[made.value] or 0) + 1
+    end
     spawned[spec.type] = spawned[spec.type] or {}
     table.insert(spawned[spec.type], made)
     if spec.type ~= "Die_6" then table.insert(objects, made) end
@@ -328,6 +337,14 @@ if LAYOUT then
     print("table laid out: " .. #slabs .. " pieces, " .. #texts .. " words")
 end
 assert(text:find("BROADCAST Round 2 of 4", 1, true), "the rounds were not announced")
+if arg[3] == "uneven" then assert(text:find("BROADCAST All your units have activated", 1, true), "a run of the AI's activations was not explained") end
+-- Fair dice: no face comes up much more often than another.
+local total, most, least = 0, 0, math.huge
+for face = 1, 6 do
+    local n = faces_seen[face] or 0
+    total, most, least = total + n, math.max(most, n), math.min(least, n)
+end
+assert(total > 150 and most < 1.6 * least, "the dice are not fair: " .. most .. " against " .. least .. " of " .. total)
 assert(ui.card, "the action card was never filled")
 print("card: " .. ui.card)
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")
