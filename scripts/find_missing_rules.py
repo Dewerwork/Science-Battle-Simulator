@@ -160,7 +160,8 @@ def supports_check_rules(exe):
     """True if this batch_sim is new enough to have --check-rules (an older one
     ignores the flag and runs a full simulation on the probe file instead)."""
     try:
-        r = subprocess.run([str(exe), '-h'], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([str(exe), '-h'], capture_output=True, text=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
         return False
     return '--check-rules' in (r.stdout + r.stderr)
@@ -197,7 +198,8 @@ def find_batch_sim(explicit=None):
 def check(batch_sim, units_file, out_prefix):
     """Run batch_sim --check-rules on a probe file; return (book, unit, reason) rows."""
     r = subprocess.run([str(batch_sim), str(units_file), '--check-rules', '-o', str(out_prefix)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         sys.exit(f"batch_sim --check-rules failed on {units_file} (exit code {r.returncode}):\n"
                  f"{r.stdout}\n{r.stderr}")

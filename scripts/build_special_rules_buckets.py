@@ -158,7 +158,8 @@ def main(argv=None) -> int:
     if sys.platform == "win32" and not exe.suffix and exe.with_suffix(".exe").exists():
         exe = exe.with_suffix(".exe")
     proc = subprocess.run([str(exe)], input="\n".join(names_sorted) + "\n",
-                          capture_output=True, text=True, check=True)
+                          capture_output=True, text=True, check=True,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     sig = {}
     for line in proc.stdout.splitlines():
         name, unit_fx, weapon_fx = (line.split("\t") + ["", ""])[:3]

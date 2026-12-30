@@ -8,6 +8,7 @@ Runs without tkinter or a display: it only exercises gui/tools.py.
   * a few forms produce exactly the expected command line.
 """
 
+import ast
 import re
 import subprocess
 import sys
@@ -72,6 +73,16 @@ class ToolCatalogue(unittest.TestCase):
             for flag in emitted_flags(t):
                 self.assertRegex(text, re.escape(f'"{flag}"') + "|" + re.escape(f"'{flag}'"),
                                  f"{t.id}: {flag} not accepted by {t.program}")
+
+    def test_scripts_open_no_windows(self):
+        # The app runs scripts without a console, so on Windows every program they
+        # start opens one and takes the focus, unless told not to.
+        for t in T.TOOLS:
+            if t.kind != T.SCRIPT:
+                continue
+            for call in ast.walk(ast.parse((ROOT / t.program).read_text(encoding="utf-8"))):
+                if isinstance(call, ast.Call) and ast.unparse(call.func) in ("subprocess.run", "subprocess.Popen"):
+                    self.assertIn("creationflags", [k.arg for k in call.keywords], f"{t.program}:{call.lineno}")
 
     def test_script_help_runs(self):
         # Scripts whose imports are all in the standard library.
@@ -140,6 +151,7 @@ class CommandLines(unittest.TestCase):
         self.assertEqual(self.build("build_armies", builds="f.tsv", points="4,000 points"), ["f.tsv", "-o", "armies", "-p", "4000"])
         self.assertEqual(self.build("survey_armies", builds="f.tsv", points="2,000 and 4,000 points", lists="5"),
                          ["f.tsv", "-o", "survey", "-p", "2000,4000", "--lists", "5"])
+        self.assertEqual(self.build("survey_armies", builds="f.tsv", threads="12"), ["f.tsv", "-o", "survey", "-t", "12"])
         self.assertEqual(self.build("army_data", input="r.json", resume=True),
                          ["r.json", "--work", "army_data_work", "--resume"])
 
