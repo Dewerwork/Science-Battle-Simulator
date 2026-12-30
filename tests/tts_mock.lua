@@ -211,6 +211,12 @@ local function player()
         local refused = false
         for k = (ui.mark or 0) + 1, #printed do refused = refused or printed[k]:find("Not allowed", 1, true) ~= nil end
         if not refused then tries = 0 end
+        if asked == 0 then
+            -- Before anything is deployed every model still waits where its army was put.
+            for _, entry in pairs(bs_units()) do
+                for _, o in ipairs(entry.models) do assert(entry.side ~= 0 or o.moves == 0, "models were moved before they were deployed") end
+            end
+        end
         last, asked = q, asked + 1
         kinds[q.what] = true
     end

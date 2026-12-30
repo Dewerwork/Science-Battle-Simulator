@@ -376,7 +376,7 @@ std::string state_json(const ArmyState& s) {
         if (f.out()) out << "\"out\"";
         else if (f.carrier >= 0) out << "\"carried\",\"carrier\":" << f.carrier;
         else if (f.reserve) out << "\"reserve\"";
-        else if (f.scout) out << "\"waiting\"";
+        else if (f.scout || (f.at.x == 0 && f.at.y == 0)) out << "\"waiting\"";      // not deployed yet
         else out << "\"table\",\"x\":" << f.at.x << ",\"y\":" << f.at.y << ",\"radius\":" << f.radius;
         out << ",\"models\":" << int(f.state.alive_count) << ",\"wounds\":" << f.left << ",\"shaken\":" << yes(f.state.is_shaken())
             << ",\"fatigued\":" << yes(f.state.is_fatigued) << ",\"done\":" << yes(f.done) << "}";
