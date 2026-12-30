@@ -184,6 +184,11 @@ def main():
         end = first.play()
         kinds = [m["t"] for m in first.seen]
         why = {m["why"] for m in first.seen if m["t"] == "roll"}
+        # A roll for a weapon names it, with what the weapon does and how many models use it.
+        named = [m for m in first.seen if m["t"] == "roll" and "weapon" in m]
+        assert named and all(m["why"] in ("hit", "block") and m["carried"] > 0 and "A" in m["profile"] for m in named), named[:3]
+        assert any('"' in m["profile"] for m in named) and any("(" in m["profile"] for m in named), named[:5]
+        print("a roll:", json.dumps(named[0]))
         refused = [m["why"] for m in first.seen if m["t"] == "refused"]
         assert save.exists(), "the game was too short to save"
         assert {"hit", "block"} <= why, why

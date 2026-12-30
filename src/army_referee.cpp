@@ -36,9 +36,11 @@
 #include "army/loadout_lines.hpp"
 #include "core/faction_rules.hpp"
 
+#include <cctype>
 #include <deque>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <streambuf>
 #include <string>
@@ -164,12 +166,63 @@ bool index(const std::string& word, int& out) {
     return true;
 }
 
+// A weapon's line in units.txt, by its name in lower case: `3x 24" atom-fuser cannon (A1, AP(4))`
+// is kept as "atom-fuser cannon" -> `24", A1, AP(4)`. For telling a person what a roll is for.
+std::map<std::string, std::string> weapon_profiles;
+
+std::string lower(std::string text) {
+    for (char& c : text) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+
+void note_weapons(const std::string& line) {
+    size_t at = 0;
+    while (at < line.size()) {
+        const size_t open = line.find('(', at);
+        if (open == std::string::npos) break;
+        size_t close = open, depth = 0;
+        for (; close < line.size(); ++close) {
+            if (line[close] == '(') ++depth;
+            else if (line[close] == ')' && --depth == 0) break;
+        }
+        if (close >= line.size()) break;
+        std::string head = line.substr(at, open - at), reach;
+        const size_t first = head.find_first_not_of(" ,");
+        head = first == std::string::npos ? "" : head.substr(first);
+        while (!head.empty() && head.back() == ' ') head.pop_back();
+        size_t k = 0;
+        while (k < head.size() && std::isdigit(static_cast<unsigned char>(head[k]))) ++k;
+        if (k && k < head.size() && head[k] == 'x') head = head.substr(head.find_first_not_of(' ', k + 1) == std::string::npos ? head.size() : head.find_first_not_of(' ', k + 1));
+        k = 0;
+        while (k < head.size() && std::isdigit(static_cast<unsigned char>(head[k]))) ++k;
+        if (k && k < head.size() && head[k] == '"') {
+            reach = head.substr(0, k + 1) + ", ";
+            head = head.substr(head.find_first_not_of(' ', k + 1) == std::string::npos ? head.size() : head.find_first_not_of(' ', k + 1));
+        }
+        if (!head.empty()) weapon_profiles[lower(head)] = reach + line.substr(open + 1, close - open - 1);
+        at = close + 1;
+    }
+}
+
 struct OutsideDice : DiceRoller::Source {
     Answers& answers;
+    const DiceRoller* dice = nullptr;         // says which weapon is rolled for
     explicit OutsideDice(Answers& a) : answers(a) {}
     void roll(u8* faces, u32 count, const char* why, u8 need) override {
         std::ostringstream q;
-        q << "{\"t\":\"roll\",\"n\":" << count << ",\"why\":" << quoted(why) << ",\"need\":" << int(need) << "}";
+        q << "{\"t\":\"roll\",\"n\":" << count << ",\"why\":" << quoted(why) << ",\"need\":" << int(need);
+        if (dice && dice->subject) {
+            const Weapon& w = *static_cast<const Weapon*>(dice->subject);
+            const std::string name(w.name.view());
+            const auto known = weapon_profiles.find(lower(name));
+            std::ostringstream plain;
+            if (w.range) plain << int(w.range) << "\", ";
+            plain << "A" << int(w.attacks);
+            if (w.ap) plain << ", AP(" << int(w.ap) << ")";
+            q << ",\"weapon\":" << quoted(name) << ",\"profile\":" << quoted(known == weapon_profiles.end() ? plain.str() : known->second)
+              << ",\"carried\":" << dice->subject_count;
+        }
+        q << "}";
         for (;;) {
             const auto words = answers.ask(q.str());
             bool good = words.size() == count + 1 && words[0] == "dice";
@@ -416,6 +469,11 @@ int run(int argc, char** argv) {
     initialize_faction_rules();
     register_movement_rules();
     const auto lines = read_loadout_lines(args[0], "army");
+    {
+        std::ifstream in(args[0]);
+        for (std::string line; std::getline(in, line);)
+            if (!line.empty() && line.find('\x1f') == std::string::npos) note_weapons(line);
+    }
     std::array<std::vector<ArmyUnit>, 2> armies;
     {
         std::ifstream in(args[1]);
@@ -450,6 +508,7 @@ int run(int argc, char** argv) {
             answers.restart();
             DiceRoller dice(answers.seed * 1000003 + 1), guesses(answers.seed * 1000003 + 2);
             OutsideDice source(answers);
+            source.dice = &dice;
             if (outside) dice.source = &source;
             ArmyBattle battle(dice, armies[0], armies[1]);
             battle.table = &table;

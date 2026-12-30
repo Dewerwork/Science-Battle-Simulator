@@ -88,6 +88,17 @@ public:
         virtual void roll(u8* faces, u32 count, const char* why, u8 need) = 0;
     };
     Source* source = nullptr;
+    // What the dice being rolled are for, when the caller says: a Weapon and how many
+    // models attack with it. Only read by a Source, to tell a person about the roll.
+    const void* subject = nullptr;
+    u32 subject_count = 0;
+    struct Subject {       // names it for as long as it lives; the one before comes back after
+        DiceRoller& dice;
+        const void* was;
+        u32 was_count;
+        Subject(DiceRoller& d, const void* what, u32 count) : dice(d), was(d.subject), was_count(d.subject_count) { d.subject = what; d.subject_count = count; }
+        ~Subject() { dice.subject = was; dice.subject_count = was_count; }
+    };
 private:
     const char* why_ = nullptr;
     u8 need_ = 0;

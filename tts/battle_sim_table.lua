@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29i"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29j"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -717,6 +717,11 @@ local function card_dice(m)
         or m.why == "test" and ("needing " .. m.need .. "+") or ""
     local text = (who and (who:sub(1, 1):upper() .. who:sub(2)) or "Rolling") .. (who and (m.n == 1 and " roll 1 die " or " roll " .. m.n .. " dice ") or
         (m.n == 1 and " 1 die " or " " .. m.n .. " dice ")) .. what
+    if m.weapon then
+        -- Which weapon the dice are for: "With 4x plas-blob rifle (24", A2, AP(2))".
+        local count = (m.carried or 1) > 1 and (m.carried .. "x ") or ""
+        text = (m.why == "block" and "Against " or "With ") .. count .. m.weapon .. " (" .. (m.profile or "") .. ")\n" .. text
+    end
     dice_text = text
     if acting then UI.setValue("bs_card_dice", text) end
     return text
@@ -760,7 +765,7 @@ function roll_dice(m, done)
     local label = m.why == "hit" and ("to hit, " .. m.need .. "+") or m.why == "block" and ("to block, " .. m.need .. "+")
         or m.why == "test" and (m.need .. "+ needed") or "roll"
     local _ = label
-    say_local("[cccccc]" .. card_dice(m))
+    say_local("[cccccc]" .. card_dice(m):gsub("\n", ": "))
     local function throw()
         local count = math.min(left, MAX_DICE)
         local dice, ready = {}, 0
@@ -1094,11 +1099,11 @@ PANEL = [[
     <Text id="bs_log" fontSize="12" color="#dddddd" alignment="UpperLeft" preferredHeight="120"></Text>
   </VerticalLayout>
 </Panel>
-<Panel id="bs_card" active="false" rectAlignment="UpperCenter" width="640" height="170" offsetXY="0 -80" color="#000000dd" padding="12 12 8 8">
+<Panel id="bs_card" active="false" rectAlignment="UpperCenter" width="680" height="195" offsetXY="0 -80" color="#000000dd" padding="12 12 8 8">
   <VerticalLayout spacing="2" childForceExpandHeight="false">
     <Text id="bs_card_title" fontSize="20" fontStyle="Bold" color="#ffffff" alignment="MiddleCenter" preferredHeight="28"></Text>
     <Text id="bs_card_action" fontSize="17" color="#ffee88" alignment="MiddleCenter" preferredHeight="24"></Text>
-    <Text id="bs_card_dice" fontSize="15" color="#dddddd" alignment="MiddleCenter" preferredHeight="44"></Text>
+    <Text id="bs_card_dice" fontSize="15" color="#dddddd" alignment="MiddleCenter" preferredHeight="66"></Text>
     <Text id="bs_card_result" fontSize="15" color="#ffffff" alignment="MiddleCenter" preferredHeight="44"></Text>
   </VerticalLayout>
 </Panel>

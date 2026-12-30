@@ -103,6 +103,8 @@ UI = {
     setXml = function(xml) ui.xml = xml end,
     setValue = function(id, text)
         ui[id] = text
+        if id == "bs_card_dice" and text:find("^With .+%(.+%)\n") then ui.named_hit = text end
+        if id == "bs_card_dice" and text:find("^Against .+%(.+%)\n") then ui.named_block = text end
         -- The fullest action card of the game, to show at the end.
         if id == "bs_card_result" and text ~= "" and (ui.bs_card_dice or ""):find("\n", 1, true) and ui.bs_card_action:find(" at ", 1, true) then
             ui.card = ui.bs_card_title .. " | " .. ui.bs_card_action .. " | " .. ui.bs_card_dice:gsub("\n", " / ") .. " | " .. text
@@ -367,5 +369,7 @@ for id, entry in pairs(bs_units()) do
     for _, o in ipairs(entry.lost) do assert(#o.buttons == 0, "a removed model still shows health") end
 end
 assert(ui.card, "the action card was never filled")
+assert(ui.named_hit and ui.named_block, "the card does not name the weapon of a roll")
+assert(text:find("%]With [^\n]+%): [^\n]+ to hit, needing"), "the log does not name the weapon of a roll")
 print("card: " .. ui.card)
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")
