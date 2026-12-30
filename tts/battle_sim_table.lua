@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29h"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29i"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -403,6 +403,43 @@ local function width_of(obj)
     return math.max(0.9, math.min(6, math.max(size.x, size.z)))
 end
 
+function bs_nothing() end       -- a health label is a button that does nothing
+
+-- The wounds a Tough unit has left, floating over its first model (the last one to go)
+-- and readable from above: green, yellow under two thirds, red under one third.
+local function show_health(entry, u, full, tough)
+    for _, obj in ipairs(entry.lost) do
+        for _, b in ipairs(obj.getButtons() or {}) do
+            if b.click_function == "bs_nothing" then obj.removeButton(b.index) end
+        end
+    end
+    for k, obj in ipairs(entry.models) do
+        local mine = nil
+        for _, b in ipairs(obj.getButtons() or {}) do
+            if b.click_function == "bs_nothing" then mine = b.index end
+        end
+        if k > 1 or not tough then
+            if mine then obj.removeButton(mine) end
+        else
+            local part = u.wounds / math.max(full, 1)
+            local color = part > 0.66 and {0.4, 1, 0.4} or part > 0.33 and {1, 0.9, 0.2} or {1, 0.3, 0.3}
+            local label = u.wounds .. "/" .. full
+            if mine then
+                obj.editButton({index = mine, label = label, font_color = color})
+            else
+                local scale = obj.getScale()
+                local high = obj.getBoundsNormalized().size.y
+                obj.createButton({
+                    click_function = "bs_nothing", function_owner = Global, label = label,
+                    position = {0, (high + 0.4) / math.max(scale.y, 0.01), 0}, rotation = {0, 180, 0},
+                    scale = {1 / math.max(scale.x, 0.01), 1, 1 / math.max(scale.z, 0.01)},
+                    width = 0, height = 0, font_size = 330, font_color = color,
+                })
+            end
+        end
+    end
+end
+
 local function status_text(u)
     local words = {}
     if u.shaken then table.insert(words, "[ff6666]Shaken[-]") end
@@ -471,7 +508,18 @@ function show_state(done)
                     end
                 end
             end
+            local first = setup.units[u.id + 1]
+            local full = first and first.wounds or u.wounds
+            local tough = first ~= nil and first.wounds > first.models       -- some model takes more than one wound
+            local ok, problem = pcall(show_health, entry, u, full, tough)
+            if not ok and not shown.health_problem then
+                shown.health_problem = true
+                say_local("[ffaa44]Health numbers could not be shown: " .. tostring(problem))
+            end
             local extra = status_text(u)
+            if tough then
+                extra = "[66ff66]Wounds left: " .. u.wounds .. " of " .. full .. "[-]" .. (extra ~= "" and (" " .. extra) or "")
+            end
             for _, obj in ipairs(entry.models) do
                 local name = entry.names[obj.getGUID()] or obj.getName()
                 obj.setName(extra ~= "" and (name .. "\n" .. extra) or name)
