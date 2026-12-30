@@ -173,7 +173,8 @@ def unit_traits(units_file: Path, traits: str | None, analyzer: str | None,
     if not traits or not path.exists():
         exe = find_analyzer(analyzer)
         run = subprocess.run([str(exe), "unit-traits", str(units_file), str(path)],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if run.returncode != 0 or not path.exists():
             sys.exit(f"{exe} could not export unit traits. If it was built before "
                      "Dec 20 2026 it has no unit-traits command: rebuild it "

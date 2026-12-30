@@ -265,7 +265,7 @@ def battles(args, work, name, matches):
             f.writelines(f"{i} {j} 2\n" for i, j in enumerate(foes))
     if not (args.resume and (work / f"{name}.tsv").exists()):
         subprocess.run([args.bin / "army_battles", work / "units.txt", work / f"{name}.armies", work / f"{name}.pairs",
-                        work / f"{name}.part"], check=True)
+                        work / f"{name}.part"], check=True, creationflags=ag.NO_WINDOW)
         (work / f"{name}.part").replace(work / f"{name}.tsv")
     o = np.loadtxt(work / f"{name}.tsv", ndmin=2)
     games, y = np.zeros(n), np.zeros((n, 5))
@@ -344,7 +344,7 @@ def learn(args, work, units, points, kills):
     (work / "values.json").write_text(json.dumps(value[:, 0].tolist()))
     if not (args.resume and (work / f"{second}.tsv").exists()):
         subprocess.run([args.node, ROOT / "scripts/varied_lists.js", work / "units.json", work / "values.json", str(points),
-                        str(max(1, args.armies // 13)), work / f"{second}.armies"], check=True)
+                        str(max(1, args.armies // 13)), work / f"{second}.armies"], check=True, creationflags=ag.NO_WINDOW)
     rounds.append(battles(args, work, second, 20))
     value = contributions(units, rounds)
     pairs, alone = synergy(units, rounds, value)
@@ -365,7 +365,7 @@ def learn(args, work, units, points, kills):
 def profiles(args, work, field, games, name, files):
     if not (args.resume and (work / name).exists()):
         subprocess.run([args.bin / "army_profiles", f"{field}.txt", f"{field}.types", str(games), work / f"{name}.part", *files],
-                       check=True, stdout=subprocess.DEVNULL)
+                       check=True, stdout=subprocess.DEVNULL, creationflags=ag.NO_WINDOW)
         (work / f"{name}.part").replace(work / name)
     with open(work / name, encoding="utf-8") as f:
         for line in f:

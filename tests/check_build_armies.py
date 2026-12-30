@@ -153,7 +153,7 @@ def main():
         (tmp / "few.tsv").write_text(head + "".join(table[::25]), encoding="utf-8", newline="")
         args = [ROOT / "scripts/survey_armies.py", tmp / "few.tsv", "--lists", "2", "--bin", battles.parent]
         run(sys.executable, *args, "--opponents", "2", "-p", "2000,4000", "-o", tmp / "s")
-        run(sys.executable, *args, "--opponents", "1", "-o", tmp / "t")
+        run(sys.executable, *args, "--opponents", "1", "-t", "1", "-o", tmp / "t")
         assert "going on after 1" in run(sys.executable, *args, "--opponents", "2", "-o", tmp / "t")
         for end in ("_factions.csv", "_units.csv", "_loadouts.csv", "_lists.csv", "_lists.txt"):
             assert (tmp / f"s_2000{end}").read_bytes() == (tmp / f"t{end}").read_bytes(), f"{end} differs after going on"

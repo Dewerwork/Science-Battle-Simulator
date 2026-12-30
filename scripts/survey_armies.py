@@ -258,6 +258,7 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="start over instead of going on")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--bin", type=Path, default=ba.ROOT / "build", help="build folder with army_battles")
+    ap.add_argument("-t", "--threads", type=ag.core_count, help="how many cores to use (default all); the results are the same")
     args = ap.parse_args()
     if args.lists < 1 or args.opponents < 1:
         ap.error("--lists and --opponents must be at least 1")

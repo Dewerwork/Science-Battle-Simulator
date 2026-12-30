@@ -9,6 +9,7 @@
 //   --trace <file>   also write the first game of the first match-up move by move
 //   --simple a|b     that side plays with the baseline AI, to test the real one
 //   --no-terrain     play on an empty table
+//   --threads <n>    how many cores to use (default: all); the results are the same
 //   --styles         play every match-up once per play style of side a (see play_styles() in
 //                    army/army_ai.hpp) with the same dice, against side b playing to win.
 //                    Both outputs get the style's number as last column and one row per style,
@@ -42,6 +43,7 @@ int run(int argc, char** argv) {
     std::string units_path, trace_path;
     std::array<bool, 2> simple{false, false};
     bool terrain = true, styled = false;
+    unsigned long threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         const auto value = [&]() -> std::string {
@@ -53,6 +55,11 @@ int run(int argc, char** argv) {
         else if (a == "--simple") simple[value() == "b"] = true;
         else if (a == "--no-terrain") terrain = false;
         else if (a == "--styles") styled = true;
+        else if (a == "--threads") {
+            const auto n = value();
+            if (n.empty() || n.size() > 4 || n.find_first_not_of("0123456789") != n.npos || (threads = std::stoul(n)) == 0)
+                throw std::runtime_error("--threads needs a whole number from 1 to 9999");
+        }
         else if (a.starts_with("--")) throw std::runtime_error("unknown option " + a);
         else args.push_back(a);
     }
@@ -159,7 +166,7 @@ int run(int argc, char** argv) {
         }
     };
     std::vector<std::thread> pool;
-    for (u32 t = 0; t < std::max(1u, std::thread::hardware_concurrency()); ++t)
+    for (unsigned long t = 0; t < threads; ++t)
         pool.emplace_back([&] {
             try {
                 work();
@@ -196,7 +203,7 @@ int run(int argc, char** argv) {
 int main(int argc, char** argv) {
     if (argc < 5) {
         std::cerr << "Usage: " << argv[0] << " <units.txt> <armies.txt> <pairs.txt> <out.tsv> [seed]\n"
-                     "       [--units <file>] [--trace <file>] [--simple a|b] [--no-terrain] [--styles]\n";
+                     "       [--units <file>] [--trace <file>] [--simple a|b] [--no-terrain] [--styles] [--threads <n>]\n";
         return 1;
     }
     try {

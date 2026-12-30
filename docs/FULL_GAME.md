@@ -63,6 +63,8 @@ python scripts/survey_armies.py finalists.tsv panel.tsv -o survey -p 2000,4000
   plays to win. So the styles are compared on the same lists and the same opponents.
 - A stopped run goes on after the last opponent it finished. A finished run goes on with a
   higher `--opponents`.
+- It uses every core. `-t 12` ("Threads" in the app) uses 12, with the same results; a stopped
+  run can go on with another number. `build_armies.py` and `army_games.py` have it too.
 
 | Play style | The AI |
 |---|---|

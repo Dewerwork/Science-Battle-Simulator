@@ -259,7 +259,8 @@ def self_test(exe, scens, iterations):
     with tempfile.TemporaryDirectory() as d:
         out = Path(d)
         write_matchups(mutants, out / "scenarios.txt", iterations)
-        r = subprocess.run([exe, str(out / "scenarios.txt"), "--output", str(out)], capture_output=True, text=True)
+        r = subprocess.run([exe, str(out / "scenarios.txt"), "--output", str(out)], capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode != 0:
             sys.exit(f"batch_test failed:\n{r.stdout}\n{r.stderr}")
         db = sqlite3.connect(":memory:")
@@ -315,7 +316,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     write_matchups(scens, out / "scenarios.txt", args.iterations)
     r = subprocess.run([exe, str(out / "scenarios.txt"), "--output", str(out)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         sys.exit(f"batch_test failed:\n{r.stdout}\n{r.stderr}")
 

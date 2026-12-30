@@ -74,6 +74,20 @@ def find_program(folder):
     return exe
 
 
+# Started from the app (pythonw), a program would open a console window of its own on Windows.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+threads = None              # cores to use, None for all: set by core_count()
+
+
+def core_count(text):
+    """The type of the scripts' -t option. play() uses the number from then on."""
+    global threads
+    if not text.isdecimal() or not 1 <= int(text) <= 9999:
+        raise argparse.ArgumentTypeError("must be a whole number from 1 to 9999")
+    threads = int(text)
+    return threads
+
+
 def play(exe, lists, pairs, games, seed=1, replay=None, options=()):
     """Plays `games` games for every pair of list numbers. Returns army_battles' rows as numbers:
     one per pair, and one per unit (see src/army_battles.cpp). `options`: more for the program."""
@@ -95,8 +109,9 @@ def play(exe, lists, pairs, games, seed=1, replay=None, options=()):
         (tmp / "armies.txt").write_text("\n".join(armies) + "\n")
         (tmp / "pairs.txt").write_text("".join(f"{a} {b} {games}\n" for a, b in pairs))
         done = subprocess.run([exe, tmp / "units.txt", tmp / "armies.txt", tmp / "pairs.txt", tmp / "out.tsv", str(seed),
-                               "--units", tmp / "each.tsv"] + (["--trace", tmp / "replay.txt"] if replay else []) + list(options),
-                              capture_output=True, text=True)
+                               "--units", tmp / "each.tsv"] + (["--trace", tmp / "replay.txt"] if replay else [])
+                              + (["--threads", str(threads)] if threads else []) + list(options),
+                              capture_output=True, text=True, creationflags=NO_WINDOW)
         if done.returncode:
             sys.exit(done.stderr.strip() or "army_battles failed")
         if replay:
@@ -179,6 +194,7 @@ def main():
     ap.add_argument("-n", "--games", type=int, default=200, help="games per pair of lists (default 200)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--bin", type=Path, default=ROOT / "build", help="build folder with army_battles")
+    ap.add_argument("-t", "--threads", type=core_count, help="how many cores to use (default all); the results are the same")
     args = ap.parse_args()
 
     lists = read_lists(args.lists)
