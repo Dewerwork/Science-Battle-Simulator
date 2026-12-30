@@ -25,7 +25,7 @@ def main():
         print("skipped: needs lua and curl")
         return 77
     exe = Path(sys.argv[1]).resolve()
-    play(lua, exe, "lists.txt")
+    play(lua, exe, "lists.txt", "uneven")            # the AI has more units: its run of activations is explained
     far = play(lua, exe, "lists.txt", "far")         # the armies as a real table had them
     assert "units matched" in far and "No models found" not in far, far
     own = play(lua, exe, "lists.txt", own_table=True)    # the Battle Sim table save: the script lays out the table

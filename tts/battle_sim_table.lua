@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29f"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29g"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -617,6 +617,24 @@ function show_act(m)
     if m.what == "activate" then arrows = {} end
     show_card((mine and "YOUR " or "THE AI'S ") .. name:upper(), mine)
     UI.setValue("bs_card_action", string.format(VERBS[m.what] or m.what, m.foe >= 0 and owned(m.foe) or ""))
+    if m.what == "activate" then
+        local side_of, waiting, shaken = {}, 0, false
+        for _, u in ipairs(setup.units) do side_of[u.id] = u.side end
+        for _, u in ipairs(state and state.units or {}) do
+            if u.id == m.unit then shaken = u.shaken end
+            if side_of[u.id] == PLAYER_SIDE and u.id ~= m.unit and not u.done and (u.where == "table" or u.where == "reserve") then
+                waiting = waiting + 1
+            end
+        end
+        -- A Shaken unit can only stand still to recover: say so, as nothing else is asked.
+        if shaken then UI.setValue("bs_card_action", "is Shaken: it spends this activation recovering") end
+        -- The AI going several times in a row looks like skipped turns unless the reason is told.
+        if not mine and waiting == 0 and shown.alone ~= state.round then
+            shown.alone = state.round
+            broadcastToAll("All your units have activated this round: the AI now activates the rest of its units", {1, 0.8, 0.4})
+            say_local("[ffcc66]All your units have activated this round: the AI now activates the rest of its units.")
+        end
+    end
     UI.setValue("bs_card_dice", "")
     UI.setValue("bs_card_result", "")
     if units[m.unit] then highlight({m.unit}, mine and {0.3, 0.6, 1} or {1, 0.4, 0.3}) end

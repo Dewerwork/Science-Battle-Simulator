@@ -328,6 +328,7 @@ if LAYOUT then
     print("table laid out: " .. #slabs .. " pieces, " .. #texts .. " words")
 end
 assert(text:find("BROADCAST Round 2 of 4", 1, true), "the rounds were not announced")
+if arg[3] == "uneven" then assert(text:find("BROADCAST All your units have activated", 1, true), "a run of the AI's activations was not explained") end
 assert(ui.card, "the action card was never filled")
 print("card: " .. ui.card)
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")
