@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29e"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29f"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -155,8 +155,13 @@ local function poll()
             connected = false
             -- Why, in the panel: a refused request (the game's Network Access setting) reads
             -- differently from a program that is not running.
-            local why = r.is_error and tostring(r.error) or ("answer " .. tostring(r.response_code))
-            set_status(false, "try " .. tries .. ", " .. BRIDGE .. ": " .. why)
+            local why = r.is_error and tostring(r.error):gsub("[^\32-\126]", "") or ("answer " .. tostring(r.response_code))
+            if why:find("refused", 1, true) then
+                -- Nothing listens on this PC: the game has not been started in the Battle Sim window.
+                set_status(false, 'press "Start the game" in the Battle Sim window on this PC')
+            else
+                set_status(false, "try " .. tries .. ", " .. BRIDGE .. ": " .. why)
+            end
             host = host % #hosts + 1
             return
         end
