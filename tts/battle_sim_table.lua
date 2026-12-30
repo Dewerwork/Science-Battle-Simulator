@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29c"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29d"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -14,6 +14,9 @@ DICE_AT = {x = 0, z = -32}     -- where dice are rolled: off the table, on army 
 GRAVEYARD = {x = 44, z = 0}    -- where removed models wait (they come back after an undo)
 MAX_DICE = 40                  -- dice on the table at once; bigger rolls come in several throws
 PLAYER_SIDE = 0                -- the side the person plays (0 = army A)
+-- The Battle Sim table save (scripts/make_tts_save.py) fills in LAYOUT: the script then
+-- lays out the mat, the terrain and the objectives itself when the save is first loaded.
+LAYOUT = nil
 
 local setup = nil              -- the referee's "setup" message
 local state = nil              -- its latest "state"
@@ -28,6 +31,7 @@ local acting = nil             -- the referee's last "act": {what, unit, foe}
 local arrows = {}              -- lines for the acting unit's moves and attacks
 local stood = {}               -- unit id -> {x, y} at the state before, to show moves
 local dice_text = ""           -- the card's line about the dice being rolled
+local shown = {round = 0, owner = {}, wounds = {}}        -- what the effects last showed
 
 -- For tests: what the script is waiting for, and the units it matched.
 function bs_question() return question end
@@ -43,6 +47,72 @@ function world(x, y, up)
 end
 function inches(p)
     return TURN * (p.x - CENTER.x) + 36, TURN * (p.z - CENTER.z) + 24
+end
+
+-- ---------------------------------------------------------------- the table itself
+-- Only on the Battle Sim table save: a floor, the mat, a flat tile for every piece of
+-- terrain (flat so that models can stand in it) and the words that say what is what.
+-- Sizes are set from what the object measures, not from what a block is assumed to be.
+local PIECE = "battle_sim_table"
+local TILE = {
+    ruin = {0.45, 0.45, 0.48}, forest = {0.1, 0.33, 0.12}, barricades = {0.5, 0.36, 0.2},
+    swamp = {0.16, 0.36, 0.38}, minefield = {0.5, 0.16, 0.14},
+}
+
+local function slab(name, x, z, wide, deep, top, thick, color)
+    spawnObject({
+        type = "BlockSquare", position = {x = x, y = top - thick / 2, z = z}, rotation = {x = 0, y = 0, z = 0},
+        callback_function = function(o)
+            o.setLock(true)
+            local size, scale = o.getBoundsNormalized().size, o.getScale()
+            local function fit(want, has, now) return has > 0.001 and now * want / has or want end
+            o.setScale({x = fit(wide, size.x, scale.x), y = fit(thick, size.y, scale.y), z = fit(deep, size.z, scale.z)})
+            o.setPosition({x = x, y = top - thick / 2, z = z})
+            o.setColorTint(color)
+            o.setName(name)
+            o.addTag(PIECE)
+            o.interactable = false
+        end,
+    })
+end
+
+local function words(text, x, z, size, color)
+    pcall(function()
+        spawnObject({
+            type = "3DText", position = {x = x, y = 0.25, z = z}, rotation = {x = 90, y = 0, z = 0},
+            callback_function = function(o)
+                o.TextTool.setValue(text)
+                o.TextTool.setFontSize(size)
+                o.TextTool.setFontColor(color)
+                o.setLock(true)
+                o.addTag(PIECE)
+                o.interactable = false
+            end,
+        })
+    end)
+end
+
+function build_table()
+    if not LAYOUT then return end
+    SURFACE, DICE_AT, GRAVEYARD = 0.1, {x = -50, z = 0}, {x = 44, z = 0}
+    for _, o in ipairs(getObjects()) do
+        if o.hasTag(PIECE) then return end                  -- laid out before: the save keeps the pieces
+    end
+    slab("Floor", 0, 0, 132, 100, 0, 1, {0.16, 0.16, 0.18})
+    slab("Battlefield", 0, 0, LAYOUT.width, LAYOUT.depth, 0.05, 0.05, {0.3, 0.42, 0.22})
+    for _, t in ipairs(LAYOUT.terrain) do
+        local x, z = (t.x0 + t.x1) / 2 - LAYOUT.width / 2, (t.y0 + t.y1) / 2 - LAYOUT.depth / 2
+        slab(t.name .. " (" .. t.effects .. ")", x, z, t.x1 - t.x0, t.y1 - t.y0, 0.1, 0.05, TILE[t.name] or {0.4, 0.4, 0.4})
+        words(t.name:upper() .. "\n" .. t.effects, x, z + (t.y1 - t.y0) / 4, 40, {1, 1, 1})
+    end
+    for k, o in ipairs(LAYOUT.objectives) do
+        words(tostring(k), o[1] - LAYOUT.width / 2, o[2] - LAYOUT.depth / 2 - 1.6, 60, {1, 0.9, 0.3})
+    end
+    words("YOUR ARMY WAITS HERE", 0, -38, 70, {0.5, 0.75, 1})
+    words("THE AI'S ARMY WAITS HERE", 0, 38, 70, {1, 0.55, 0.45})
+    words("DICE", -50, 12, 70, {0.8, 0.8, 0.8})
+    words("CASUALTIES", 50, -24, 70, {0.8, 0.8, 0.8})
+    printToAll("Battle Sim table laid out. Put the two imported armies on the dark floor, one on each long side.", {0.5, 0.8, 1})
 end
 
 -- ---------------------------------------------------------------- the link
@@ -101,6 +171,7 @@ local function poll()
         end
         if reply.game ~= game or reply.next < next_message then   -- another game: read it from its start
             game, next_message = reply.game, 0
+            shown = {round = 0, owner = {}, wounds = {}}
             queue, busy, question = {}, false, nil
             return
         end
@@ -255,7 +326,7 @@ function read_armies()
     end
     -- The table's height is where the models stand, and the play area is turned so that the
     -- player's zone is on the side where the player's army waits.
-    if lowest < 1e9 then SURFACE = lowest end
+    if lowest < 1e9 and not LAYOUT then SURFACE = lowest end      -- the Battle Sim table knows its own height
     local mine = best[PLAYER_SIDE] and armies[best[PLAYER_SIDE]]
     if mine then TURN = ((mine.z / mine.n) < CENTER.z) == (PLAYER_SIDE == 0) and 1 or -1 end
 
@@ -331,8 +402,34 @@ local function status_text(u)
     return table.concat(words, " ")
 end
 
+-- Things worth a moment of attention: a new round, an objective changing hands, a unit
+-- that was just hurt (its models flash red).
+local function show_events()
+    if state.round ~= shown.round and state.round <= setup.rounds then
+        if shown.round ~= 0 or state.round > 1 then broadcastToAll("Round " .. state.round .. " of " .. setup.rounds, {1, 0.9, 0.3}) end
+        shown.round = state.round
+    end
+    for k, owner in ipairs(state.owner) do
+        local before = shown.owner[k]
+        if before ~= nil and before ~= owner then
+            if owner == PLAYER_SIDE then broadcastToAll("You take objective " .. k, {0.4, 0.7, 1})
+            elseif owner >= 0 then broadcastToAll("The AI takes objective " .. k, {1, 0.45, 0.35})
+            else broadcastToAll("Objective " .. k .. " is held by no one", {0.85, 0.85, 0.85}) end
+        end
+        shown.owner[k] = owner
+    end
+    for _, u in ipairs(state.units) do
+        local before, entry = shown.wounds[u.id], units[u.id]
+        if before and u.wounds < before and entry then
+            for _, obj in ipairs(entry.models) do obj.highlightOn({1, 0.1, 0.1}, 2) end
+        end
+        shown.wounds[u.id] = u.wounds
+    end
+end
+
 function show_state(done)
     local moved = false
+    show_events()
     for _, u in ipairs(state.units) do
         local entry = units[u.id]
         if entry then
@@ -340,7 +437,9 @@ function show_state(done)
             while #entry.models > u.models and #entry.models > 0 do
                 local obj = table.remove(entry.models)
                 table.insert(entry.lost, obj)
-                obj.setPositionSmooth({x = CENTER.x + GRAVEYARD.x + (u.id % 6) * 2, y = SURFACE + 1, z = CENTER.z + GRAVEYARD.z - 20 + #entry.lost * 1.5 + entry.side * 22}, false, true)
+                local row, column = (#entry.lost - 1) % 12, math.min(3, math.floor((#entry.lost - 1) / 12))
+                obj.setPositionSmooth({x = CENTER.x + GRAVEYARD.x + (u.id % 6) * 2 + column * 2, y = SURFACE + 1,
+                    z = CENTER.z + GRAVEYARD.z - 20 + (row + 1) * 1.5 + entry.side * 22}, false, true)
                 moved = true
             end
             while #entry.models < u.models and #entry.lost > 0 do
@@ -493,6 +592,7 @@ end
 -- After a step is taken back the units jump: no arrows for that.
 function forget_moves()
     stood, arrows = {}, {}
+    shown.wounds, shown.owner, shown.round = {}, {}, state and state.round or 0
     hide_card()
 end
 
@@ -511,9 +611,13 @@ function show_act(m)
     UI.setValue("bs_card_dice", "")
     UI.setValue("bs_card_result", "")
     if units[m.unit] then highlight({m.unit}, mine and {0.3, 0.6, 1} or {1, 0.4, 0.3}) end
+    local ax, ay, ar = spot_of(m.unit)
+    if ax and m.what == "activate" then
+        table.insert(arrows, circle(ax, ay, ar + 0.6, mine and {0.3, 0.7, 1} or {1, 0.55, 0.2}, 0.2))
+    end
     if m.foe >= 0 then
-        local ax, ay, ar = spot_of(m.unit)
         local bx, by, br = spot_of(m.foe)
+        if bx then table.insert(arrows, circle(bx, by, br + 0.6, {1, 0.2, 0.2}, 0.2)) end
         if ax and bx then
             -- From edge to edge of the two units, so that the arrow is not hidden under the models.
             local far = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
@@ -913,6 +1017,8 @@ PANEL = [[
 
 function onLoad()
     UI.setXml(PANEL)
+    local ok, problem = pcall(build_table)
+    if not ok then printToAll("Battle Sim could not lay out the table: " .. tostring(problem), {1, 0.4, 0.4}) end
     printToAll("Battle Sim script " .. VERSION .. " loaded.", {0.5, 0.8, 1})
     -- The panel exists a moment after setXml: say then that the script runs.
     Wait.time(function() if not connected then set_status(false, "script running, first request not sent yet") end end, 1)

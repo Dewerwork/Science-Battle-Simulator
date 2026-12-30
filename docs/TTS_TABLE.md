@@ -19,9 +19,14 @@ follow the window. It has four pages:
    (`scripts/army_forge_list.py`) and loads them in the referee, so a unit the simulator
    cannot play is named here and not in the middle of a game. Aircraft, Spawn and Split are
    refused for now.
-3. **Table.** Copies `tts/battle_sim_table.lua` to the clipboard and says where to paste it
-   in Tabletop Simulator (Modding > Scripting > Global, Save & Play). Saved with the table,
-   the script is there for every later game.
+3. **Table.** "Put the Battle Sim table into Tabletop Simulator" writes a save named
+   "Battle Sim Table" into Tabletop Simulator's Saves folder (`scripts/make_tts_save.py`;
+   it replaces only its own earlier copy). Loaded there, the script inside lays out the
+   table by itself: a dark floor, the 72" x 48" battlefield, a flat coloured tile with its
+   name and effects for every piece of terrain of `tts/table.txt`, the objectives' numbers,
+   and the places for the waiting armies, the dice and the casualties. The tiles are flat so
+   that models can stand in terrain. "Copy the table script" is for a table of your own:
+   pasted as its Global script, the terrain is drawn there as lines.
 4. **Play.** Starts the game and shows whether the table is connected and what happens.
 
 In Tabletop Simulator both armies are imported with Tombola's OPR AF to TTS importer and
@@ -46,11 +51,16 @@ files, and
 `python scripts/tts_bridge.py build/army_referee units.txt armies.txt --human a --dice outside --table tts/table.txt`
 runs the game.
 
-The numbers at the top of the script place the 72" x 48" play area on the table:
+On a table of your own, the numbers at the top of the script place the 72" x 48" play area on the table:
 `CENTER` (its middle), `SURFACE` (its height), `DICE_AT` (where dice land) and `GRAVEYARD`
 (where removed models wait).
 
 ## Playing
+
+What shows what is going on: a card at the top of the screen (who acts, against whom, what
+the dice are for, the outcome), arrows for moves and attacks, a ring around the unit that
+is activated and around its target, a red flash on a unit that was just hurt, and a line
+across the screen when a round starts or an objective changes hands.
 
 The panel in the lower right shows the round, who holds the objectives, what the script is
 waiting for and the last lines of the log.

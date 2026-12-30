@@ -14,7 +14,7 @@ import shutil
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import Callable, List, Optional
 
 try:
@@ -24,23 +24,29 @@ except ImportError:  # run as a plain script
     import play  # type: ignore
     from app import Console, Runner, Settings, find_executable, open_path  # type: ignore
 
+make_tts_save = play.make_tts_save
+
 STEPS = ["1. Simulator", "2. Armies", "3. Table", "4. Play"]
 
 TABLE_STEPS = """In Tabletop Simulator:
 
-1.  Load the table you play on, with both armies imported by Tombola's importer.
-     Put your army on the half of the table nearest to you and the tool's army on the far half.
-     The exact spots do not matter: the tool deploys the units.
+1.  Choose Games, then Save & Load, and load "Battle Sim Table". The table lays itself out:
+     the battlefield with its terrain and objectives on a dark floor, and a dark panel that
+     says "Battle Sim" at the lower right of the screen.
+     (If Tabletop Simulator was already open and the save is not in the list, restart it.)
 
-2.  In the top menu choose Modding, then Scripting. Pick "Global" on the left.
+2.  Bring in both armies, made with Tombola's importer: select an army's models where you
+     imported them, press Ctrl+C, load "Battle Sim Table" and press Ctrl+V.
+     Put your army on the floor at "YOUR ARMY WAITS HERE" and the tool's army on the other
+     long side. The exact spots do not matter: the tool deploys the units.
 
-3.  Delete everything in the big text box, press Ctrl+V to paste the script, and press
-     "Save & Play" at the top left of that window.
+3.  To keep the armies for next time, save under a new name (Games > Save & Load > Save).
+     Press the button above again after every new download of Battle Sim, so that the
+     "Battle Sim Table" save has the newest script.
 
-4.  A dark panel that says "Battle Sim" appears at the lower right of the screen.
-
-Save the table in Tabletop Simulator afterwards (Games > Save & Load). The script stays in
-that save, so next time you only load it and skip this page."""
+Playing on a table of your own instead: press "Copy the table script", then in Tabletop
+Simulator choose Modding > Scripting > Global, replace everything there with Ctrl+V and
+press "Save & Play". The terrain is then drawn as lines on your table."""
 
 PLAY_HELP = """How to play, in Tabletop Simulator:
 
@@ -316,11 +322,32 @@ class PlayWizard(tk.Toplevel):
         ttk.Label(page, text="The table in Tabletop Simulator", style="Title.TLabel").pack(anchor="w")
         row = ttk.Frame(page)
         row.pack(anchor="w", pady=10)
-        ttk.Button(row, text="Copy the table script", command=self.copy_script).pack(side="left")
-        self.copied = ttk.Label(row, foreground="#1a7f37")
-        self.copied.pack(side="left", padx=10)
+        ttk.Button(row, text="Put the Battle Sim table into Tabletop Simulator", style="Accent.TButton",
+                   command=self.write_table).pack(side="left")
+        ttk.Button(row, text="Copy the table script", command=self.copy_script).pack(side="left", padx=8)
+        self.copied = ttk.Label(page, foreground="#1a7f37", wraplength=760, justify="left")
+        self.copied.pack(anchor="w", pady=(0, 8))
         ttk.Label(page, text=TABLE_STEPS, justify="left").pack(anchor="w")
         return page
+
+    def write_table(self) -> None:
+        """Writes the Battle Sim table save where Tabletop Simulator keeps its saves."""
+        folders = make_tts_save.saves_folders()
+        folder = folders[0] if folders else None
+        if folder is None:
+            messagebox.showinfo("Battle Sim table", "Tabletop Simulator's Saves folder was not found.\n\n"
+                                "Choose it in the next window. It is usually Documents > My Games > "
+                                "Tabletop Simulator > Saves.", parent=self)
+            chosen = filedialog.askdirectory(parent=self, title="Tabletop Simulator's Saves folder")
+            if not chosen:
+                return
+            folder = Path(chosen)
+        try:
+            path = make_tts_save.write_save(folder=folder, root=self.settings.root)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Battle Sim table", f"The table could not be written: {e}", parent=self)
+            return
+        self.copied.configure(text=f'✔  Done. Load "{make_tts_save.SAVE_NAME}" in Tabletop Simulator (step 1 below).  File: {path}')
 
     def copy_script(self) -> None:
         try:
@@ -331,7 +358,7 @@ class PlayWizard(tk.Toplevel):
         self.clipboard_clear()
         self.clipboard_append(script)
         self.update()                       # keeps the clipboard after the window closes
-        self.copied.configure(text="✔  Copied. Paste it with Ctrl+V in step 3 below.")
+        self.copied.configure(text="✔  Copied. Paste it into your own table as the last lines below say.")
 
     # ------------------------------------------------------------------ 4. play
     def _page_play(self) -> ttk.Frame:

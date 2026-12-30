@@ -252,6 +252,21 @@ def check_window(referee, army, other, folder):
         window.go_next()
         window.copy_script()
         assert root.clipboard_get() == play.table_script() and "Copied" in window.copied["text"]
+        # The table save goes where Tabletop Simulator keeps its saves, and replaces only itself.
+        saves = folder / "My Games" / "Tabletop Simulator" / "Saves"
+        saves.mkdir(parents=True)
+        (saves / "TS_Save_7.json").write_text('{"SaveName": "Someone else\'s", "ObjectStates": []}', encoding="utf-8")
+        found = play.make_tts_save.saves_folders
+        play.make_tts_save.saves_folders = lambda: [saves]
+        try:
+            window.write_table()
+            window.write_table()
+        finally:
+            play.make_tts_save.saves_folders = found
+        assert sorted(f.name for f in saves.iterdir()) == ["TS_Save_7.json", "TS_Save_8.json"], list(saves.iterdir())
+        save = json.loads((saves / "TS_Save_8.json").read_text(encoding="utf-8"))
+        assert save["SaveName"] == "Battle Sim Table" and "LAYOUT = {width = 72" in save["LuaScript"]
+        assert "Someone else" in (saves / "TS_Save_7.json").read_text(encoding="utf-8") and "Done" in window.copied["text"]
         window.go_next()
         assert window.step == 3
         window.start()
