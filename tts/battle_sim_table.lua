@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29d"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2026-12-29e"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -208,6 +208,10 @@ function handle(m, done)
         done()
     elseif m.t == "state" then
         state = m
+        -- A unit that was not deployed yet has no place: it stays where its army waits.
+        for _, u in ipairs(state.units) do
+            if u.where == "table" and u.x == 0 and u.y == 0 then u.where = "waiting" end
+        end
         note_moves()
         show_banner()
         show_state(done)
