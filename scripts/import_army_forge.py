@@ -320,6 +320,12 @@ def write_converted(converted: Dict[str, Any], out_dir: Path) -> Path:
     return path
 
 
+def add_rule_texts(texts: Dict[str, str], rules: List[Dict[str, Any]]) -> None:
+    for r in rules:
+        if r.get("name") and r.get("description"):
+            texts.setdefault(r["name"], r["description"])
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -330,10 +336,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="Convert a saved Army Forge book JSON instead of fetching")
     ap.add_argument("--save-raw", metavar="DIR",
                     help="Also save the raw Army Forge JSON for each fetched book")
+    ap.add_argument("--rule-texts", metavar="FILE",
+                    help="Also save the official rule texts of the books read, as JSON "
+                         "{name: text}, for your own use: they belong to One Page Rules")
     ap.add_argument("-o", "--output-dir", default="army_data", help="Output directory")
     args = ap.parse_args(argv)
 
     out_dir = Path(args.output_dir)
+    texts: Dict[str, str] = {}
+    if args.rule_texts and (args.all or args.books):
+        add_rule_texts(texts, _get_json(f"{BASE_URL}/rules/common/{GRIMDARK_FUTURE_ID}").get("rules", []))
 
     if args.list or args.all or args.books:
         index = fetch_book_list()
@@ -346,6 +358,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         uids = [b["uid"] for b in index] if args.all else resolve_book_uids(args.books, index)
         for uid in uids:
             book = fetch_book(uid)
+            add_rule_texts(texts, book.get("specialRules") or [])
             if args.save_raw:
                 raw_dir = Path(args.save_raw)
                 raw_dir.mkdir(parents=True, exist_ok=True)
@@ -357,10 +370,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     for p in args.from_file:
         with open(p, encoding="utf-8") as f:
-            converted = convert_book(json.load(f))
+            book = json.load(f)
+        add_rule_texts(texts, book.get("specialRules") or [])
+        converted = convert_book(book)
         path = write_converted(converted, out_dir)
         print(f"{converted['faction']} v{converted['version']}: "
               f"{converted['total_units']} units -> {path}")
+
+    if args.rule_texts:
+        Path(args.rule_texts).write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(f"{len(texts)} rule texts -> {args.rule_texts}")
 
     if not (args.list or args.all or args.books or args.from_file):
         ap.print_help()

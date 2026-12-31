@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -296,6 +298,8 @@ def main():
     ap.add_argument("--batch-test", help="path to the batch_test program")
     ap.add_argument("--out", help="keep CSV logs, the SQLite file and the report here")
     ap.add_argument("--only", help="run scenarios whose rule or name contains this text")
+    ap.add_argument("--texts", type=Path,
+                    help='JSON of official rule texts {"rule name": "text"} to show in the report')
     ap.add_argument("--iterations", type=int, help="override matches per scenario")
     ap.add_argument("--self-test", action="store_true",
                     help="check the checks: remove each rule and confirm its checks stop passing")
@@ -307,6 +311,10 @@ def main():
         sys.exit("no scenario matches")
     names = [s.name for s in scens]
     assert len(names) == len(set(names)), "duplicate scenario names"
+
+    texts = {}
+    if args.texts:
+        texts = {k.lower(): v for k, v in json.loads(args.texts.read_text(encoding="utf-8")).items()}
 
     exe = args.batch_test or find_batch_test()
     if args.self_test:
@@ -350,7 +358,8 @@ def main():
                     "official_text", "example_wrong_row", "note"])
         for s, c, n, bad, status, ex in results:
             counts[status] = counts.get(status, 0) + 1
-            w.writerow([s.rule, s.name, c.what if c else "", status, n, bad, s.text,
+            w.writerow([s.rule, s.name, c.what if c else "", status, n, bad,
+                        texts.get(re.sub(r"\s*\(.*\)$", "", s.rule).lower(), ""),
                         "; ".join(f"{k}={v}" for k, v in ex[0].items()) if ex else "",
                         c.known_issue if c else ""])
             line = f"{status:<14}{s.rule:<22}{(c.what if c else ''):<62}{bad}/{n}"

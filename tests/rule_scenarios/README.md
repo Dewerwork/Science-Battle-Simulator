@@ -16,8 +16,10 @@ ctest and from the GUI (Rules, "Check special rules").
   test run stays green until someone decides what to do about it.
 - `--self-test` removes each rule from its own scenario and confirms its
   checks stop passing. A rule listed as `BLIND` has checks that prove nothing.
-- With `--out`, `report.csv` lists every check with the rule text, and
-  `rule_scenarios.sqlite` holds all the logs for a closer look.
+- With `--out`, `report.csv` lists every check and `rule_scenarios.sqlite` holds all the logs for a closer look.
+- The rule texts belong to One Page Rules, so they are not in this repository.
+  `--texts FILE` (JSON, `{"rule name": "text"}`) adds them to the report.
+  `python scripts/import_army_forge.py --rule-texts FILE` downloads them.
 
 Unit A's weapons must end in `A` and unit B's in `B`; that is how an attack is
 tied to its owner. The raw CSV files label board sides, which swap in game 2 of

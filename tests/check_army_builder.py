@@ -112,7 +112,8 @@ def main():
 
     # The data that ships with the page
     data = ROOT / "web/army-builder/data"
-    index = json.loads((data / "index.json").read_text(encoding="utf-8"))
+    # The public copy of the repository leaves it out: it holds One Page Rules' unit profiles.
+    index = json.loads((data / "index.json").read_text(encoding="utf-8")) if (data / "index.json").exists() else []
     for faction, file in index:
         d = json.loads((data / f"{file}.json").read_text(encoding="utf-8"))
         assert d["faction"] == faction and d["units"] and len(d["units"][0]) == 14
