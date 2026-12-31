@@ -45,6 +45,51 @@ settings (`--fresh` starts over); the final itself starts again from its beginni
 `scripts/army_games.py lists.txt -o games` plays lists you already have, for example from
 the army builder page (format: [ARMY_BUILDER.md](ARMY_BUILDER.md)).
 
+## Searching for the strongest list
+
+`search_armies.py` ("Search the strongest army list" in the app) searches deeper than
+`build_armies.py`, and for as long as you like:
+
+```
+python scripts/search_armies.py finalists.tsv panel.tsv -o search --rounds 10
+python scripts/search_armies.py finalists.tsv panel.tsv -o search --rounds 5      (5 more rounds)
+```
+
+`--rounds` is how many rounds to play now. With the same output name they are added to those
+already played, with the same result as playing all of them at once. A stopped run keeps its
+finished rounds. `--fresh` starts over. Needs numpy (`python -m pip install numpy`).
+
+Every round, a model of all games so far estimates what each unit, loadout and trait of a list
+is worth (number of units, Heroes in squads, range of the guns...). It picks `--lists` (default
+1,200) of many thousands of new legal lists. They play a panel of strong lists, and the best lists
+of all play extra games. Every fourth round the panel is replaced by the best list of every
+faction, eight leaders and up to four lists that beat the leaders.
+
+A search can get stuck on the first good kind of list. Against that:
+
+- A quarter of the new lists are **expeditions**: they must do without one or two of the units that
+  the faction's best list spends most on, and build on their own best lists for three rounds.
+- The other lists are not only copies of the leaders, but also of the best list around every other
+  main unit of the faction.
+- Four models, each made from a random share of the evidence, do the picking. Where they
+  disagree, more is tried.
+- A tenth is random. After three rounds without a better list, expeditions and random lists get 60%
+  of the round ("explored more" in `_rounds.csv`).
+
+No search can prove that it found the best list. Two searches with different seeds (and output
+names) that end at the same kind of list are a good sign.
+
+| File | Contents |
+|---|---|
+| `search_lists.txt` | the best list of every faction and the leaders; `army_games.py` can play them |
+| `search_lists.csv` | their win rate in new games against lists that were never on the panel, with its 95% margin, and their traits |
+| `search_matchups.csv` | the leaders and the best factions against each other |
+| `search_shape.csv` | per trait: random lists, the best lists, and what one step of it is worth in the model |
+| `search_rounds.csv` | the progress, round by round |
+
+`-f` makes new lists only for one faction, with all others as opponents. It may differ between runs
+of the same search: ten rounds for all factions, then five for one of them.
+
 ## Surveying lists instead of searching
 
 `build_armies.py` looks for strong lists: weak ones are dropped and copies of good ones are

@@ -52,17 +52,21 @@ def limits(points):
                 largest=points * 0.35, tough=points // 20)
 
 
-def doubled(weapons):
+def split_weapons(weapons):
     parts, depth, part = [], 0, ""
     for c in weapons + ",":
         depth += (c == "(") - (c == ")")
         if c == "," and not depth:
-            m = re.match(r"(\d+)x (.*)", part.strip())
-            parts.append(f"{2 * int(m[1])}x {m[2]}" if m else f"2x {part.strip()}")
+            parts.append(part.strip())
             part = ""
         else:
             part += c
-    return ", ".join(parts)
+    return parts
+
+
+def doubled(weapons):
+    parts = [(re.match(r"(\d+)x (.*)", part), part) for part in split_weapons(weapons)]
+    return ", ".join(f"{2 * int(m[1])}x {m[2]}" if m else f"2x {part}" for m, part in parts)
 
 
 # What one model of a squad can carry for itself, in all 48 army books (checked December 2026: Army

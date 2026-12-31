@@ -483,6 +483,38 @@ TOOLS: List[Tool] = [
              Field("bin", "Build folder", DIR, "--bin",
                    help="Blank: found by itself in build, or in the repository"),
          ]),
+    Tool("search_armies", SIM, "Search the strongest army list", "scripts/search_armies.py", SCRIPT,
+         "Looks for the strongest army list round by round: it learns from all games so far what "
+         "a strong list looks like, tries new lists like that against strong opponents, and "
+         "learns again. Part of every round explores other kinds of lists, so that it doesn't "
+         "get stuck on the first good one. Run it again with the same results prefix to add "
+         "more rounds to what was already played.",
+         fields=[
+             Field("builds", "Finalists and panel tables", LIST, None, True,
+                   help="One .tsv file per line, as for 'Build and test armies'"),
+             Field("out", "Results prefix", TEXT, "-o", default="search",
+                   help="The same prefix goes on with that search. Writes <prefix>_lists.txt (the "
+                        "best lists), _lists.csv, _matchups.csv, _shape.csv (what strong lists "
+                        "have in common), _rounds.csv and _progress.pkl"),
+             Field("rounds", "Rounds to play now", INT, "--rounds",
+                   help="Default 10, added to the rounds already played. A stopped run keeps its "
+                        "finished rounds. 0: only the final check"),
+             Field("points", "Points per army", MODE, modes=ARMY_SIZES,
+                   help="With both, each size gets its own files: <prefix>_2000... and <prefix>_4000..."),
+             Field("faction", "Only this faction", TEXT, "-f",
+                   help="New lists only for this faction, against all others. You can change this "
+                        "between runs of the same search. Blank: all factions"),
+             Field("lists", "New lists per round", INT, "--lists",
+                   help="Default 1200. More lists make a round better and longer"),
+             Field("fresh", "Start over", FLAG, "--fresh",
+                   help="Throws away the rounds already played under this prefix"),
+             Field("seed", "Seed", INT, "--seed",
+                   help="Default 1. Another seed (with another prefix) is an independent search: "
+                        "if both end at the same kind of list, you can trust it more"),
+             threads(),
+             Field("bin", "Build folder", DIR, "--bin",
+                   help="Blank: found by itself in build, or in the repository"),
+         ]),
     Tool("army_games", SIM, "Full games between army lists", "scripts/army_games.py", SCRIPT,
          "Whole armies by the full rules: terrain, 3 to 5 objectives, transports, spells and "
          "an AI for each side. Every list plays every other. Lists are text files from "
