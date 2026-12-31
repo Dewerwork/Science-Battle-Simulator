@@ -45,7 +45,8 @@ UNIT_DATA = [
     "docs/GF_-_Battle_Brothers_3.5.1_units.json", "docs/GF_-_Alien_Hives_3.5.1_units.json",
     "docs/Wolf_Prime_Brothers.final.merged.txt", "docs/Vassal_Micro-Titan.final.txt", "docs/Hive_Burrower.final.txt",
     "docs/Carnivo-Rex.final.txt", "docs/Assault_Grunts.final.txt", "docs/Blessed_Sisters.final.merged.txt",
-    "docs/Blessed_Sisters_pipeline.final.merged.txt", "docs/special_rules_match_results.csv",
+    "docs/Blessed_Sisters_pipeline.final.merged.txt", "docs/Weapon format validation results.csv",
+    "docs/special_rules_match_results.csv",
     "docs/++ Alien Hives (v3.5.1) [GF 27445pt.txt", "docs/++ Alien Hives (v3.5.1) Example Valid Units.txt",
     # Read docs/parsed_output, and no test runs them
     "scripts/test_a0_fix.py", "scripts/test_a0_fix_edge_cases.py", "scripts/test_a0_fix_extended.py",
