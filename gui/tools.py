@@ -531,6 +531,31 @@ TOOLS: List[Tool] = [
              Field("bin", "Build folder", DIR, "--bin",
                    help="Blank: found by itself in build, or in the repository"),
          ]),
+    Tool("validate_list", SIM, "Validate an army list", "scripts/validate_list.py", SCRIPT,
+         "Checks with up to millions of games whether a list is really as good as it looks. It "
+         "plays the best list so far, and both play the same field of strong lists. Run it again "
+         "with the same results prefix to add games.",
+         fields=[
+             Field("lists", "File with the list to test", LIST, None, True,
+                   help="Its first list is tested, unless you give a name. <prefix>_lists.txt of "
+                        "'Search the strongest army list' starts with the best one"),
+             Field("name", "Name of the list", TEXT, "--name",
+                   help="Or a part of it. Blank: the first list of the file"),
+             Field("against", "Files with opponents", LIST, "--against",
+                   help="One file per line, the best list so far first. Blank: the other lists of "
+                        "the file above"),
+             Field("out", "Results prefix", TEXT, "-o", default="validation",
+                   help="Writes <prefix>_matchups.csv and _progress.json"),
+             Field("games", "Games to play now", INT, "-n",
+                   help="Default 200000, in all, added to those already played. A stopped run keeps its "
+                        "games. 0: only the report"),
+             Field("fresh", "Start over", FLAG, "--fresh",
+                   help="Throws away the games already played under this prefix"),
+             Field("seed", "Dice seed", INT, "--seed", help="Default 1"),
+             threads(),
+             Field("bin", "Build folder", DIR, "--bin",
+                   help="Blank: found by itself in build, or in the repository"),
+         ]),
     Tool("screen_sim", SIM, "Screening round (screen_sim)", "screen_sim", EXE,
          "For loadout sets too big for all-vs-all. Every loadout plays a panel (each "
          "unit's cheapest, middle and most expensive loadout), then the few of each "

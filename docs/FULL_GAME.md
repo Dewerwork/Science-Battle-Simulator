@@ -92,6 +92,29 @@ names) that end at the same kind of list are a good sign.
 `-f` makes new lists only for one faction, with all others as opponents. It may differ between runs
 of the same search: ten rounds for all factions, then five for one of them.
 
+## Validating a list
+
+`validate_list.py` ("Validate an army list" in the app) checks with up to millions of games
+whether one list is as good as it looks:
+
+```
+python scripts/validate_list.py search_lists.txt -n 1000000
+python scripts/validate_list.py my_list.txt --against search_lists.txt -o mine -n 1000000
+```
+
+It tests the first list of the file, or the one called `--name`. Its rival is the best list so far:
+the first one of `--against`, or without `--against` the first list of another faction in the same
+file. A quarter of the games are between these two. In the rest both play all other lists, and the
+report compares how they do against the same opponents, every faction counting the same.
+
+`-n` is how many games to play now, in all. With the same output name they are added to those
+already played. `validation_matchups.csv` has a row per opponent.
+
+Two margins are shown. The one of a match-up is the luck of the dice, and more games shrink it. The
+one of the lead says how much the result would move if other factions had been the opponents, and
+more games do not shrink it: only more opponents do. Neither covers what the simulator
+itself gets wrong, or how people play.
+
 ## Surveying lists instead of searching
 
 `build_armies.py` looks for strong lists: weak ones are dropped and copies of good ones are

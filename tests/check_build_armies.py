@@ -170,6 +170,22 @@ def main():
                 rows = list(csv.DictReader(f))
             assert len(rows) == len(surveyed) and {r["opponents"] for r in rows} == {"2"}
 
+        # Validating a list: games added later give the same as all at once, on any number of cores.
+        # It agrees with the plain games between the same lists, and refuses to mix in other lists.
+        small = ("import validate_list\nvalidate_list.PASS = 400\nvalidate_list.main()\n")
+        start = [sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r})\n{small}", tmp / "one.txt", "--bin", battles.parent]
+        least = int(re.search(r"([\d,]+) to play now", run(*start, "-n", "1", "-t", "1", "-o", tmp / "w"))[1].replace(",", ""))
+        run(*start, "-n", 2 * least, "-o", tmp / "w")
+        both = run(*start, "-n", 3 * least, "-o", tmp / "v")
+        report = run(*start, "-n", "0", "-o", tmp / "w")
+        assert (tmp / "v_matchups.csv").read_bytes() == (tmp / "w_matchups.csv").read_bytes(), "games added later differ"
+        assert both[both.index("Tested:"):both.index("Wrote")] == report[report.index("Tested:"):report.index("Wrote")]
+        with open(tmp / "v_matchups.csv", encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert {r["opponent"] for r in rows} == {l["name"] for l in lists[1:]} and rows[0]["role"] == "rival"
+        mixed = subprocess.run([str(c) for c in (*start, "--name", lists[1]["name"], "-o", tmp / "w")], capture_output=True, text=True)
+        assert mixed.returncode and "holds games of other lists" in mixed.stderr, mixed.stderr
+
         # The search: rounds added later give the same as all at once, and legal lists come out.
         try:
             import numpy  # noqa: F401
