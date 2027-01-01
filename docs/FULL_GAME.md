@@ -121,6 +121,10 @@ many more games. The search doesn't build combined squads whose two halves have 
 | `search_shape.csv` | per trait: random lists, the best lists, and what one step of it is worth in the model |
 | `search_rounds.csv` | the progress, round by round, and what every hunt found |
 
+Strong factions get several times as many new lists as weak ones, so the best list of a weak faction
+is less well searched. `--even` ("Same effort for every faction" in the app) gives every faction the
+same number of new lists and test games. It may differ between runs of the same search.
+
 `-f` makes new lists only for one faction, with all others as opponents. It may differ between runs
 of the same search: ten rounds for all factions, then five for one of them.
 

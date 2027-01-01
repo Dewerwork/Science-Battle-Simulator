@@ -211,7 +211,7 @@ def main():
             # Top lists of another search join the archive, also before there is one.
             top = {str(l["units"]) for l in army_games.read_lists([tmp / "a_top_lists.txt"])}
             for rounds in ("2", "4"):
-                run(sys.executable, *args, "--seed", "2", "--rounds", rounds, "--rivals", tmp / "a_top_lists.txt", "-o", tmp / "e")
+                run(sys.executable, *args, "--seed", "2", "--even", "--rounds", rounds, "--rivals", tmp / "a_top_lists.txt", "-o", tmp / "e")
             mine = {str(l["units"]) for l in army_games.read_lists([tmp / "e_top_lists.txt"])}
             assert top < mine, "lists to beat are missing in the archive"
 

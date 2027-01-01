@@ -511,6 +511,9 @@ TOOLS: List[Tool] = [
              Field("faction", "Only this faction", TEXT, "-f",
                    help="New lists only for this faction, against all others. You can change this "
                         "between runs of the same search. Blank: all factions"),
+             Field("even", "Same effort for every faction", FLAG, "--even",
+                   help="Otherwise strong factions get more of the new lists. Tick it to find the "
+                        "best list of every faction; you can change it between runs"),
              Field("lists", "New lists per round", INT, "--lists",
                    help="Default 1200. More lists make a round better and longer"),
              Field("fresh", "Start over", FLAG, "--fresh",

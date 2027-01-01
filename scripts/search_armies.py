@@ -652,6 +652,8 @@ def one_round(B, state, exe, args, searched, every=None):
         ahead = {f: estimate[v[0]] for f, v in leaders.items()}
         promising = sorted(searched, key=lambda f: -ahead.get(f, 0))[:PROMISING]
         behind = {f for f in searched if ahead.get(f, 0) < max(ahead.values()) - 15}
+        if args.even:                                     # every faction alike
+            promising, behind = [], set()
         for (f, _), some in cores.items():
             niches[f].append(codes[some[0]])              # the best list around every main unit
         if B.gear:                                        # loadouts of strong lists stay in use, and new ones come
@@ -683,11 +685,11 @@ def one_round(B, state, exe, args, searched, every=None):
                     parents = [codes[i] for i in own]
                 else:
                     liking, parents = np.zeros(len(B.all)), []
-                some = [c for k, c in draw(B, f, liking, parents, max(6, int(tries * share * (8 if f in promising and lane != "random" else 1))), rnd, dice, banned, lane == "gear").items() if k not in known]
+                some = [c for k, c in draw(B, f, liking, parents, max(6, int(tries * share * (3 if args.even else 8 if f in promising and lane != "random" else 1))), rnd, dice, banned, lane == "gear").items() if k not in known]
                 if some:
                     score = m.predict(some) if lane != "random" else dice.random(len(some))
                     found += list(zip(score.tolist(), some))
-            picked = pick(B, found, max(1, round(wanted * share)), len(searched), lane, behind)
+            picked = pick(B, found, max(1, round(wanted * share)), len(searched), lane, behind, args.even)
             known |= {key(c) for c in picked}
             new += [(lane, c) for c in picked]
         new, lanes = [c for _, c in new], [lane for lane, _ in new]
@@ -711,6 +713,13 @@ def one_round(B, state, exe, args, searched, every=None):
     state["games"] += first.size
     estimate = Model(B, state).estimate()
     ranked = sorted(new, key=lambda c: -estimate[state["index"][key(c)]])
+    if args.even:                                         # the better half of every faction's lists
+        place, of = {}, Counter()
+        for c in ranked:
+            f = B.faction[c[0][0]]
+            place[key(c)] = of[f]
+            of[f] += 1
+        ranked.sort(key=lambda c: (place[key(c)] + 0.5) / of[B.faction[c[0][0]]])
     better = ranked[:len(ranked) // 2]
     rest = [panel[i] for i in order[half:]]
     if better and rest:
@@ -725,7 +734,7 @@ def one_round(B, state, exe, args, searched, every=None):
         played = state["played"][:, -1]
         top = [int(i) for i in np.argsort(-estimate, kind="stable") if played[i] < 20 * len(panel)][:max(2, wanted // 20)]
         if again:
-            top += [v[0] for f, v in best_first(B, state, estimate).items() if f in searched]
+            top += [i for f, v in best_first(B, state, estimate).items() if f in searched for i in v[:2 if args.even else 1]]
             top += [max(state["lanes"][f]["lists"], key=lambda i: estimate[i]) for f in searched if state["lanes"].get(f, {}).get("lists")]
             top = [i for i in top if played[i] < 12 * len(panel)]
         top = [state["codes"][i] for i in dict.fromkeys(top)]
@@ -752,12 +761,12 @@ def one_round(B, state, exe, args, searched, every=None):
             open_archive(B, state, exe, args, seed + 600)
 
 
-def pick(B, found, wanted, factions, lane, behind=()):
+def pick(B, found, wanted, factions, lane, behind=(), even=False):
     """The best-scored lists: a share for every faction first (less for those far behind), and no crowd of near copies."""
     found.sort(key=lambda x: -x[0])
     out, taken, of, same = [], set(), Counter(), Counter()
-    least = max(1, wanted // factions) if lane in ("expedition", "random") else max(1, wanted // (2.5 * factions))
-    for most in (least, max(least, wanted / 5 if factions > 8 else wanted), wanted):
+    least = max(1, wanted // factions) if even or lane in ("expedition", "random") else max(1, wanted // (2.5 * factions))
+    for most in (least, least + 1 if even else max(least, wanted / 5 if factions > 8 else wanted), wanted):
         for n, (_, c) in enumerate(found):
             f, units = B.faction[c[0][0]], tuple(sorted(B.unit[i] for i, _ in c))
             if len(out) >= wanted:
@@ -1014,6 +1023,7 @@ def main():
     ap.add_argument("-f", "--faction", action="append", help="new lists only for this faction (repeat for more); the others stay as opponents")
     ap.add_argument("--all-builds", metavar="FILE", help="the .reduced.json file with all legal loadouts: units may use any of them, not only those in the tables")
     ap.add_argument("--rivals", action="append", metavar="FILE", help="lists to beat, for example <output>_top_lists.txt of another search (repeat for more)")
+    ap.add_argument("--even", action="store_true", help="the same number of new lists for every faction, instead of more for the strong ones")
     ap.add_argument("--lists", type=int, default=1200, help="new lists per round (default 1200)")
     ap.add_argument("--fresh", action="store_true", help="start over instead of going on")
     ap.add_argument("--seed", type=int, default=1)
