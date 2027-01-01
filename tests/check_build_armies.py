@@ -169,6 +169,25 @@ def main():
             with open(tmp / f"s_{points}_lists.csv", encoding="utf-8", newline="") as f:
                 rows = list(csv.DictReader(f))
             assert len(rows) == len(surveyed) and {r["opponents"] for r in rows} == {"2"}
+
+        # The search: rounds added later give the same as all at once, and legal lists come out.
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print("numpy is missing: the search was not tested")
+        else:
+            args = [ROOT / "scripts/search_armies.py", tmp / "few.tsv", "--lists", "12", "--bin", battles.parent]
+            run(sys.executable, *args, "--rounds", "5", "-o", tmp / "a")
+            run(sys.executable, *args, "--rounds", "3", "-t", "1", "-o", tmp / "b")
+            assert "going on after round 3" in run(sys.executable, *args, "--rounds", "2", "-o", tmp / "b")
+            for end in ("_lists.csv", "_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
+                assert (tmp / f"a{end}").read_bytes() == (tmp / f"b{end}").read_bytes(), f"{end} differs after going on"
+            found = army_games.read_lists([tmp / "a_lists.txt"])
+            assert found
+            for l in found:
+                check(l["name"], l["units"], 2000)
+            with open(tmp / "a_rounds.csv", encoding="utf-8", newline="") as f:
+                assert [r["round"] for r in csv.DictReader(f)] == ["1", "2", "3", "4", "5"]
     print(len(lists), "legal lists")
 
 
