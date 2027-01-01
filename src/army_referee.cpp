@@ -15,7 +15,8 @@
 //   {"t":"state"...}   where everything is, before every question
 //   {"t":"say"...}     what happened, in words
 //   {"t":"act","what":"shoot","unit":3,"foe":9}   a unit starts something, before its dice (foe -1: none)
-//   {"t":"roll","n":3,"why":"hit","need":4}     answer: dice 2 4 6
+//   {"t":"roll","n":3,"why":"hit","need":4,"unit":3}     answer: dice 2 4 6
+//   {"t":"roll","n":1,"why":"test","need":5,"unit":9,"rule":"Regeneration","does":"ignores the wound","die":2,"of":9}
 //   {"t":"ask","what":"deploy_unit","side":0,"units":[..]}                   answer: unit 3
 //   {"t":"ask","what":"activate_unit","side":0,"units":[..],"delay":[..]}    answer: unit 3 | delay 3
 //   {"t":"ask","what":"deploy_spot","unit":3,"depth":12}                     answer: at 30.5 6
@@ -206,13 +207,25 @@ void note_weapons(const std::string& line) {
 
 struct OutsideDice : DiceRoller::Source {
     Answers& answers;
-    const DiceRoller* dice = nullptr;         // says which weapon is rolled for
+    const DiceRoller* dice = nullptr;         // says what is rolled for
+    std::function<int(const void*)> number;   // of the unit with this state, or -1
+    std::function<std::string(int, std::string_view)> called;   // a rule, as that unit's book calls it
     explicit OutsideDice(Answers& a) : answers(a) {}
     void roll(u8* faces, u32 count, const char* why, u8 need) override {
         std::ostringstream q;
         q << "{\"t\":\"roll\",\"n\":" << count << ",\"why\":" << quoted(why) << ",\"need\":" << int(need);
-        if (dice && dice->subject) {
-            const Weapon& w = *static_cast<const Weapon*>(dice->subject);
+        const DiceRoller::Subject* attack = dice ? dice->subject : nullptr;
+        const DiceRoller::Note* note = dice ? dice->note : nullptr;
+        const bool block = std::string_view(why) == "block", swing = block || std::string_view(why) == "hit";
+        int unit = note ? number(note->who) : -1;
+        if (unit < 0 && attack) unit = number(block ? attack->target : attack->attacker);
+        if (unit >= 0) q << ",\"unit\":" << unit;
+        if (note) {
+            q << ",\"rule\":" << quoted(called(unit, note->rule)) << ",\"does\":" << quoted(note->does);
+            if (note->of > 1) q << ",\"die\":" << note->at << ",\"of\":" << note->of;
+        }
+        if (swing && attack) {
+            const Weapon& w = *static_cast<const Weapon*>(attack->weapon);
             const std::string name(w.name.view());
             const auto known = weapon_profiles.find(lower(name));
             std::ostringstream plain;
@@ -220,7 +233,7 @@ struct OutsideDice : DiceRoller::Source {
             plain << "A" << int(w.attacks);
             if (w.ap) plain << ", AP(" << int(w.ap) << ")";
             q << ",\"weapon\":" << quoted(name) << ",\"profile\":" << quoted(known == weapon_profiles.end() ? plain.str() : known->second)
-              << ",\"carried\":" << dice->subject_count;
+              << ",\"carried\":" << attack->count;
         }
         q << "}";
         for (;;) {
@@ -475,6 +488,7 @@ int run(int argc, char** argv) {
             if (!line.empty() && line.find('\x1f') == std::string::npos) note_weapons(line);
     }
     std::array<std::vector<ArmyUnit>, 2> armies;
+    std::array<std::vector<std::string>, 2> headers;      // of every entry: the line with its rules
     {
         std::ifstream in(args[1]);
         if (!in) throw std::runtime_error("cannot open " + args[1]);
@@ -491,6 +505,7 @@ int run(int argc, char** argv) {
             if (army.empty()) continue;
             for (const auto& e : army)
                 if (e.host >= int(army.size()) || (e.host >= 0 && army[size_t(e.host)].host >= 0)) throw std::runtime_error("bad attachment in: " + line);
+            for (const auto& e : army) headers[side].push_back(e.lines->header);
             armies[side++] = make_army(army);
         }
         if (side < 2) throw std::runtime_error("the armies file needs two armies");
@@ -511,6 +526,21 @@ int run(int argc, char** argv) {
             source.dice = &dice;
             if (outside) dice.source = &source;
             ArmyBattle battle(dice, armies[0], armies[1]);
+            source.number = [&](const void* who) {
+                const auto& units = battle.state().units;
+                for (size_t i = 0; who && i < units.size(); ++i) if (&units[i].state == who) return int(i);
+                return -1;
+            };
+            // Rules that do the same share one name in the engine.
+            source.called = [&](int unit, std::string_view rule) {
+                if (unit < 0) return std::string(rule);
+                const auto& kit = *battle.state().units[size_t(unit)].kit;
+                const auto& army = headers[size_t(battle.state().units[size_t(unit)].side)];
+                const std::string own = army[size_t(kit.entry)] + (kit.hero_entry >= 0 ? army[size_t(kit.hero_entry)] : "");
+                for (const auto& [name, other] : {std::pair{"Plaguebound", "Self-Repair"}, {"Steadfast", "Honor Code"}})
+                    if (rule == name && own.find(name) == own.npos && own.find(other) != own.npos) return std::string(other);
+                return std::string(rule);
+            };
             battle.table = &table;
             battle.guesses = &guesses;
             Person people[2] = {Person(answers, 0), Person(answers, 1)};

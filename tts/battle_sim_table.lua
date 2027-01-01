@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2026-12-29j"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2027-01-01a"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -709,7 +709,9 @@ end
 -- Who rolls and what for, on the card. Returns the words for the chat as well.
 local function card_dice(m)
     local who = nil
-    if acting then
+    if m.unit then
+        who = owned(m.unit)
+    elseif acting and not m.rule then
         local id = m.why == "block" and acting.foe >= 0 and acting.foe or acting.unit
         who = owned(id)
     end
@@ -717,6 +719,18 @@ local function card_dice(m)
         or m.why == "test" and ("needing " .. m.need .. "+") or ""
     local text = (who and (who:sub(1, 1):upper() .. who:sub(2)) or "Rolling") .. (who and (m.n == 1 and " roll 1 die " or " roll " .. m.n .. " dice ") or
         (m.n == 1 and " 1 die " or " " .. m.n .. " dice ")) .. what
+    -- In a string of single dice: which of them this is.
+    local nth = m.of and " (die " .. m.die .. " of " .. m.of .. ")" or ""
+    if m.rule and m.why ~= "hit" and m.why ~= "block" then
+        -- A rule: "The AI's Bug Riders Regeneration: roll 1 die, 5+ ignores the wound".
+        local does = m.does:gsub("army ([AB])", function(letter) return (letter == "A") == (PLAYER_SIDE == 0) and "you" or "the AI" end)
+        text = (who and (who:sub(1, 1):upper() .. who:sub(2) .. " ") or "") .. m.rule .. ": roll " .. (m.n == 1 and "1 die, " or m.n .. " dice, ") ..
+            (m.need > 0 and ((m.n > 1 and "each " or "") .. m.need .. "+ ") or "") .. does .. nth
+    elseif m.rule and m.why == "hit" then
+        text = text .. nth .. "; " .. m.rule .. ": " .. m.does
+    elseif m.rule and not m.weapon then
+        text = "Against " .. m.rule .. "\n" .. text
+    end
     if m.weapon then
         -- Which weapon the dice are for: "With 4x plas-blob rifle (24", A2, AP(2))".
         local count = (m.carried or 1) > 1 and (m.carried .. "x ") or ""
@@ -762,9 +776,6 @@ end
 
 function roll_dice(m, done)
     local faces, left = {}, m.n
-    local label = m.why == "hit" and ("to hit, " .. m.need .. "+") or m.why == "block" and ("to block, " .. m.need .. "+")
-        or m.why == "test" and (m.need .. "+ needed") or "roll"
-    local _ = label
     say_local("[cccccc]" .. card_dice(m):gsub("\n", ": "))
     local function throw()
         local count = math.min(left, MAX_DICE)

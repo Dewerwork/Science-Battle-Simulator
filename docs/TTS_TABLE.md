@@ -58,7 +58,7 @@ On a table of your own, the numbers at the top of the script place the 72" x 48"
 ## Playing
 
 What shows what is going on: a card at the top of the screen (who acts, against whom, what
-the dice are for and which weapon they belong to, the outcome), a number over every
+the dice are for and which weapon or rule they belong to, the outcome), a number over every
 Tough unit with the wounds it has left, arrows for moves and attacks, a ring around the unit that
 is activated and around its target, a red flash on a unit that was just hurt, and a line
 across the screen when a round starts or an objective changes hands.

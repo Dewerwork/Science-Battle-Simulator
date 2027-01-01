@@ -8,6 +8,7 @@
 #include <functional>
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 
 namespace battle {
 
@@ -88,16 +89,36 @@ public:
         virtual void roll(u8* faces, u32 count, const char* why, u8 need) = 0;
     };
     Source* source = nullptr;
-    // What the dice being rolled are for, when the caller says: a Weapon and how many
-    // models attack with it. Only read by a Source, to tell a person about the roll.
-    const void* subject = nullptr;
-    u32 subject_count = 0;
-    struct Subject {       // names it for as long as it lives; the one before comes back after
+    // What the dice being rolled are for. Only read by a Source, to tell a person about the
+    // roll. Units are named by the address of their UnitSimState. Both last as long as the
+    // object lives; the one before comes back after.
+    struct Note;
+    struct Subject {       // an attack: a Weapon, how many models attack with it, who and whom
         DiceRoller& dice;
-        const void* was;
-        u32 was_count;
-        Subject(DiceRoller& d, const void* what, u32 count) : dice(d), was(d.subject), was_count(d.subject_count) { d.subject = what; d.subject_count = count; }
-        ~Subject() { dice.subject = was; dice.subject_count = was_count; }
+        const Subject* was;
+        const Note* around;         // what led to the attack doesn't name its dice
+        const void *weapon, *attacker, *target;
+        u32 count;
+        Subject(DiceRoller& d, const void* what, u32 n, const void* by, const void* at) : dice(d), was(d.subject), around(d.note), weapon(what), attacker(by), target(at), count(n) { d.subject = this; d.note = nullptr; }
+        Subject(const Subject&) = delete;
+        ~Subject() { dice.subject = was; dice.note = around; }
+    };
+    const Subject* subject = nullptr;
+    const Note* note = nullptr;
+    struct Note {          // anything else: who rolls, for which rule, and what the dice do
+        DiceRoller& dice;
+        const Note* was;
+        const void* who;            // without one, and without a rule, those of the note around it
+        std::string_view rule;
+        std::string_view does;      // what a die that reaches `need` does, or how to read the faces
+        u8 need;                    // for single dice; the functions that count dice say it themselves
+        const char* why;            // "hit" for attacks that are rolled one at a time
+        u32 at, of;                 // this is die 2 of 9
+        Note(DiceRoller& d, const void* unit, std::string_view name, std::string_view effect, int needed = 0, const char* reason = nullptr, u32 nth = 0, u32 all = 0)
+            : dice(d), was(d.note), who(unit || !was ? unit : was->who), rule(!name.empty() || !was ? name : was->rule), does(effect),
+              need(static_cast<u8>(needed)), why(reason), at(nth), of(all) { d.note = this; }
+        Note(const Note&) = delete;
+        ~Note() { dice.note = was; }
     };
 private:
     const char* why_ = nullptr;
@@ -109,14 +130,21 @@ private:
         ~Reason() { if (mine) dice.why_ = nullptr; }
     };
     void ask(u8* faces, u32 count) {
-        source->roll(faces, count, why_ ? why_ : "roll", why_ ? need_ : u8(0));
+        const u8 need = why_ ? need_ : note ? note->need : u8(0);
+        source->roll(faces, count, why_ ? why_ : note && note->why ? note->why : need ? "test" : "roll", need);
         for (u32 i = 0; i < count; ++i)
             if (!faces[i] || faces[i] > 6) throw std::invalid_argument("invalid D6");
     }
 #define BATTLE_DICE_REASON(why, need) const Reason reason(*this, why, need)
+#define BATTLE_DICE_JOIN2(a, b) a##b
+#define BATTLE_DICE_JOIN(a, b) BATTLE_DICE_JOIN2(a, b)
+// (dice, unit's state, rule, effect[, need[, why[, nth, all]]]): tells what the dice rolled
+// in the rest of the block are for. Nothing in programs that roll their own dice.
+#define BATTLE_DICE_NOTE(...) const DiceRoller::Note BATTLE_DICE_JOIN(dice_note_, __LINE__)(__VA_ARGS__)
 public:
 #else
 #define BATTLE_DICE_REASON(why, need)
+#define BATTLE_DICE_NOTE(...) static_cast<void>(0)
 #endif
     u8 roll_d6() {
 #ifdef BATTLE_OUTSIDE_DICE

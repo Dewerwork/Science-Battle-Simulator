@@ -153,6 +153,21 @@ class StandIn:
                 return m
 
 
+def check_labels(seen):
+    """Every roll says who rolls and what the dice do. Returns the rules named."""
+    rules = set()
+    for m in seen:
+        if m["t"] != "roll":
+            continue
+        assert "unit" in m or m.get("rule") == "Who goes first", m
+        assert ("weapon" in m) if "rule" not in m else m["rule"], m
+        assert m["why"] not in ("test", "roll") or m["does"], m
+        assert (m["need"] > 0) == (m["why"] != "roll"), m
+        assert 1 <= m.get("die", 1) <= m.get("of", 1), m
+        rules.add(m.get("rule"))
+    return rules
+
+
 def main():
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -189,6 +204,7 @@ def main():
         assert named and all(m["why"] in ("hit", "block") and m["carried"] > 0 and "A" in m["profile"] for m in named), named[:3]
         assert any('"' in m["profile"] for m in named) and any("(" in m["profile"] for m in named), named[:5]
         print("a roll:", json.dumps(named[0]))
+        assert {"Who goes first", "Morale Test"} <= check_labels(first.seen)
         refused = [m["why"] for m in first.seen if m["t"] == "refused"]
         assert save.exists(), "the game was too short to save"
         assert {"hit", "block"} <= why, why
@@ -242,6 +258,7 @@ def main():
         for seed in range(1, 21):                       # not every game has everything
             fourth = StandIn(exe, rich, "--human", "a", "--dice", "outside", "--table", str(table), "--seed", str(seed))
             assert fourth.play()["t"] == "end"
+            check_labels(fourth.seen)
             for m in fourth.seen:
                 if m["t"] == "ask":
                     kinds.discard(m["what"])
@@ -252,7 +269,31 @@ def main():
                 break
         assert not kinds and not words, (kinds, words)
 
-        # 5. The AI against itself with dice made here: the same seed gives the same game.
+        # 5. Armies whose rules roll dice of their own: each roll names its rule, by the name the unit has for it,
+        #    and the unit that rolls it. Wounds are ignored by their owner, never by the attacker.
+        ruled = tmp / "ruled"
+        ruled.mkdir()
+        write_armies(ruled, "rolls.txt")
+        missing = {"Regeneration", "Self-Repair", "Plaguebound", "Hazardous", "Bounding", "Impact", "Breath Attack", "Dangerous terrain",
+                   "Morale Test", "Fearless", "No Retreat", "Honor Code"}
+        has = {"Regeneration": "Riders", "Self-Repair": "Robots", "Plaguebound": "Daemon", "Honor Code": "Robots", "Bounding": "Riders"}
+        for seed in range(1, 31):
+            fifth = StandIn(exe, ruled, "--human", "a", "--dice", "outside", "--table", str(table), "--seed", str(seed), rolls=1000 * seed)
+            assert fifth.play()["t"] == "end"
+            missing -= check_labels(fifth.seen)
+            names = {u["id"]: u["name"] for u in fifth.setup["units"]}
+            for m in fifth.seen:
+                if m.get("rule") in has and m["why"] != "block":
+                    assert names[m["unit"]] == has[m["rule"]], (m, names[m["unit"]])
+                if m.get("rule") == "Regeneration":
+                    assert m["need"] == 5 and m["does"] == "ignores the wound", m
+                if m.get("rule") == "Hazardous" and m["why"] == "hit":
+                    assert m["n"] == 1 and "Hazardous" in m["profile"], m
+            if not missing:
+                break
+        assert not missing, missing
+
+        # 6. The AI against itself with dice made here: the same seed gives the same game.
         runs = [subprocess.run([str(exe), str(tmp / "units.txt"), str(tmp / "armies.txt"), "--seed", "9"],
                                capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL) for _ in range(2)]
         assert runs[0].returncode == 0 and runs[0].stdout == runs[1].stdout
