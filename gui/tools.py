@@ -484,9 +484,9 @@ TOOLS: List[Tool] = [
                    help="Blank: found by itself in build, or in the repository"),
          ]),
     Tool("search_armies", SIM, "Search the strongest army list", "scripts/search_armies.py", SCRIPT,
-         "Looks for the strongest army list round by round: it learns from all games so far what "
-         "a strong list looks like, tries new lists like that against strong opponents, and "
-         "learns again. Part of every round explores other kinds of lists, so that it doesn't "
+         "Looks for the army list that beats the other top lists, round by round: it learns from "
+         "all games so far what wins, tries new lists like that against the best lists it has, "
+         "and learns again. Every fourth round, new lists that beat the top lists join them. Part of every round explores other kinds of lists, so that it doesn't "
          "get stuck on the first good one. Run it again with the same results prefix to add "
          "more rounds to what was already played.",
          fields=[
@@ -496,9 +496,12 @@ TOOLS: List[Tool] = [
                    help="all_factions_merged.reduced.json from 'Reduce identical loadouts'. With it, "
                         "units may use any legal loadout and the tables above are only where the "
                         "search starts. Blank: only the loadouts in the tables"),
+             Field("rivals", "Lists to beat", LIST, "--rivals",
+                   help="Optional, one file per line: top lists of other searches "
+                        "(<prefix>_top_lists.txt) or your own. New lists must beat them too"),
              Field("out", "Results prefix", TEXT, "-o", default="search",
                    help="The same prefix goes on with that search. Writes <prefix>_lists.txt (the "
-                        "best lists), _lists.csv, _matchups.csv, _shape.csv (what strong lists "
+                        "best lists), _lists.csv, _top_lists.txt (the lists to beat), _matchups.csv, _shape.csv (what strong lists "
                         "have in common), _rounds.csv and _progress.pkl"),
              Field("rounds", "Rounds to play now", INT, "--rounds",
                    help="Default 10, added to the rounds already played. A stopped run keeps its "
@@ -508,13 +511,16 @@ TOOLS: List[Tool] = [
              Field("faction", "Only this faction", TEXT, "-f",
                    help="New lists only for this faction, against all others. You can change this "
                         "between runs of the same search. Blank: all factions"),
+             Field("even", "Same effort for every faction", FLAG, "--even",
+                   help="Otherwise strong factions get more of the new lists. Tick it to find the "
+                        "best list of every faction; you can change it between runs"),
              Field("lists", "New lists per round", INT, "--lists",
                    help="Default 1200. More lists make a round better and longer"),
              Field("fresh", "Start over", FLAG, "--fresh",
                    help="Throws away the rounds already played under this prefix"),
              Field("seed", "Seed", INT, "--seed",
-                   help="Default 1. Another seed (with another prefix) is an independent search: "
-                        "if both end at the same kind of list, you can trust it more"),
+                   help="Default 1. Another seed (with another prefix) is an independent search. "
+                        "Give its _top_lists.txt to this one under 'Lists to beat'"),
              threads(),
              Field("bin", "Build folder", DIR, "--bin",
                    help="Blank: found by itself in build, or in the repository"),

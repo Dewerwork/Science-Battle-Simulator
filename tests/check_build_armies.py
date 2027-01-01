@@ -193,17 +193,27 @@ def main():
             print("numpy is missing: the search was not tested")
         else:
             args = [ROOT / "scripts/search_armies.py", tmp / "few.tsv", "--lists", "12", "--bin", battles.parent]
-            run(sys.executable, *args, "--rounds", "5", "-o", tmp / "a")
-            run(sys.executable, *args, "--rounds", "3", "-t", "1", "-o", tmp / "b")
-            assert "going on after round 3" in run(sys.executable, *args, "--rounds", "2", "-o", tmp / "b")
-            for end in ("_lists.csv", "_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
+            run(sys.executable, *args, "--rounds", "9", "-o", tmp / "a")
+            run(sys.executable, *args, "--rounds", "5", "-t", "1", "-o", tmp / "b")
+            assert "going on after round 5" in run(sys.executable, *args, "--rounds", "4", "-o", tmp / "b")
+            for end in ("_lists.csv", "_lists.txt", "_top_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
                 assert (tmp / f"a{end}").read_bytes() == (tmp / f"b{end}").read_bytes(), f"{end} differs after going on"
             found = army_games.read_lists([tmp / "a_lists.txt"])
             assert found
             for l in found:
                 check(l["name"], l["units"], 2000)
             with open(tmp / "a_rounds.csv", encoding="utf-8", newline="") as f:
-                assert [r["round"] for r in csv.DictReader(f)] == ["1", "2", "3", "4", "5"]
+                rows = list(csv.DictReader(f))
+            assert [r["round"] for r in rows] == [str(n) for n in range(1, 10)]
+            assert rows[7]["lists in the archive"] and not rows[6]["lists in the archive"], "no hunt in round 8"
+
+
+            # Top lists of another search join the archive, also before there is one.
+            top = {str(l["units"]) for l in army_games.read_lists([tmp / "a_top_lists.txt"])}
+            for rounds in ("2", "4"):
+                run(sys.executable, *args, "--seed", "2", "--even", "--rounds", rounds, "--rivals", tmp / "a_top_lists.txt", "-o", tmp / "e")
+            mine = {str(l["units"]) for l in army_games.read_lists([tmp / "e_top_lists.txt"])}
+            assert top < mine, "lists to beat are missing in the archive"
 
             # With all legal loadouts: the same when it goes on, and only loadouts from that file, also new ones.
             books, legal = [], set()
@@ -218,7 +228,7 @@ def main():
             run(sys.executable, *args, "--rounds", "5", "-o", tmp / "c")
             run(sys.executable, *args, "--rounds", "3", "-t", "1", "-o", tmp / "d")
             run(sys.executable, *args, "--rounds", "2", "-o", tmp / "d")
-            for end in ("_lists.csv", "_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
+            for end in ("_lists.csv", "_lists.txt", "_top_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
                 assert (tmp / f"c{end}").read_bytes() == (tmp / f"d{end}").read_bytes(), f"{end} differs after going on with all loadouts"
             tables = {(f, b["head"], b["weapons"]) for f, pool in build_armies.read_builds([tmp / "few.tsv"], build_armies.limits(2000)).items() for b in pool}
             doubles = {(f, two["head"], two["weapons"]) for f, h, w in legal if (b := build_armies.make_build(f, h, w))

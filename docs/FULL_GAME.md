@@ -68,35 +68,62 @@ of loadouts after playing thousands. Units that come back with new models in the
 already played, with the same result as playing all of them at once. A stopped run keeps its
 finished rounds. `--fresh` starts over. Needs numpy (`python -m pip install numpy`).
 
-Every round, a model of all games so far estimates what each unit, loadout and trait of a list
-is worth (number of units, Heroes in squads, range of the guns...). It picks `--lists` (default
-1,200) of many thousands of new legal lists. They play a panel of strong lists, and the best lists
-of all play extra games. Every fourth round the panel is replaced by the best list of every
-faction, eight leaders and up to four lists that beat the leaders.
+**What "strongest" means here:** the list that beats the other top lists. A list can win 85% against
+an average field and still lose to the one list made to beat it. So the search keeps an **archive**
+of top lists, which nobody ever leaves, and works out the **mix** of them that is hardest to beat:
+if both players kept picking the best answer to each other, they would end up playing this mix. All
+new lists are made to beat it. The win rate against an average field is reported too.
+
+Every round, a model of the games so far estimates what each unit, loadout and trait of a list is
+worth (number of units, Heroes in squads, range of the guns...). It picks `--lists` (default 1,200)
+of many thousands of new legal lists, with more tries for the eight most promising factions. They
+play the mix, and the best lists of all play extra games. Every fourth round is a **hunt**: the best
+new lists play the mix again, then the six best of those with new dice. Up to four that beat it join
+the archive, and the mix is worked out anew. In the first four rounds there is no archive yet, and
+the best list of every faction by the duels stands in. A search from an older version gets its
+archive when it goes on.
+
+When two hunts in a row find nothing that beats the mix, the search is probably done, and says so.
+"win % of the ten best" in `_rounds.csv` starts lower after every hunt with a find, because the mix
+got harder; compare it only between rounds with the same mix.
 
 A search can get stuck on the first good kind of list. Against that:
 
-- A quarter of the new lists are **expeditions**: they must do without one or two of the units that
-  the faction's best list spends most on, and build on their own best lists for three rounds.
+- About a fifth of the new lists are **expeditions**: they must do without one or two of the units
+  that the faction's best list spends most on, and build on their own best lists for three rounds.
 - The other lists are not only copies of the leaders, but also of the best list around every other
   main unit of the faction.
-- Four models, each made from a random share of the evidence, do the picking. Where they
+- Several models, each made from a random share of the evidence, do the picking. Where they
   disagree, more is tried.
-- Lists that did well against the first opponents in any round stay in play after the panel
-  changes, as models for new lists and in the final check.
-- A tenth is random. After three rounds without a better list, expeditions and random lists get 60%
-  of the round ("explored more" in `_rounds.csv`).
+- Some are random. After two hunts without a find, expeditions and random lists get more of the
+  round ("explored more" in `_rounds.csv`).
+- **`--rivals`** ("Lists to beat" in the app) adds the top lists of other searches to the archive.
 
-No search can prove that it found the best list. Two searches with different seeds (and output
-names) that end at the same kind of list are a good sign.
+No search can prove that it found the best list. The best protection is several searches with other
+seeds and output names, and then one that has to beat all their top lists:
+
+```
+python scripts/search_armies.py finalists.tsv panel.tsv -o second --seed 2 --rounds 12
+python scripts/search_armies.py finalists.tsv panel.tsv -o search --rivals second_top_lists.txt --rounds 8
+```
+
+At the end there is a knock-out: the best lists play the mix with new dice, the better ones go on
+with four times as many games, and the last four again. Lists that end within each other's margin
+are equally good as far as this can tell; `validate_list.py` (below) can compare two of them with
+many more games. The search doesn't build combined squads whose two halves have different loadouts.
 
 | File | Contents |
 |---|---|
-| `search_lists.txt` | the best list of every faction and the leaders; `army_games.py` can play them |
-| `search_lists.csv` | their win rate in new games against lists that were never on the panel, with its 95% margin, and their traits |
-| `search_matchups.csv` | the leaders and the best factions against each other |
+| `search_lists.txt` | the ten best lists, best first, then the best of every other faction; `army_games.py` can play them |
+| `search_lists.csv` | their win rate against the mix and against an average field that was never on the panel, with 95% margins, their worst match-up, and their traits |
+| `search_top_lists.txt` | the archive, the largest share of the mix first; for `--rivals` |
+| `search_matchups.csv` | the ten best against the top of the archive |
 | `search_shape.csv` | per trait: random lists, the best lists, and what one step of it is worth in the model |
-| `search_rounds.csv` | the progress, round by round |
+| `search_rounds.csv` | the progress, round by round, and what every hunt found |
+
+Strong factions get several times as many new lists as weak ones, so the best list of a weak faction
+is less well searched. `--even` ("Same effort for every faction" in the app) gives every faction the
+same number of new lists and test games. It may differ between runs of the same search.
 
 `-f` makes new lists only for one faction, with all others as opponents. It may differ between runs
 of the same search: ten rounds for all factions, then five for one of them.
