@@ -337,6 +337,12 @@ def best_first(B, state, estimate, of=lambda B, code: B.faction[code[0][0]], amo
     return groups
 
 
+def champions(state):
+    """The lists that did best against the first opponents in any round, best first. The panel
+    changes, and a search that only looks at the newest one forgets lists it had found."""
+    return sorted(state["proof"], key=lambda i: (-state["proof"][i][1] / state["proof"][i][0], i))
+
+
 def starting_state(B, seed):
     """The first opponents: the best list of every faction by the duels alone."""
     rnd, panel = random.Random(f"{seed} panel"), []
@@ -348,7 +354,7 @@ def starting_state(B, seed):
     if len(panel) < 1 or sum(len(p) for p in B.pool) < 2:
         sys.exit("Not enough builds for legal lists.")
     return dict(version=VERSION, round=0, codes=[], index={}, played=np.zeros((0, 1)), won=np.zeros((0, 1)), panels=[panel], first=panel,
-                mid=None, spread=None, history=[], lanes={}, games=0, random_traits=None)
+                mid=None, spread=None, history=[], proof={}, lanes={}, games=0, random_traits=None)
 
 
 def one_round(B, state, exe, args, searched):
@@ -379,7 +385,7 @@ def one_round(B, state, exe, args, searched):
         models = [Model(B, state, dice) for _ in range(MODELS)]
         leaders = best_first(B, state, estimate)
         cores = best_first(B, state, estimate, lambda B, c: (int(B.faction[c[0][0]]), core(B, c)))
-        niches = defaultdict(list)
+        kept, niches = champions(state)[:12], defaultdict(list)
         for (f, _), some in cores.items():
             niches[f].append(codes[some[0]])              # the best list around every main unit
         spread = [m.builds.std() + 1e-9 for m in models]
@@ -394,7 +400,7 @@ def one_round(B, state, exe, args, searched):
                 banned = ()
                 if lane == "main":
                     best = [codes[i] for i in leaders.get(f, [])[:12]]
-                    parents = best + niches[f][:12]
+                    parents = best + niches[f][:12] + [codes[i] for i in kept if B.faction[codes[i][0][0]] == f]
                 elif lane == "expedition":
                     trip = state["lanes"].get(f)
                     if not trip or number - trip["since"] >= EXPEDITION:
@@ -440,6 +446,7 @@ def one_round(B, state, exe, args, searched):
         if again:
             top += [v[0] for f, v in best_first(B, state, estimate).items() if f in searched]
             top += [max(state["lanes"][f]["lists"], key=lambda i: estimate[i]) for f in searched if state["lanes"].get(f, {}).get("lists")]
+            top += champions(state)[:12]
             top = [i for i in top if played[i] < 12 * len(panel)]
         top = [state["codes"][i] for i in dict.fromkeys(top)]
         if not top:
@@ -450,9 +457,13 @@ def one_round(B, state, exe, args, searched):
 
     # How far it got: the ten best lists against the first opponents, who stay the same
     estimate = Model(B, state).estimate()
-    ten = [state["codes"][i] for i in np.argsort(-estimate, kind="stable")[:10]]
+    best = [int(i) for i in np.argsort(-estimate, kind="stable")[:10]]
+    ten = [state["codes"][i] for i in best]
     check = play(exe, B, ten, state["first"], 4, seed + 500)
     state["games"] += 4 * check.size
+    for i, won in zip(best, check):
+        games, sum_ = state["proof"].get(i, (0, 0))
+        state["proof"][i] = (games + 4 * won.size, sum_ + 4 * won.sum())
     names = Counter(B.factions[B.faction[c[0][0]]] for c in ten)
     state["round"] = number
     state["history"].append(dict(round=number, panel=len(state["panels"]), lists=len(state["codes"]), games=state["games"],
@@ -533,11 +544,12 @@ def final(B, state, exe, args):
     groups = best_first(B, state, estimate)
     order = [int(i) for i in np.argsort(-estimate, kind="stable")]
     chosen, seen = [], set()
-    for i in order:                                       # leaders that differ in their units
-        units = tuple(sorted(B.unit[j] for j, _ in codes[i]))
-        if len(chosen) < 12 and units not in seen:
-            seen.add(units)
-            chosen.append(i)
+    for some, most in ((order, 12), (champions(state), 20)):      # leaders that differ in their units
+        for i in some:
+            units = tuple(sorted(B.unit[j] for j, _ in codes[i]))
+            if len(chosen) < most and units not in seen:
+                seen.add(units)
+                chosen.append(i)
     chosen = list(dict.fromkeys(chosen + [some[0] for some in groups.values()]))
     faced = {key(c) for p in state["panels"] for c in p} | {key(codes[i]) for i in chosen}
     judges = []
@@ -548,6 +560,9 @@ def final(B, state, exe, args):
             if key(codes[i]) not in faced and c not in cores and len(cores) < 2:      # two lists around different units
                 cores.add(c)
                 judges.append(codes[i])
+    # A faction that never got lists of its own (-f) sends its best by the duels, drawn anew
+    fresh = starting_state(B, f"{args.seed} final")["first"] if len(groups) < len(B.factions) else []
+    judges += [c for c in fresh if B.faction[c[0][0]] not in groups and key(c) not in faced]
     judges = judges or state["first"]
     lists = [codes[i] for i in chosen]
     seed = args.seed * 1_000_000 + 900_000_000 + state["round"] * 1000

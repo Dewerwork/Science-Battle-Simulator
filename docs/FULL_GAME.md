@@ -73,6 +73,8 @@ A search can get stuck on the first good kind of list. Against that:
   main unit of the faction.
 - Four models, each made from a random share of the evidence, do the picking. Where they
   disagree, more is tried.
+- Lists that did well against the first opponents in any round stay in play after the panel
+  changes, as models for new lists and in the final check.
 - A tenth is random. After three rounds without a better list, expeditions and random lists get 60%
   of the round ("explored more" in `_rounds.csv`).
 
