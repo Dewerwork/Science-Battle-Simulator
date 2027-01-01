@@ -17,7 +17,7 @@ def require(condition, message):
 army = read("rules/army_361.tsv")
 spells = read("src/core/spells_361.inc")
 digest = hashlib.sha256((army + spells).encode()).hexdigest()
-require('GF-3.6.1/' + digest in read("include/core/ruleset.hpp"), "Stale catalog revision")
+require("catalog sha256 " + digest in read("include/core/ruleset.hpp"), "Stale catalog revision")
 parser = read("include/parser/unit_parser.hpp")
 keys = set(re.findall(r'\{"([^"]+)",\s*RuleId::\w+', parser))
 rows = list(csv.DictReader(army.splitlines(), delimiter="\t"))

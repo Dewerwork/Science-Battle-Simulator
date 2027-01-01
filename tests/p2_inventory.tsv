@@ -337,38 +337,38 @@ B49	SR-074	Ambush	The arriving unit activates but cannot claim or contest in the
 B49	SR-075	Scout + Ambush	Ambush takes precedence and suppresses Scout movement for that unit.
 B49	SR-077	Casting	A cast costs tokens even on failure and normally succeeds on 4+.
 B47	SR-078	Linked	Keep Linked out of scope.
-B50	FR-010	Imprecise	Gets -1 to hit rolls when attacking.
-B50	FR-014	Piercing Target(X)	"Once per game, during this model's activation, before attacking, pick X enemy units within 18"" and in line of sight of it, and place one token on them. Friendly units get AP(+1) on their weapons when attacking them."
-B49	FR-015	Precise	Gets +1 to hit rolls when attacking.
-B50	FR-024	Spell Conduit	"Casters within 12"" that are from other friendly units may cast spells as if they were in this model's position, and get +1 to casting rolls when doing so. Friendly casters may only use this rule if this unit isn't Shaken."
-B50	FR-030	Unpredictable Fighter	When in melee, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.
-B50	FR-048	Mend	"Once per activation, before attacking, pick one friendly model within 3"" with Tough, and remove D3 wounds from it."
-B50	FR-071	Increased Shooting Range	"This model gets +6"" range on its weapons when shooting."
-B50	FR-072	Piercing Charge	This model gets AP(+1) on its weapons when charging.
-B50	FR-076	Precision Target(X)	"Once per game, during this model's activation, before attacking, pick X enemy units within 18"" and in line of sight of it, and place one token on them. Friendly units get +1 to hit rolls when attacking them."
-B51	FR-077	Purge	When attacking units that are Shaken or Fatigued, this weapon gets AP(+2).
-B50	FR-099	Melee Slayer	When charging, this model's weapons get AP(+2) if most models in the target have Tough(3) or higher.
-B50	FR-108	Unpredictable	When attacking, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.
-B49	FR-145	Good Shot	This model gets +1 to hit rolls when shooting.
-B49	FR-146	Melee Shrouding	"If most models in this unit have this rule, when they are targeted by an enemy unit for charging, that unit gets -2"" range to a min. of 6"", as long as during this round this unit hasn't activated yet or activated but didn't move during its activation."
-B50	FR-148	Precision Spotter	"Once per activation, before attacking, pick one enemy unit within 30"" and in line of sight of this model and roll one die, on a 4+ place a token on it. Friendly units may remove tokens from their target before rolling to hit to get +X to hit rolls when attacking, where X is the number of removed tokens."
-B49	FR-171	Melee Evasion	Enemies get -1 to hit rolls in melee when attacking units where most models have this rule.
-B50	FR-174	Quick Shot	This model may shoot after using Rush actions.
-B49	FR-211	Shielded	Units where most models have this rule get +1 to Defense rolls against hits that are not from spells.
-B50	FR-233	Martial Prowess	Once per game, if all models in this unit have this rule, it may be activated even if it had already activated this round (stops being Fatigued when activated again). Only up to one third of the units in the army with this rule at the beginning of the game (rounding up) may use it in a single round.
-B50	FR-234	Piercing Frenzy	Place one token on this unit when it fully destroys an enemy unit, up to a max. of two tokens. For each token all models with this rule in this unit get AP(+1) on their weapons when attacking until the end of the game.
-B50	FR-246	Precision Frenzy	Place one token on this unit when it fully destroys an enemy unit, up to a max. of two tokens. For each token all models with this rule in this unit get +1 to hit rolls until the end of the game.
-B50	FR-266	Slayer	When using Hold actions and shooting, or when charging, this model's weapons get AP(+2) if most models in the target have Tough(3) or higher.
-B50	FR-281	Precision Fighter	This model gets +1 to hit rolls in melee.
-B50	FR-283	Vengeance	When this unit is fully destroyed, place as many Vengeance tokens on the unit that destroyed it as models with this rule in this unit at the beginning of the game. Friendly units get +X to hit rolls when attacking that unit, where X is the number of tokens on it.
-B50	FR-295	Deathstrike(X)	If this model is killed in melee, the attacking unit takes X hits.
-B50	FR-299	Unpredictable Shooter	When shooting, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1) on their weapons, and on a 4-6 they get +1 to hit rolls instead.
-B50	FR-322	Piercing Spotter	"Once per activation, before attacking, pick one enemy unit within 30"" and in line of sight of this model and roll one die, on a 4+ place a token on it. When attacking, friendly units may remove tokens from their target before rolling to block to get +AP(X) on their weapons, where X is the number of removed tokens."
-B50	FR-333	Coordinate	"At the end of this unit's activation, another friendly unit within 12"" that hasn't activated yet may be activated immediately. May not be used if this unit was activated via Coordinate."
-B50	FR-351	Piercing Tag(X)	"Once per game, during this model's activation, before attacking, place X tokens on one enemy unit within 24"" and in line of sight, or one token on X enemy units within 24"" and in line of sight. When attacking, friendly units may remove one token from their target before rolling to block to get AP(+1) on their weapons."
-B50	FR-352	Quick Throw	This model may always target enemies that are not in line of sight when shooting with Indirect weapons (instead of only when using Hold actions).
-B50	FR-372	Precision Tag(X)	"Once per game, during this model's activation, before attacking, place X tokens on one enemy unit within 24"" and in line of sight, or one token on X enemy units within 24"" and in line of sight. When attacking, friendly units may remove one token from their target before rolling to hit to get +1 to hit rolls."
-B50	FR-396	Versatile Warrior	When this unit is activated, pick one effect: until the end of the activation, when shooting/charging the closest valid target, all models with this rule in it either get AP(+1) on their weapons or get +1 to hit rolls.
-B49	FR-406	Bad Shot	This model gets -1 to hit rolls when shooting.
-B50	FR-408	Precision Charge	This model gets +1 to hit rolls when charging.
-B50	FR-449	Protection Feat	Once per game, when this unit takes wounds and most of its models have this rule, you may use this rule and roll one die per wound, and on a 5+ it is ignored.
+B50	FR-010	Imprecise	See the official rule text.
+B50	FR-014	Piercing Target(X)	See the official rule text.
+B49	FR-015	Precise	See the official rule text.
+B50	FR-024	Spell Conduit	See the official rule text.
+B50	FR-030	Unpredictable Fighter	See the official rule text.
+B50	FR-048	Mend	See the official rule text.
+B50	FR-071	Increased Shooting Range	See the official rule text.
+B50	FR-072	Piercing Charge	See the official rule text.
+B50	FR-076	Precision Target(X)	See the official rule text.
+B51	FR-077	Purge	See the official rule text.
+B50	FR-099	Melee Slayer	See the official rule text.
+B50	FR-108	Unpredictable	See the official rule text.
+B49	FR-145	Good Shot	See the official rule text.
+B49	FR-146	Melee Shrouding	See the official rule text.
+B50	FR-148	Precision Spotter	See the official rule text.
+B49	FR-171	Melee Evasion	See the official rule text.
+B50	FR-174	Quick Shot	See the official rule text.
+B49	FR-211	Shielded	See the official rule text.
+B50	FR-233	Martial Prowess	See the official rule text.
+B50	FR-234	Piercing Frenzy	See the official rule text.
+B50	FR-246	Precision Frenzy	See the official rule text.
+B50	FR-266	Slayer	See the official rule text.
+B50	FR-281	Precision Fighter	See the official rule text.
+B50	FR-283	Vengeance	See the official rule text.
+B50	FR-295	Deathstrike(X)	See the official rule text.
+B50	FR-299	Unpredictable Shooter	See the official rule text.
+B50	FR-322	Piercing Spotter	See the official rule text.
+B50	FR-333	Coordinate	See the official rule text.
+B50	FR-351	Piercing Tag(X)	See the official rule text.
+B50	FR-352	Quick Throw	See the official rule text.
+B50	FR-372	Precision Tag(X)	See the official rule text.
+B50	FR-396	Versatile Warrior	See the official rule text.
+B49	FR-406	Bad Shot	See the official rule text.
+B50	FR-408	Precision Charge	See the official rule text.
+B50	FR-449	Protection Feat	See the official rule text.

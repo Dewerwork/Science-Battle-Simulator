@@ -105,37 +105,6 @@
    ],
    "valid": true,
    "defense": 2,
-   "product": {
-    "imageUrl": "https://af-images.s3.eu-north-1.amazonaws.com/army-books/unitProduct/wSqOtdtsSY0o6xKTHdle1.jpg",
-    "imageUrls": [
-     "army-books/unitProduct/w7qor7b2kuifcyvk/Z5eXOGwgA-eiCPsl5usew.png",
-     "army-books/unitProduct/w7qor7b2kuifcyvk/mO2sSABb4-eI2-_z9JJe5.png",
-     "army-books/unitProduct/w7qor7b2kuifcyvk/niDqiOExOialnRoWsntSf.png",
-     "army-books/unitProduct/w7qor7b2kuifcyvk/RdZ1ah3Ksp2J7vzOB0GFw.png",
-     "army-books/unitProduct/w7qor7b2kuifcyvk/hG1mBW67yNap0Id9jc-Vu.png",
-     "army-books/unitProduct/w7qor7b2kuifcyvk/pysXsUfgWj8deoxwmvkuL.png",
-     "army-books/unitProduct/w7qor7b2kuifcyvk/PUn4gZ2mOpGA3gAEzPDUr.png"
-    ],
-    "storeLink": "",
-    "description": "The Hive Lords are powerful beings, with four massive arms that can wield a variety of fearsome bioweapons. Upon first encounter, many outsiders mistook them for  towering brutes, controlling their Hivemates through force.\n\nHowever, those outsiders were mistaken; the Hive Lords are designed to allow their powerful forms to withstand lengthy communion with their Hiveship’s Child. They serve as the stewards of their people’s most ancient memories and their precious hope for the future.",
-    "avatarImageUrl": "army-books/unitProduct/w7qor7b2kuifcyvk/_AtPbTeMq3Ddf-q0kh3tU.png",
-    "storeLinksDigital": [
-     {
-      "url": "https://www.myminifactory.com/object/3d-print-hive-lord-alien-hives-167499",
-      "label": "Hive Lord"
-     }
-    ],
-    "storeLinksPhysical": [
-     {
-      "url": "https://www.etsy.com/ca/listing/1777809806/hive-lord-shredder-cannon-serrated?ga_search_query=hive%2Blord&ref=shop_items_search_2&logging_key=082232053c7d5eacd89078161f41dcc7b95d0bf1%3A1777809806",
-      "label": "Hive Lord (Shredder Cannon, Serrated Blades)"
-     },
-     {
-      "url": "https://www.etsy.com/ca/listing/1792007949/hive-lord-piercing-spikes-serrated?ga_search_query=hive%2Blord&ref=shop_items_search_1&logging_key=ffdbba66025e55636549471cff2c949afb4b4eba%3A1792007949",
-      "label": "Hive Lord (Piercing Spikes, Serrated Blades)"
-     }
-    ]
-   },
    "quality": 3,
    "weapons": [
     {

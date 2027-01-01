@@ -956,23 +956,6 @@
            "rating": 1
           }
          ],
-         "product": {
-          "imageUrls": [
-           "army-books/unitProduct/zGJQtlej27aHXmF0/RC2fy2TeFmT-zjDpYbs1d.png",
-           "army-books/unitProduct/zGJQtlej27aHXmF0/hrTJMfKqQeIKEsqnp-qkh.png",
-           "army-books/unitProduct/zGJQtlej27aHXmF0/NuGua3_0lA8x-NQcMB14B.png",
-           "army-books/unitProduct/zGJQtlej27aHXmF0/K_fca78_Ykrd1AljgsZIM.png"
-          ],
-          "description": "",
-          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/CYLgxcRJ2r9A10JhRcAKR.png",
-          "storeLinksDigital": [
-           {
-            "url": "https://www.myminifactory.com/object/3d-print-company-leader-on-combat-bike-human-defense-force-461266",
-            "label": "Company Leader on Combat Bike"
-           }
-          ],
-          "storeLinksPhysical": []
-         },
          "label": "Combat Bike (Fast, Impact(1))",
          "count": 1
         }
@@ -1126,20 +1109,6 @@
            "type": "ArmyBookRule"
           }
          ],
-         "product": {
-          "imageUrls": [
-           "army-books/unitProduct/zGJQtlej27aHXmF0/UElCsWpQ8C9sjxyzpWtPw.png"
-          ],
-          "description": "",
-          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/0bKa5Td-9G6QZGfDhc-CV.png",
-          "storeLinksDigital": [
-           {
-            "url": "https://www.myminifactory.com/object/3d-print-company-leader-drill-sergeant-human-defense-force-421586",
-            "label": "Company Leader (Drill Sergeant)"
-           }
-          ],
-          "storeLinksPhysical": []
-         },
          "label": "Drill Sergeant (Bane in Melee Buff)",
          "count": 1
         }
@@ -1171,20 +1140,6 @@
            "type": "ArmyBookRule"
           }
          ],
-         "product": {
-          "imageUrls": [
-           "army-books/unitProduct/zGJQtlej27aHXmF0/FDUw24ofgVYtDROih8lz7.png"
-          ],
-          "description": "",
-          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/ngPSRKwmO61zxe10SOAfU.png",
-          "storeLinksDigital": [
-           {
-            "url": "https://www.myminifactory.com/object/3d-print-company-leader-forward-observer-human-defense-force-448323",
-            "label": "Company Leader (Forward Observer)"
-           }
-          ],
-          "storeLinksPhysical": []
-         },
          "label": "Forward Observer (Entrenched Buff)",
          "count": 1
         }
@@ -1216,20 +1171,6 @@
            "type": "ArmyBookRule"
           }
          ],
-         "product": {
-          "imageUrls": [
-           "army-books/unitProduct/zGJQtlej27aHXmF0/FkNy0nbmjnsEYxesR5asE.png"
-          ],
-          "description": "",
-          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/JvtMPcLVpBR7pyJraEwzs.png",
-          "storeLinksDigital": [
-           {
-            "url": "https://www.myminifactory.com/object/3d-print-company-leader-commander-human-defense-force-438578",
-            "label": "Company Leader (Commander)"
-           }
-          ],
-          "storeLinksPhysical": []
-         },
          "label": "Commander (Rapid Advance Buff)",
          "count": 1
         }
@@ -1261,20 +1202,6 @@
            "type": "ArmyBookRule"
           }
          ],
-         "product": {
-          "imageUrls": [
-           "army-books/unitProduct/zGJQtlej27aHXmF0/bcRZJNc9Qwvz7ZoNfaTaN.png"
-          ],
-          "description": "",
-          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/JsMR75IYoB-roFZysW1v_.png",
-          "storeLinksDigital": [
-           {
-            "url": "https://www.myminifactory.com/object/3d-print-company-leader-munitioner-human-defense-force-472723",
-            "label": "Company Leader (Munitioner)"
-           }
-          ],
-          "storeLinksPhysical": []
-         },
          "label": "Munitioner (Precision Shooter Buff)",
          "count": 1
         }
@@ -1307,20 +1234,6 @@
            "rating": 2
           }
          ],
-         "product": {
-          "imageUrls": [
-           "army-books/unitProduct/zGJQtlej27aHXmF0/xaO2JMSm2NnU9iPMdT2AI.png"
-          ],
-          "description": "",
-          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/28p41Qtt_1fZCkq9gZFfZ.png",
-          "storeLinksDigital": [
-           {
-            "url": "https://www.myminifactory.com/object/3d-print-company-leader-psy-hacker-human-defense-force-421588",
-            "label": "Company Leader (Psy-Hacker)"
-           }
-          ],
-          "storeLinksPhysical": []
-         },
          "label": "Psy-Hacker (Caster(2))",
          "count": 1
         }
@@ -1352,20 +1265,6 @@
            "type": "ArmyBookRule"
           }
          ],
-         "product": {
-          "imageUrls": [
-           "army-books/unitProduct/zGJQtlej27aHXmF0/_UyDCCO8NMiEWFItyY0-9.png"
-          ],
-          "description": "",
-          "avatarImageUrl": "army-books/unitProduct/zGJQtlej27aHXmF0/OtdZEDq0EgxZnXW8deHoq.png",
-          "storeLinksDigital": [
-           {
-            "url": "https://www.myminifactory.com/object/3d-print-company-leader-enforcer-human-defense-force-413738",
-            "label": "Company Leader (Enforcer)"
-           }
-          ],
-          "storeLinksPhysical": []
-         },
          "label": "Enforcer (No Retreat Buff)",
          "count": 1
         }
