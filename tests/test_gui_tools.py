@@ -158,6 +158,9 @@ class CommandLines(unittest.TestCase):
                          ["f.tsv", "--all-builds", "all.json", "-o", "search", "--rounds", "5", "-f", "Alien Hives"])
         self.assertEqual(self.build("search_armies", builds="f.tsv", rivals="a.txt\nb.txt", even=True),
                          ["f.tsv", "--rivals", "a.txt", "--rivals", "b.txt", "-o", "search", "--even"])
+        self.assertEqual(self.build("search_armies", builds="f.tsv", against="Random legal lists",
+                                    aim="Highest win rate, with a minimum in every match-up", minimum="45"),
+                         ["f.tsv", "--against", "random", "--aim", "minimum", "--minimum", "45", "-o", "search"])
         self.assertEqual(self.build("army_data", input="r.json", resume=True),
                          ["r.json", "--work", "army_data_work", "--resume"])
 

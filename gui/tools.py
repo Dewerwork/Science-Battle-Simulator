@@ -484,23 +484,41 @@ TOOLS: List[Tool] = [
                    help="Blank: found by itself in build, or in the repository"),
          ]),
     Tool("search_armies", SIM, "Search the strongest army list", "scripts/search_armies.py", SCRIPT,
-         "Looks for the army list that beats the other top lists, round by round: it learns from "
-         "all games so far what wins, tries new lists like that against the best lists it has, "
-         "and learns again. Every fourth round, new lists that beat the top lists join them. Part of every round explores other kinds of lists, so that it doesn't "
+         "Looks for the strongest army list, round by round: it learns from all games so far what "
+         "wins, tries new lists like that, and learns again. You choose what strongest means: who "
+         "the lists play, and what to aim for. Every choice is a search of its own. Part of every round explores other kinds of lists, so that it doesn't "
          "get stuck on the first good one. Run it again with the same results prefix to add "
          "more rounds to what was already played.",
          fields=[
              Field("builds", "Finalists and panel tables", LIST, None, True,
                    help="One .tsv file per line, as for 'Build and test armies'"),
+             Field("against", "Opponents", MODE, modes={
+                 "The top lists": [], "The best list of every faction": ["--against", "factions"],
+                 "Random legal lists": ["--against", "random"]},
+                   help="The top lists: the mix of the best lists that is hardest to beat. Every "
+                        "faction: the best list found so far of each, all equally often. Random: "
+                        "others every fourth round"),
+             Field("aim", "Aim for", MODE, modes={
+                 "Highest win rate": [], "Highest win rate, with a minimum in every match-up": ["--aim", "minimum"],
+                 "Biggest win (objectives, then points destroyed)": ["--aim", "margin"]},
+                   help="Biggest win: the lead in objectives held. Points destroyed decide only the "
+                        "games where both sides hold as many"),
+             Field("minimum", "Minimum win rate (%)", INT, "--minimum", default="50",
+                   when={"aim": ["Highest win rate, with a minimum in every match-up"]},
+                   help="A list below it against any faction ranks "
+                        "behind all lists that reach it. You can change it between runs"),
              Field("all_builds", "All legal loadouts", FILE, "--all-builds", filetypes=TXT_JSON,
                    help="all_factions_merged.reduced.json from 'Reduce identical loadouts'. With it, "
                         "units may use any legal loadout and the tables above are only where the "
                         "search starts. Blank: only the loadouts in the tables"),
              Field("rivals", "Lists to beat", LIST, "--rivals",
                    help="Optional, one file per line: top lists of other searches "
-                        "(<prefix>_top_lists.txt) or your own. New lists must beat them too"),
+                        "(<prefix>_top_lists.txt) or your own. New lists must beat them too. With other "
+                        "opponents than the top lists: strong lists to start from, for example "
+                        "those of a search you already have"),
              Field("out", "Results prefix", TEXT, "-o", default="search",
-                   help="The same prefix goes on with that search. Writes <prefix>_lists.txt (the "
+                   help="The same prefix, opponents and aim go on with that search. Other choices than "
+                        "the first ones are added to the prefix, as in search_random_wins. Writes <prefix>_lists.txt (the "
                         "best lists), _lists.csv, _top_lists.txt (the lists to beat), _matchups.csv, _shape.csv (what strong lists "
                         "have in common), _rounds.csv and _progress.pkl"),
              Field("rounds", "Rounds to play now", INT, "--rounds",

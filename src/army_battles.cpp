@@ -10,6 +10,8 @@
 //   --simple a|b     that side plays with the baseline AI, to test the real one
 //   --no-terrain     play on an empty table
 //   --threads <n>    how many cores to use (default: all); the results are the same
+//   --tie-points     one more column: how many more points b lost than a in the games where both
+//                    held as many objectives (0 for the other games), average over all games
 //   --styles         play every match-up once per play style of side a (see play_styles() in
 //                    army/army_ai.hpp) with the same dice, against side b playing to win.
 //                    Both outputs get the style's number as last column and one row per style,
@@ -42,7 +44,7 @@ int run(int argc, char** argv) {
     std::vector<std::string> args;
     std::string units_path, trace_path;
     std::array<bool, 2> simple{false, false};
-    bool terrain = true, styled = false;
+    bool terrain = true, styled = false, tie_points = false;
     unsigned long threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -55,6 +57,7 @@ int run(int argc, char** argv) {
         else if (a == "--simple") simple[value() == "b"] = true;
         else if (a == "--no-terrain") terrain = false;
         else if (a == "--styles") styled = true;
+        else if (a == "--tie-points") tie_points = true;
         else if (a == "--threads") {
             const auto n = value();
             if (n.empty() || n.size() > 4 || n.find_first_not_of("0123456789") != n.npos || (threads = std::stoul(n)) == 0)
@@ -121,15 +124,17 @@ int run(int argc, char** argv) {
                     battle.ai(0).weights = play_styles()[style].weights;
                 }
                 int wins[2] = {0, 0}, draws = 0;
-                f64 objectives[2] = {0, 0}, lost[2] = {0, 0};
+                f64 objectives[2] = {0, 0}, lost[2] = {0, 0}, tied = 0;
                 std::vector<UnitTotals> mine[2];
                 mine[0].resize(armies[p.a].size());
                 mine[1].resize(armies[p.b].size());
                 for (u32 g = 0; g < p.games; ++g) {
                     battle.trace = !i && !g && !style && trace.is_open() ? &trace : nullptr;
                     const auto r = battle.play();
-                    if (r.winner() < 0) ++draws;
-                    else ++wins[r.winner()];
+                    if (r.winner() < 0) {
+                        ++draws;
+                        tied += r.points_lost[1] - r.points_lost[0];
+                    } else ++wins[r.winner()];
                     for (int k : {0, 1}) {
                         objectives[k] += r.objectives[k];
                         lost[k] += r.points_lost[k];
@@ -146,6 +151,7 @@ int run(int argc, char** argv) {
                 const f64 n = std::max(1u, p.games);
                 row << p.a << '\t' << p.b << '\t' << p.games << '\t' << wins[0] << '\t' << wins[1] << '\t' << draws << '\t'
                     << objectives[0] / n << '\t' << objectives[1] / n << '\t' << lost[0] / n << '\t' << lost[1] / n;
+                if (tie_points) row << '\t' << tied / n;
                 if (styled) row << '\t' << style << (style + 1 < styles ? "\n" : "");
                 const std::lock_guard hold(lock);
                 for (int k : {0, 1}) {

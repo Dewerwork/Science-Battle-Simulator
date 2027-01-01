@@ -68,11 +68,54 @@ of loadouts after playing thousands. Units that come back with new models in the
 already played, with the same result as playing all of them at once. A stopped run keeps its
 finished rounds. `--fresh` starts over. Needs numpy (`python -m pip install numpy`).
 
-**What "strongest" means here:** the list that beats the other top lists. A list can win 85% against
-an average field and still lose to the one list made to beat it. So the search keeps an **archive**
+### What "strongest" means
+
+You choose it with two options ("Opponents" and "Aim for" in the app):
+
+| `--against` | The lists play |
+|---|---|
+| `top` (default) | the other top lists, as the mix that is hardest to beat (see below) |
+| `factions` | the best list found so far of every faction, each equally often |
+| `random` | random legal lists, one of every faction. With `--all-builds` their loadouts are random too, otherwise they come from the tables |
+
+| `--aim` | What counts |
+|---|---|
+| `wins` (default) | the win rate |
+| `minimum` | the win rate, but a list below `--minimum` % (default 50) in any match-up ranks behind all lists without such a match-up |
+| `margin` | the lead in objectives held. In a game where both sides hold as many, the lead in points destroyed decides; destroying a whole army counts as one objective |
+
+```
+python scripts/search_armies.py finalists.tsv panel.tsv -o search --against random
+python scripts/search_armies.py finalists.tsv panel.tsv -o search --against factions --aim minimum --minimum 45
+```
+
+Results of different choices can't be compared, so every choice but the default is a search of its
+own, with files such as `search_factions_minimum_lists.csv`. `--rivals search_top_lists.txt` lets it
+start from lists that another search already found.
+
+**Without `top`** there is no archive. The opponents are renewed every fourth round, so that no list
+can be made for one set of them, and the best lists play them with new dice to see if there is a
+better one than four rounds before. After two such checks without a better list, more is explored.
+The final knock-out against random lists uses lists that nobody has met.
+
+**The minimum.** A match-up is the faction of the opponent, or with `top` one of the top lists. Dice
+can put a good match-up below the minimum, so it counts as missed only where dice can't explain it (95%): in the
+last step of the knock-out, with 320 games a match-up, that is about 4 points below. If no list
+reaches the minimum everywhere, the ones that miss it by least come first, and the search says so.
+Against factions or random lists, the opponents of the match-ups below it play up to half again as
+many games, so that the search looks for lists that do better there. `_lists.csv` counts the
+match-ups clearly under the minimum. With `top` the minimum only ranks the final lists: the mix
+already looks for the weak spots.
+
+Whatever the choice, `_lists.csv` also gives the win rate against an average field: two good lists
+of every faction that were never on the panel.
+
+### Against the top lists
+
+A list can win 85% against an average field and still lose to the one list made to beat it. So the search keeps an **archive**
 of top lists, which nobody ever leaves, and works out the **mix** of them that is hardest to beat:
 if both players kept picking the best answer to each other, they would end up playing this mix. All
-new lists are made to beat it. The win rate against an average field is reported too.
+new lists are made to beat it. 
 
 Every round, a model of the games so far estimates what each unit, loadout and trait of a list is
 worth (number of units, Heroes in squads, range of the guns...). It picks `--lists` (default 1,200)
@@ -116,8 +159,8 @@ many more games. The search doesn't build combined squads whose two halves have 
 |---|---|
 | `search_lists.txt` | the ten best lists, best first, then the best of every other faction; `army_games.py` can play them |
 | `search_lists.csv` | their win rate against the mix and against an average field that was never on the panel, with 95% margins, their worst match-up, and their traits |
-| `search_top_lists.txt` | the archive, the largest share of the mix first; for `--rivals` |
-| `search_matchups.csv` | the ten best against the top of the archive |
+| `search_top_lists.txt` | only against the top lists: the archive, the largest share of the mix first; for `--rivals` |
+| `search_matchups.csv` | the ten best against the top of the archive, or against every faction |
 | `search_shape.csv` | per trait: random lists, the best lists, and what one step of it is worth in the model |
 | `search_rounds.csv` | the progress, round by round, and what every hunt found |
 
