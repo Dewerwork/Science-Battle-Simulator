@@ -156,6 +156,8 @@ class CommandLines(unittest.TestCase):
         self.assertEqual(self.build("survey_armies", builds="f.tsv", threads="12"), ["f.tsv", "-o", "survey", "-t", "12"])
         self.assertEqual(self.build("search_armies", builds="f.tsv", rounds="5", faction="Alien Hives", all_builds="all.json"),
                          ["f.tsv", "--all-builds", "all.json", "-o", "search", "--rounds", "5", "-f", "Alien Hives"])
+        self.assertEqual(self.build("search_armies", builds="f.tsv", rivals="a.txt\nb.txt"),
+                         ["f.tsv", "--rivals", "a.txt", "--rivals", "b.txt", "-o", "search"])
         self.assertEqual(self.build("army_data", input="r.json", resume=True),
                          ["r.json", "--work", "army_data_work", "--resume"])
 
