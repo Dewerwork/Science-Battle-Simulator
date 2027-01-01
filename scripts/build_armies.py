@@ -88,6 +88,28 @@ def extra_wounds(rules, tough):
     return sum(int(n) * (int(t) - tough) for n, t in re.findall(r"(?:^|, )(\d+)x Tough\((\d+)\)", rules))
 
 
+def make_build(faction, head, weapons):
+    """A build from its text, or None if that can't be read."""
+    m = HEAD.match(head)
+    if not m:
+        return None
+    models, points, rules = int(m[2]), int(m[4]), m[5]
+    t = re.search(r"(?:^|, )Tough\((\d+)\)", rules)
+    tough = int(t[1]) if t else 1
+    hero = bool(re.search(r"(?:^|, )(?:Unique )?Hero\b", rules))
+    return dict(faction=faction, unit=m[1], points=points, models=models, wounds=models * tough + extra_wounds(rules, tough), hero=hero,
+                unique=bool(re.search(r"(?:^|, )Unique\b", rules)), head=head, weapons=weapons, joins=hero and models == 1 and tough <= 6, copies=1)
+
+
+def combined(b, lim):
+    """The squad twice in one unit, or None if it may not be combined."""
+    if not (1 < b["models"] <= 10 and not b["unique"] and 2 * b["points"] <= lim["largest"]):
+        return None
+    m = HEAD.match(b["head"])
+    return b | dict(points=2 * b["points"], models=2 * b["models"], wounds=2 * b["wounds"], weapons=doubled(b["weapons"]), copies=2,
+                    head=f"{m[1]} [{2 * b['models']}] {m[3]} | {2 * b['points']}pts | {doubled_rules(m[5])}")
+
+
 def read_builds(paths, lim):
     """{faction: [build]}. Squads that may be combined are in it a second time, as two copies in one unit."""
     books, seen = defaultdict(list), set()
@@ -101,24 +123,15 @@ def read_builds(paths, lim):
                 if (faction, head, r["weapons"]) in seen:
                     continue
                 seen.add((faction, head, r["weapons"]))
-                m = HEAD.match(head)
-                if not m:
+                b = make_build(faction, head, r["weapons"])
+                if not b:
                     sys.exit(f"{path}: can't read this unit: {head}")
-                models, points, rules = int(m[2]), int(m[4]), m[5]
-                t = re.search(r"(?:^|, )Tough\((\d+)\)", rules)
-                tough = int(t[1]) if t else 1
-                wounds = models * tough + extra_wounds(rules, tough)
-                hero = bool(re.search(r"(?:^|, )(?:Unique )?Hero\b", rules))
-                unique = bool(re.search(r"(?:^|, )Unique\b", rules))
-                b = dict(faction=faction, unit=m[1], points=points, models=models, wounds=wounds, hero=hero, unique=unique, head=head,
-                         weapons=r["weapons"], joins=hero and models == 1 and tough <= 6, copies=1,
-                         # What 100 points of it do in a duel: chance to win, wounds dealt, share of it left.
-                         winning=float(r["win_rate"]) / 100, damaging=float(r["damage_dealt"]) / points * 100,
-                         surviving=max(0.0, 1 - float(r["damage_taken"]) / wounds))
+                # What 100 points of it do in a duel: chance to win, wounds dealt, share of it left.
+                b |= dict(winning=float(r["win_rate"]) / 100, damaging=float(r["damage_dealt"]) / b["points"] * 100,
+                          surviving=max(0.0, 1 - float(r["damage_taken"]) / b["wounds"]))
                 books[faction].append(b)
-                if 1 < models <= 10 and not unique and 2 * points <= lim["largest"]:
-                    books[faction].append(b | dict(points=2 * points, models=2 * models, wounds=2 * wounds, weapons=doubled(r["weapons"]),
-                                                   copies=2, head=f"{m[1]} [{2 * models}] {m[3]} | {2 * points}pts | {doubled_rules(rules)}"))
+                if two := combined(b, lim):
+                    books[faction].append(two)
     for builds in books.values():            # 0 to 1 within the faction, so that they can be added up
         for kind in KINDS[:3]:
             values = sorted(b[kind] for b in builds)

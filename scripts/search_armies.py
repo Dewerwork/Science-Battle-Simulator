@@ -4,7 +4,10 @@
     python scripts/search_armies.py finalists.tsv panel.tsv -o search --rounds 10
     python scripts/search_armies.py finalists.tsv panel.tsv -o search --rounds 5     (5 more)
 
-The inputs are the .finalists.tsv tables that screen_sim writes, as for build_armies.py.
+The inputs are the .finalists.tsv tables that screen_sim writes, as for build_armies.py. Those are
+the loadouts that did best in duels. With --all-builds and the file of all legal loadouts
+(all_factions_merged.reduced.json) the search may give a unit any of them: the tables are then only
+where it starts.
 
 One round:
 1. A model of all games so far says what each unit, loadout and trait of a list (how many units,
@@ -21,6 +24,9 @@ A search like this can get stuck on the first good kind of list. Against that:
 - New lists are changed copies of the best list around every main unit, not only of the leaders.
 - Several models, each made from a random share of the evidence, do the picking. Where they
   disagree, more is tried.
+- With --all-builds, a quarter of the round changes only the loadouts in strong lists, and every unit
+  gets loadouts in every round that were never tried. What each weapon and upgrade is worth is learned
+  from all loadouts of the unit that have it, so most of the millions need not be played.
 - When three rounds bring nothing better, more of each round goes to expeditions and random lists.
 
 At the end the best lists play new games against lists that were never on the panel. Writes
@@ -30,6 +36,7 @@ have in common) and _rounds.csv (the progress). The state is kept in <output>_pr
 every round, so a stopped run loses one round at most. Needs numpy.
 """
 import argparse
+import json
 import math
 import pickle
 import random
@@ -51,6 +58,7 @@ VERSION = 1                 # of the state file
 NEW_PANEL = 4               # rounds with the same panel
 EXPEDITION = 3              # rounds until an expedition starts over
 MODELS = 4
+LOOK, NEW = 120, 6          # with --all-builds: untried loadouts looked at per unit and round, and those that may be used
 STALE = 3                   # rounds without a better list before exploring more
 DICE = 1500.0               # variance of one game's result (0, 50, 100) against a given opponent
 
@@ -85,33 +93,131 @@ def firepower(weapons, quality):
     return shooting, melee, ranged
 
 
+def gear_of(b):
+    """A build's weapons and rules as (text, how many per model)."""
+    weapons = [re.match(r"(?:(\d+)x )?(.*)", w).groups() for w in ba.split_weapons(b["weapons"])]
+    rules = [re.match(r"(?:(\d+)x )?(.*)", w).groups() for w in ba.split_weapons(ba.HEAD.match(b["head"])[5]) if w]
+    return [(t, int(n or 1) / b["models"]) for n, t in weapons] + [(t, 1.0) for _, t in rules]
+
+
+class AllBuilds:
+    """Every legal loadout of the units, read from the file when needed: it is too big to keep."""
+
+    def __init__(self, path, B):
+        self.at, self.path, faction, last, unit = defaultdict(list), path, None, None, None
+        self.known = {(b["faction"], b["head"], b["weapons"]) for b in B.all}
+        try:
+            self.file = open(path, "rb")
+        except OSError as e:
+            sys.exit(f"Can't read {path}: {e.strerror}")
+        at = 0
+        for line in self.file:
+            if b"pts |" in line:
+                name = line[:line.find(b" [")]
+                if name != last:
+                    last = name
+                    unit = B.number.get((faction, json.loads(name.strip() + b'"'))) if faction else None
+                if unit is not None:
+                    self.at[unit].append(at)
+            elif line.lstrip().startswith(b'"name"'):
+                faction, last = json.loads(b"{" + line.strip().rstrip(b",") + b"}")["name"].removeprefix("GF - "), None
+            at += len(line)
+        self.at = {u: np.array(x) for u, x in self.at.items()}
+        if not self.at:
+            sys.exit(f"{path} has no loadouts of these units. It must be the .reduced.json file with all legal loadouts, one line each.")
+
+    def some(self, B, unit, count, rnd):
+        """Up to `count` random builds of a unit that are new to the search."""
+        out, at = [], self.at.get(unit, ())
+        for n in sorted(rnd.sample(range(len(at)), min(count, len(at)))):
+            self.file.seek(int(at[n]))
+            head, weapons = (json.loads(self.file.readline().strip().rstrip(b",")) for _ in range(2))
+            faction, head = B.units[unit][0], ba.TAG.sub("", head)
+            if re.search(r"\b(?:Spawn|Split)\(", head):    # the game doesn't have these rules yet
+                continue
+            if weapons and (faction, head, weapons) not in self.known and (b := ba.make_build(faction, head, weapons)):
+                out.append(b)
+        return out
+
+
+def untried(B, every, searched, model, rnd, dice):
+    """For every unit some loadouts that were never played: most of them those that the model likes."""
+    out = []
+    worth = slope = None
+    if model:
+        worth = dict(zip(B.tokens, model.gear))
+        slope = np.polyfit(B.points, model.builds, 1)[0]                  # the points could buy something else
+        noise = model.builds.std() / 2
+    for u, (faction, _) in enumerate(B.units):
+        if B.factions.index(faction) not in searched:
+            continue
+        some = [b for b in every.some(B, u, LOOK if model else NEW, rnd) if ba.fits_alone(b, B.lim)]
+        if model and len(some) > NEW:
+            score = np.array([sum(x * worth.get((u, t), 0) for t, x in gear_of(b)) - slope * b["points"] for b in some])
+            order = np.argsort(-(score + noise * dice.gumbel(size=len(some))), kind="stable")
+            some = [some[i] for i in [*order[:NEW - 2], *order[-2:]]]
+        for b in some:
+            out.append(b)
+            if (two := ba.combined(b, B.lim)) and ba.fits_alone(two, B.lim):
+                out.append(two)
+    return out
+
+
 class Builds:
     """All builds that fit a list, by number, with everything the search needs as arrays."""
 
     def __init__(self, books, lim):
-        self.lim = lim
-        self.all = [b for f in sorted(books) for b in books[f] if ba.fits_alone(b, lim)]
-        self.factions = sorted({b["faction"] for b in self.all})
-        units = sorted({(b["faction"], b["unit"]) for b in self.all})
-        number = {u: i for i, u in enumerate(units)}
-        self.units = units
-        self.unit = np.array([number[b["faction"], b["unit"]] for b in self.all])
-        self.faction = np.array([self.factions.index(b["faction"]) for b in self.all])
-        self.points, self.wounds, self.models = (np.array([b[k] for b in self.all], float) for k in ("points", "wounds", "models"))
-        self.hero, self.joins = (np.array([b[k] for b in self.all]) for k in ("hero", "joins"))
-        self.cap = np.array([1 if b["unique"] else lim["copies"] for b in self.all])
-        of_unit = np.bincount(self.unit)
-        self.even = -0.5 * np.log(of_unit[self.unit])     # a unit with many loadouts isn't picked more often for it
-        self.pool = [np.nonzero(self.faction == f)[0] for f in range(len(self.factions))]
-        rows = []
-        for b in self.all:
+        self.lim, self.gear, self.all = lim, False, []
+        found = [b for f in sorted(books) for b in books[f] if ba.fits_alone(b, lim)]
+        self.factions = sorted({b["faction"] for b in found})
+        self.units = sorted({(b["faction"], b["unit"]) for b in found})
+        self.number = {u: i for i, u in enumerate(self.units)}
+        self.tokens, self.ends = {}, []                   # every weapon and rule of every unit gets a number
+        self.add(found)
+        self.base = len(found)                            # the builds of the tables; what comes later is from --all-builds
+        self.use(())
+
+    def add(self, builds):
+        """More builds, which get the next numbers."""
+        if not builds:
+            return
+        cols = defaultdict(list)
+        for b in builds:
+            u = self.number[b["faction"], b["unit"]]
+            self.all.append(b)
             q, d, rules = re.search(r"Q(\d)\+ D(\d)\+ \| \d+pts \| ?(.*)$", b["head"]).groups()
             p = b["points"]
-            rows.append([has(rules, "Caster") or has(rules, "Caster Group"), p * ("Aura" in rules)]
-                        + [p * has(rules, n) for n in ("Ambush", "Scout", "Transport")] + [p * (has(rules, "Fast") or has(rules, "Very Fast"))]
-                        + [p * has(rules, n) for n in ("Flying", "Regeneration")] + list(firepower(b["weapons"], int(q)))
-                        + [p * (p >= 0.15 * lim["points"]), p * (p <= 0.065 * lim["points"]), p * int(q), p * int(d)])
-        self.parts = np.array(rows, float)
+            for k, x in dict(unit=u, faction=self.factions.index(b["faction"]), points=float(p), wounds=float(b["wounds"]), models=float(b["models"]),
+                             hero=b["hero"], joins=b["joins"], cap=1 if b["unique"] else self.lim["copies"]).items():
+                cols[k].append(x)
+            cols["parts"].append([has(rules, "Caster") or has(rules, "Caster Group"), p * ("Aura" in rules)]
+                                 + [p * has(rules, n) for n in ("Ambush", "Scout", "Transport")] + [p * (has(rules, "Fast") or has(rules, "Very Fast"))]
+                                 + [p * has(rules, n) for n in ("Flying", "Regeneration")] + list(firepower(b["weapons"], int(q)))
+                                 + [p * (p >= 0.15 * self.lim["points"]), p * (p <= 0.065 * self.lim["points"]), p * int(q), p * int(d)])
+            gear = gear_of(b)
+            cols["token"].append([self.tokens.setdefault((u, t), len(self.tokens)) for t, _ in gear])
+            cols["amount"].append([x for _, x in gear])
+            self.ends.append(len(self.tokens))
+        cols["parts"] = np.array(cols["parts"], float).reshape(len(builds), -1)
+        for k in ("token", "amount"):
+            cols[k] = np.array(cols[k] + [None], object)[:-1]
+        for k, x in cols.items():
+            x = np.asarray(x)
+            setattr(self, k, np.concatenate([getattr(self, k), x]) if len(self.all) > len(builds) else x)
+
+    def drop(self, size):
+        """Forgets all builds after the first `size`."""
+        del self.all[size:], self.ends[size:]
+        for k in ("unit", "faction", "points", "wounds", "models", "hero", "joins", "cap", "parts", "token", "amount"):
+            setattr(self, k, getattr(self, k)[:size])
+        self.tokens = {t: n for t, n in self.tokens.items() if n < self.ends[-1]}
+
+    def use(self, more):
+        """New lists are drawn from the builds of the tables and these."""
+        ids = np.array(sorted(set(range(self.base)) | {i for i in more if i >= self.base}))
+        self.pool = [ids[self.faction[ids] == f] for f in range(len(self.factions))]
+        of_unit = np.bincount(self.unit[ids], minlength=len(self.units))
+        self.even = -0.5 * np.log(np.maximum(1, of_unit)[self.unit])      # a unit with many loadouts isn't picked more often for it
 
     def army(self, code):
         return [(self.all[i], h) for i, h in code]
@@ -149,6 +255,12 @@ class Rows:
         c = [B.faction[ids[first]], nf + units, nf + nu + ids, nf + nu + nb + pairs[more] % nu]
         v = [np.full(len(n), 3.0), np.ones(len(ids)), np.full(len(ids), 0.6), 0.7 * (count[more] - 1)]
         self.wide = nf + 2 * nu + nb
+        if B.gear:                           # what a weapon or rule is worth, from all builds of the unit with it
+            many = np.fromiter((len(t) for t in B.token[ids]), int, len(ids))
+            r.append(np.repeat(row, many))
+            c.append(self.wide + np.concatenate(B.token[ids]).astype(int))
+            v.append(0.6 * np.concatenate(B.amount[ids]).astype(float))
+            self.wide += len(B.tokens)
         if panels:                           # every panel has its own level
             r.append(n)
             c.append(self.wide + panel)
@@ -204,6 +316,12 @@ class Model:
         self.level = mean + 10 * x[X.wide + panels - 1]
         self.x = np.delete(x, np.s_[X.wide:X.sparse])
         self.builds = self.x[len(B.factions) + B.unit] + 0.6 * self.x[len(B.factions) + len(B.units) + np.arange(len(B.all))]
+        if B.gear:
+            at = len(B.factions) + 2 * len(B.units) + len(B.all)
+            self.gear = 0.6 * self.x[at:at + len(B.tokens)]
+            many = np.array([len(t) for t in B.token])
+            self.builds = self.builds + np.bincount(np.repeat(np.arange(len(B.all)), many), np.concatenate(B.amount).astype(float)
+                                                    * self.gear[np.concatenate(B.token).astype(int)], len(B.all))
         off = (y - mean - X.times(x))[panel == panels - 1] ** 2
         now = n[panel == panels - 1]
         self.miss = max(9.0, np.average(off - DICE / now, weights=now)) if len(now) else 25.0
@@ -259,8 +377,8 @@ def key(code):
     return tuple(sorted((i, -1 if h is None else code[h][0]) for i, h in code))
 
 
-def draw(B, faction, liking, parents, tries, rnd, dice, banned=()):
-    """Legal lists of a faction: changed copies of `parents`, and new ones."""
+def draw(B, faction, liking, parents, tries, rnd, dice, banned=(), swap=False):
+    """Legal lists of a faction: changed copies of `parents`, and new ones. `swap`: only other loadouts in the copies."""
     pool, out = B.pool[faction], {}
     if len(banned):
         pool = pool[~np.isin(B.unit[pool], banned)]
@@ -268,7 +386,16 @@ def draw(B, faction, liking, parents, tries, rnd, dice, banned=()):
     full = B.lim["points"] / 2000
     for _ in range(tries):
         ids = []
-        if parents and rnd.random() < 0.65:
+        if swap and parents:
+            ids = [i for i, _ in rnd.choice(parents)]
+            spare = B.lim["points"] - B.points[ids].sum()
+            for n in rnd.sample(range(len(ids)), min(len(ids), rnd.choice((1, 1, 2, 2, 3)))):
+                other = pool[(B.unit[pool] == B.unit[ids[n]]) & (B.points[pool] <= B.points[ids[n]] + spare) & (pool != ids[n])]
+                if len(other):
+                    i = int(other[(liking[other] / rnd.choice((0.5, 1, 2)) + 1.5 * (other >= B.base) + dice.gumbel(size=len(other))).argmax()])
+                    spare += B.points[ids[n]] - B.points[i]
+                    ids[n] = i
+        elif parents and rnd.random() < 0.65:
             ids = [i for i, _ in rnd.choice(parents)]
             for i in rnd.sample(ids, min(len(ids), rnd.choice((1, 1, 2, 2, 3, 4)))):
                 ids.remove(i)
@@ -347,7 +474,7 @@ def starting_state(B, seed):
     """The first opponents: the best list of every faction by the duels alone."""
     rnd, panel = random.Random(f"{seed} panel"), []
     for f in range(len(B.factions)):
-        pool = [b | {"_n": int(i)} for i in B.pool[f] for b in (B.all[i],)]
+        pool = [b | {"_n": int(i)} for i in B.pool[f] if i < B.base for b in (B.all[i],)]
         army = next((a for shape in ba.SHAPES[::-1] if (a := ba.make_list([], pool, "winning", shape, B.lim, rnd, 25))), None)
         if army:
             panel.append(tuple((b["_n"], h) for b, h in army))
@@ -357,8 +484,8 @@ def starting_state(B, seed):
                 mid=None, spread=None, history=[], proof={}, lanes={}, games=0, random_traits=None)
 
 
-def one_round(B, state, exe, args, searched):
-    """Plays one round. `searched`: the factions that get new lists."""
+def one_round(B, state, exe, args, searched, every=None):
+    """Plays one round. `searched`: the factions that get new lists. `every`: all legal loadouts."""
     number = state["round"] + 1
     rnd = random.Random(f"{args.seed} {number}")
     dice = np.random.default_rng([args.seed, number])
@@ -367,10 +494,18 @@ def one_round(B, state, exe, args, searched):
     past = [h["leaders"] for h in state["history"]]
     stale = len(past) > STALE and max(past[-STALE:]) < max(past[:-STALE]) + 0.5
     shares = dict(main=0.40, expedition=0.40, random=0.20) if stale else dict(main=0.65, expedition=0.25, random=0.10)
+    if every:                                             # some of it changes only loadouts
+        shares = dict(shares, main=shares["main"] - (0.10 if stale else 0.25), gear=0.20 if stale else 0.25)
+        if stale:
+            shares["expedition"] = 0.30
+    known_builds = len(B.all)
 
     # 1. Draw lists, and let the models pick
     if number == 1 or not codes:
         new = {}
+        if every:
+            B.add(untried(B, every, searched, None, rnd, dice))
+            B.use(range(B.base, len(B.all)))
         for f in searched:
             new |= draw(B, f, np.zeros(len(B.all)), [], 2 * max(2, wanted // len(searched)), rnd, dice)
         new = list(new.values())
@@ -378,18 +513,24 @@ def one_round(B, state, exe, args, searched):
         new = new[:wanted]
         state["mid"], state["spread"] = (t := B.traits(new)).mean(0), t.std(0) + 1e-6
         state["random_traits"] = {f: t[[B.faction[c[0][0]] == f for c in new]].mean(0) for f in searched if any(B.faction[c[0][0]] == f for c in new)}
-        lane_of = {}
+        lanes = ["random"] * len(new)
     else:
         whole = Model(B, state)
         estimate = whole.estimate()
-        models = [Model(B, state, dice) for _ in range(MODELS)]
         leaders = best_first(B, state, estimate)
         cores = best_first(B, state, estimate, lambda B, c: (int(B.faction[c[0][0]]), core(B, c)))
         kept, niches = champions(state)[:12], defaultdict(list)
         for (f, _), some in cores.items():
             niches[f].append(codes[some[0]])              # the best list around every main unit
+        if B.gear:                                        # loadouts of strong lists stay in use, and new ones come
+            strong = [i for f in searched for i in leaders.get(f, [])[:12]] + kept + [i for trip in state["lanes"].values() for i in trip["lists"]]
+            good = {i for n in strong for i, _ in codes[n]} | {i for some in niches.values() for c in some for i, _ in c}
+            if every:
+                B.add(untried(B, every, searched, whole, rnd, dice))
+            B.use(good | set(range(known_builds, len(B.all))))
+        models = [Model(B, state, dice) for _ in range(MODELS)]
         spread = [m.builds.std() + 1e-9 for m in models]
-        new, lane_of = [], {}
+        new = []
         known = set(state["index"])
         tries = max(20, 12 * wanted // len(searched))
         for lane, share in shares.items():
@@ -398,7 +539,7 @@ def one_round(B, state, exe, args, searched):
                 m = models[(f + number) % MODELS]
                 liking = m.builds / spread[(f + number) % MODELS]
                 banned = ()
-                if lane == "main":
+                if lane in ("main", "gear"):
                     best = [codes[i] for i in leaders.get(f, [])[:12]]
                     parents = best + niches[f][:12] + [codes[i] for i in kept if B.faction[codes[i][0][0]] == f]
                 elif lane == "expedition":
@@ -410,16 +551,24 @@ def one_round(B, state, exe, args, searched):
                     parents = [codes[i] for i in own]
                 else:
                     liking, parents = np.zeros(len(B.all)), []
-                some = [c for k, c in draw(B, f, liking, parents, max(6, int(tries * share)), rnd, dice, banned).items() if k not in known]
+                some = [c for k, c in draw(B, f, liking, parents, max(6, int(tries * share)), rnd, dice, banned, lane == "gear").items() if k not in known]
                 if some:
                     score = m.predict(some) if lane != "random" else dice.random(len(some))
                     found += list(zip(score.tolist(), some))
-            picked = pick(B, found, max(1, round(wanted * share)), len(searched), even=lane != "main")
-            for c in picked:
-                known.add(key(c))
-                if lane == "expedition":
-                    lane_of[key(c)] = int(B.faction[c[0][0]])
-            new += picked
+            picked = pick(B, found, max(1, round(wanted * share)), len(searched), even=lane not in ("main", "gear"))
+            known |= {key(c) for c in picked}
+            new += [(lane, c) for c in picked]
+        new, lanes = [c for _, c in new], [lane for lane, _ in new]
+    if len(B.all) > known_builds:                         # only the new loadouts that are in a list get a number for good
+        used = sorted({i for c in new for i, _ in c if i >= known_builds})
+        number_of, builds = {i: known_builds + n for n, i in enumerate(used)}, [B.all[i] for i in used]
+        new = [tuple((number_of.get(i, i), h) for i, h in c) for c in new]
+        B.drop(known_builds)
+        B.add(builds)
+        B.use(range(known_builds, len(B.all)))
+        state["extra"] += builds
+        every.known |= {(b["faction"], b["head"], b["weapons"]) for b in builds if b["copies"] == 1}
+    lane_of = {key(c): int(B.faction[c[0][0]]) for lane, c in zip(lanes, new) if lane == "expedition"}
     # 2. Half of the panel first, then the better half of the lists plays the rest
     order = list(range(len(panel)))
     rnd.shuffle(order)
@@ -583,9 +732,9 @@ def final(B, state, exe, args):
         numbers[faction] += 1
         names[n] = f"{faction}, {sum(b['points'] for b, _ in army)} points, {numbers[faction]}"
         rows.append([names[n], faction, f"{win[n]:.1f}", f"{margin[n]:.1f}", int(state["played"][chosen[n]].sum())]
-                    + [f"{x:.1f}" for x in traits[n]])
+                    + [f"{x:.1f}" for x in traits[n]] + [sum(i >= B.base for i, _ in lists[n])])
     out = args.output
-    ag.write_csv(f"{out}_lists.csv", ["list", "faction", "win % in the final check", "+-", "games in the search"] + list(TRAITS), rows)
+    ag.write_csv(f"{out}_lists.csv", ["list", "faction", "win % in the final check", "+-", "games in the search"] + list(TRAITS) + ["loadouts from outside the tables"], rows)
     with open(f"{out}_lists.txt", "w", encoding="utf-8") as f:
         for n in order:
             f.write(f"== {names[n]}\n")
@@ -633,6 +782,7 @@ def search(args):
         sys.exit(f"No builds for {', '.join(unknown)}. Factions: {', '.join(B.factions)}")
     searched = [B.factions.index(f) for f in args.faction] if args.faction else list(range(len(B.factions)))
     path = Path(f"{args.output}_progress.pkl")
+    every = AllBuilds(args.all_builds, B) if args.all_builds else None
     settings = (args.size, args.seed, [(b["faction"], b["head"], b["weapons"], b["copies"]) for b in B.all])
     state = None
     if path.exists() and not args.fresh:
@@ -640,13 +790,21 @@ def search(args):
             state = pickle.load(f)
         if state.get("version") != VERSION or state["settings"] != settings:
             sys.exit(f"{path} is from a search with another seed, other builds or an older version. Use another output name, or --fresh to replace it.")
+        extra = state.setdefault("extra", [])             # loadouts from --all-builds that have been played
+        B.add(extra)
+        B.use(range(B.base, len(B.all)))
+        if every:
+            every.known |= {(b["faction"], b["head"], b["weapons"]) for b in extra if b["copies"] == 1}
         print(f"{args.size} points: going on after round {state['round']} ({state['games']:,} games so far)", flush=True)
     else:
-        state = starting_state(B, args.seed) | dict(settings=settings)
+        state = starting_state(B, args.seed) | dict(settings=settings, extra=[])
         print(f"{args.size} points: a new search with {len(B.all):,} builds of {len(B.factions)} factions", flush=True)
+    if every:
+        print(f"Any of {sum(map(len, every.at.values())):,} legal loadouts may be used", flush=True)
+    B.gear = bool(every or state["extra"])
     began, last = time.time(), state["round"] + args.rounds
     for n in range(1, args.rounds + 1):
-        one_round(B, state, exe, args, searched)
+        one_round(B, state, exe, args, searched, every)
         save(state, path)
         h = state["history"][-1]
         left = (time.time() - began) / n * (args.rounds - n) / 60
@@ -665,6 +823,7 @@ def main():
     ap.add_argument("-p", "--points", type=ba.point_sizes, default=[2000], help="points per army, default 2000; 2000,4000 does both, one after the other")
     ap.add_argument("-r", "--rounds", type=int, default=10, help="rounds to play now, on top of those already played (default 10; 0: only the final check)")
     ap.add_argument("-f", "--faction", action="append", help="new lists only for this faction (repeat for more); the others stay as opponents")
+    ap.add_argument("--all-builds", metavar="FILE", help="the .reduced.json file with all legal loadouts: units may use any of them, not only those in the tables")
     ap.add_argument("--lists", type=int, default=1200, help="new lists per round (default 1200)")
     ap.add_argument("--fresh", action="store_true", help="start over instead of going on")
     ap.add_argument("--seed", type=int, default=1)

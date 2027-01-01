@@ -492,6 +492,10 @@ TOOLS: List[Tool] = [
          fields=[
              Field("builds", "Finalists and panel tables", LIST, None, True,
                    help="One .tsv file per line, as for 'Build and test armies'"),
+             Field("all_builds", "All legal loadouts", FILE, "--all-builds", filetypes=TXT_JSON,
+                   help="all_factions_merged.reduced.json from 'Reduce identical loadouts'. With it, "
+                        "units may use any legal loadout and the tables above are only where the "
+                        "search starts. Blank: only the loadouts in the tables"),
              Field("out", "Results prefix", TEXT, "-o", default="search",
                    help="The same prefix goes on with that search. Writes <prefix>_lists.txt (the "
                         "best lists), _lists.csv, _matchups.csv, _shape.csv (what strong lists "

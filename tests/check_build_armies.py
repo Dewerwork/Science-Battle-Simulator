@@ -204,6 +204,31 @@ def main():
                 check(l["name"], l["units"], 2000)
             with open(tmp / "a_rounds.csv", encoding="utf-8", newline="") as f:
                 assert [r["round"] for r in csv.DictReader(f)] == ["1", "2", "3", "4", "5"]
+
+            # With all legal loadouts: the same when it goes on, and only loadouts from that file, also new ones.
+            books, legal = [], set()
+            for file in sorted((tmp / "loadouts").rglob("*.txt")):
+                lines = [x.strip() for x in file.read_text(encoding="utf-8").splitlines() if "pts |" in x or "(A" in x]
+                at = [i for i, x in enumerate(lines[:-1]) if HEAD.match(build_armies.TAG.sub("", x)) and "(A" in lines[i + 1]]
+                faction = file.stem.split("@")[0]
+                books.append(dict(name=faction, units=[x for i in at for x in (lines[i], lines[i + 1], "")]))
+                legal |= {(faction.removeprefix("GF - "), build_armies.TAG.sub("", lines[i]), lines[i + 1]) for i in at}
+            (tmp / "all.json").write_text(json.dumps(dict(factions=books), indent=2), encoding="utf-8")
+            args += ["--all-builds", tmp / "all.json"]
+            run(sys.executable, *args, "--rounds", "5", "-o", tmp / "c")
+            run(sys.executable, *args, "--rounds", "3", "-t", "1", "-o", tmp / "d")
+            run(sys.executable, *args, "--rounds", "2", "-o", tmp / "d")
+            for end in ("_lists.csv", "_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
+                assert (tmp / f"c{end}").read_bytes() == (tmp / f"d{end}").read_bytes(), f"{end} differs after going on with all loadouts"
+            tables = {(f, b["head"], b["weapons"]) for f, pool in build_armies.read_builds([tmp / "few.tsv"], build_armies.limits(2000)).items() for b in pool}
+            doubles = {(f, two["head"], two["weapons"]) for f, h, w in legal if (b := build_armies.make_build(f, h, w))
+                       and (two := build_armies.combined(b, build_armies.limits(2000)))}
+            found = army_games.read_lists([tmp / "c_lists.txt"])
+            for l in found:
+                check(l["name"], l["units"], 2000)
+            used = {(l["faction"], u["head"], u["weapons"]) for l in found for u in l["units"]}
+            assert used <= legal | doubles | tables, used - legal - doubles - tables
+            assert used - tables, "no loadout from outside the tables"
     print(len(lists), "legal lists")
 
 

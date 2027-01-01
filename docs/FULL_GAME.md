@@ -55,6 +55,15 @@ python scripts/search_armies.py finalists.tsv panel.tsv -o search --rounds 10
 python scripts/search_armies.py finalists.tsv panel.tsv -o search --rounds 5      (5 more rounds)
 ```
 
+The tables hold the loadouts that did best in duels, and a loadout can be poor in a duel but good in
+an army. `--all-builds all_factions_merged.reduced.json` ("All legal loadouts" in the app) lets units
+use any legal loadout; the tables are then only where the search starts. It can also be added to
+a search that is already going. Every round, each unit gets a few loadouts that were never played,
+and a quarter of the new lists are strong lists with other loadouts. The model learns what each
+weapon and upgrade of a unit is worth, from all its loadouts that have it, so it can judge millions
+of loadouts after playing thousands. Units that come back with new models in the middle of a game
+(Spawn, Split) keep only loadouts without that rule.
+
 `--rounds` is how many rounds to play now. With the same output name they are added to those
 already played, with the same result as playing all of them at once. A stopped run keeps its
 finished rounds. `--fresh` starts over. Needs numpy (`python -m pip install numpy`).
