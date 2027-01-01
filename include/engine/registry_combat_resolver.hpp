@@ -1359,6 +1359,7 @@ private:
         }
         const u32 dice = std::min<u32>(hits, u32(left));
         left = static_cast<i16>(left - i16(dice));
+        BATTLE_DICE_NOTE(dice_, defender.state, "Parry", "cancels a hit");
         const u32 parried = dice_.roll_d6_target(dice, 6);
         if (logger_ && parried) logger_->on_rule_triggered("Parry", "hits_cancelled", parried);
         return parried;
@@ -1402,7 +1403,10 @@ private:
     void hazard_only(UnitView unit, const Weapon& weapon, u8 weapon_index, u8 models) {
         std::array<u8, MAX_MODELS_PER_UNIT> ones{};
         const u32 each = attacks_per_model(unit, weapon);
-        for (u32 i = 0; i < u32(weapon.attacks) * models; ++i) ones[(i / each) % ones.size()] += dice_.roll_d6() == 1;
+        for (u32 i = 0; i < u32(weapon.attacks) * models; ++i) {
+            BATTLE_DICE_NOTE(dice_, unit.state, "Hazardous", "the target is gone, but a 1 still wounds the unit itself", 0, nullptr, i + 1, u32(weapon.attacks) * models);
+            ones[(i / each) % ones.size()] += dice_.roll_d6() == 1;
+        }
         take_hazard(unit, weapon, weapon_index, ones);
     }
 
@@ -1419,7 +1423,7 @@ private:
         DamagePacket* pending = nullptr
     ) {
 #ifdef BATTLE_OUTSIDE_DICE
-        const DiceRoller::Subject rolling_for(dice_, &base_weapon, models_attacking);     // for a person at the table
+        const DiceRoller::Subject rolling_for(dice_, &base_weapon, models_attacking, attacker.state, defender.state);     // for a person at the table
 #endif
         // A mark is bound to this challenger in the two-unit game. Apply only
         // to the next eligible weapon, leaving unrelated grants untouched.
@@ -1532,6 +1536,7 @@ private:
             // One die for the whole attack, whatever it is made with.
             using Roll = UnitSimState::Unpredictable;
             auto& roll = attacker.state->unpredictable;
+            BATTLE_DICE_NOTE(dice_, attacker.state, "Unpredictable", "1-3: AP(+1), 4-6: +1 to hit");
             if (roll == Roll::Unrolled) roll = dice_.roll_d6() <= 3 ? Roll::Piercing : Roll::Precise;
             random_ap = roll == Roll::Piercing;
             if (!random_ap) hit_delta("Unpredictable",1);
@@ -1573,6 +1578,7 @@ private:
             const int eff = std::clamp(int(ctx.quality_used) - ctx.hit_modifier, 2, 6);
             const u32 each = attacks_per_model(attacker, weapon);
             for (u32 i = 0; i < attacks; ++i) {
+                BATTLE_DICE_NOTE(dice_, attacker.state, "Hazardous", "a 1 wounds the unit itself", eff, "hit", i + 1, attacks);
                 const u8 die = dice_.roll_d6();
                 r.hits += die >= eff;
                 r.sixes += die == 6;
@@ -2660,6 +2666,7 @@ public:
         if (h.melee) hits -= parry(target, hits);
         if (!hits) return {0, 0};
         const auto save = automatic_save(target, h);
+        BATTLE_DICE_NOTE(dice_, target.state, "", "blocks a hit");
         return dice_.roll_defense_test_with_ones(hits, h.defense ? h.defense : target.defense(), save.ap, save.modifier, h.reroll_sixes, h.reroll_min);
     }
 
@@ -2676,6 +2683,7 @@ public:
             if (attacker.has_rule(RuleId::Ravage) && !attacker.state->ravaged) {
                 attacker.state->ravaged = true;
                 const u32 dice = attacker.alive_count()*attacker.get_rule_value(RuleId::Ravage);
+                BATTLE_DICE_NOTE(dice_, attacker.state, "Ravage", "is a wound");
                 const u32 wounds = dice_.roll_d6_target(dice,6);
                 if (logger_) {
                     logger_->on_rule_triggered("Ravage", "dice", dice);
@@ -2685,6 +2693,7 @@ public:
             }
             if (!attacker.state->strength_used && attacker.state->ignored && !defender.is_out_of_action()) {
                 attacker.state->strength_used = true;
+                BATTLE_DICE_NOTE(dice_, attacker.state, "Regenerative Strength", "is a wound");
                 const u32 wounds = dice_.roll_d6_target(attacker.state->ignored,4);
                 if (logger_) {
                     logger_->on_rule_triggered("Regenerative Strength", "dice", attacker.state->ignored);
@@ -2914,6 +2923,7 @@ public:
                     if (braced) logger_->on_rule_triggered("Brace", "reduced_impact_rolls", braced);
                     dice_.enable_roll_recording(true);
                 }
+                BATTLE_DICE_NOTE(dice_, attacker.state, heavy ? "Heavy Impact" : "Impact", "is a hit");
                 u32 impact_hits = dice_.roll_d6_target(impact_attacks, 2);
                 impact_hits -= parry(defender, impact_hits);
                 if (logger_) {
@@ -2934,6 +2944,7 @@ public:
                 impact.melee = true;
                 impact.attacker = &attacker;
                 const auto save = automatic_save(defender, impact);
+                BATTLE_DICE_NOTE(dice_, defender.state, "", "blocks a hit");
                 u32 impact_wounds = dice_.roll_defense_test(impact_hits, defender.defense(), save.ap, save.modifier, false);
                 if (logger_) {
                     std::vector<u8> def_rolls = dice_.take_recorded_rolls();
@@ -3085,9 +3096,15 @@ public:
         // Dice are recorded for the logger only.
         std::vector<u8> plague_rolls, regen_rolls, other_rolls;  // other: Protected, Resistance (6+)
         u32 feat_dice = 0, feat_ignored = 0, knight_blocked = 0;
+#ifdef BATTLE_OUTSIDE_DICE
+        // For a person at the table: which of the wounds a die is for, of how many.
+        u32 wound_dice = 0;
+        const u32 all_wound_dice = feat ? 0 : wounds * std::max<u32>(1, deadly_value);
+#endif
         auto not_ignored = [&](u32 taken) -> u32 {
             const u32 all = taken;
             if (feat) {
+                BATTLE_DICE_NOTE(dice_, unit.state, "Protection Feat", "ignores a wound");
                 feat_dice += taken;
                 const u32 saved = dice_.roll_d6_target(taken,5);
                 feat_ignored += saved;
@@ -3096,7 +3113,12 @@ public:
             if (protect || regen || resist || plague) {
                 u32 through = 0;
                 for (u32 i = 0; i < taken; ++i) {
+#ifdef BATTLE_OUTSIDE_DICE
+                    if (all_wound_dice) ++wound_dice;
+#endif
                     auto prevent = [&](RuleId id, u8 target) {
+                        BATTLE_DICE_NOTE(dice_, unit.state, id == RuleId::Regeneration ? "Regeneration" : id == RuleId::Protected ? "Protected" : "Resistance",
+                                         "ignores the wound", target, nullptr, wound_dice, all_wound_dice);
                         unit.modifiers().use(id);
                         if (id == RuleId::Regeneration) unit.state->single_use_events |= USE_REGENERATE;
                         const u8 roll = dice_.roll_d6();
@@ -3106,9 +3128,11 @@ public:
                     if (plague) {
                         unit.modifiers().use(RuleId::EnhancedPlaguebound);
                         unit.state->single_use_events |= USE_SELF_REPAIR;
+                        BATTLE_DICE_NOTE(dice_, unit.state, "Plaguebound", "ignores the wound", plague_target, nullptr, wound_dice, all_wound_dice);
                         const u8 roll = dice_.roll_d6();
                         if (logger_) plague_rolls.push_back(roll);
                         if (roll >= plague_target) continue;
+                        BATTLE_DICE_NOTE(dice_, unit.state, "Self-Repair", "ignores the wound", 6, nullptr, wound_dice, all_wound_dice);
                         if (unit.unit->copies(RuleId::Plaguebound) > 1 && dice_.roll_d6() >= 6) continue;   // Self-Repair, too
                     }
                     if (protect && prevent(RuleId::Protected,6)) continue;
@@ -3120,6 +3144,7 @@ public:
             }
             if (taken && knight) {
                 if (!unit.has_rule(RuleId::SpellResistance)) unit.modifiers().use(RuleId::SpellResistance);
+                BATTLE_DICE_NOTE(dice_, unit.state, unit.has_rule(RuleId::Knightborn) ? "Knightborn" : "Spell Resistance", "ignores a wound");
                 const u32 left = dice_.roll_regeneration(taken, from_spell ? 2 : 6);
                 knight_blocked += taken - left;
                 taken = left;
@@ -3311,6 +3336,7 @@ public:
         const bool worse = !unit.is_shaken() || (is_from_melee && unit.is_at_half_strength());
         if (unit.has_rule(RuleId::NoRetreat) && worse) {
             const u32 dice = unit.total_wounds_remaining();
+            BATTLE_DICE_NOTE(dice_, unit.state, "No Retreat", "avoids a wound");
             u32 taken = dice - dice_.roll_d6_target(dice, 4);
             std::array<u8, MAX_MODELS_PER_UNIT> order;
             u8 count = 0;

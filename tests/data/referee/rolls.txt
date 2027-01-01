@@ -1,0 +1,19 @@
+== Goblin Reclaimers, rules that roll dice
+Riders [3] Q4+ D5+ | 180pts | Bounding, Regeneration, Tough(3)
+3x claws (A2), 3x 24" atom gun (A3, Hazardous)
+Riders [3] Q4+ D5+ | 180pts | Bounding, Regeneration, Tough(3)
+3x claws (A2), 3x 24" atom gun (A3, Hazardous)
+Zealots [10] Q5+ D5+ | 120pts | Fast, No Retreat
+10x strike (A2)
+Dragon [1] Q4+ D3+ | 200pts | Breath Attack, Fast, Tough(6)
+claws (A4, AP(1))
+
+== Robot Legions, rules that roll dice
+Daemon [1] Q3+ D2+ | 300pts | Fear(1), Plaguebound, Tough(9)
+sword (A6, AP(1))
+Robots [10] Q4+ D4+ | 200pts | Honor Code, Self-Repair
+10x strike (A1), 10x 24" rifle (A1)
+Robots [10] Q4+ D4+ | 200pts | Honor Code, Self-Repair
+10x strike (A1), 10x 24" rifle (A1)
+Chargers [5] Q4+ D4+ | 150pts | Fast, Fearless, Impact(2), Tough(3)
+5x lance (A2)

@@ -332,6 +332,7 @@ void limited_effect(CombatContextCore& /*ctx*/, CombatContextExtended* ext, u8 /
 void versatile_attack_effect(CombatContextCore& ctx, CombatContextExtended* ext, u8 /*value*/) {
     // VersatileAttack - roll d6: 1-3 = AP+1, 4-6 = +1 to hit
     if (ext && ext->dice) {
+        BATTLE_DICE_NOTE(*ext->dice, nullptr, "Versatile Attack", "1-3: AP(+1), 4-6: +1 to hit");
         u8 roll = ext->dice->roll_d6();
         if (roll <= 3) {
             // AP+1 bonus - tracked for later application
@@ -942,6 +943,7 @@ void watchborn_effect(CombatContextCore& ctx, CombatContextExtended* ext, u8 /*v
     // Watchborn - Pick AP(+1) or +1 to hit when activated
     // For simulation, roll d6: 1-3 = AP+1, 4-6 = +1 hit
     if (ext && ext->dice) {
+        BATTLE_DICE_NOTE(*ext->dice, nullptr, "Watchborn", "1-3: AP(+1), 4-6: +1 to hit");
         u8 roll = ext->dice->roll_d6();
         if (roll <= 3) {
             // AP+1 bonus - tracked for later application in DEFENSE_RESOLUTION

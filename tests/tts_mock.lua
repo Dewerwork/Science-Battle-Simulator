@@ -318,7 +318,8 @@ local text = table.concat(printed, "\n")
 assert(not text:find("script error", 1, true), text)
 assert(over, "the game did not end:\n" .. table.concat(printed, "\n", math.max(1, #printed - 15)))
 assert(text:find("units matched", 1, true), "armies were not matched")
-assert(text:find("Rolling", 1, true) and text:find("to hit", 1, true), "no dice were rolled")
+assert(text:find("to hit", 1, true), "no dice were rolled")
+assert(not text:find("Rolling", 1, true), "a roll without a reason")
 assert(ui["bs_status"] == "Connected" and (ui.bs_banner or ""):find("Round 4 of 4", 1, true), tostring(ui.bs_banner))
 local moved, away = 0, 0
 for _, o in ipairs(objects) do
@@ -371,5 +372,14 @@ end
 assert(ui.card, "the action card was never filled")
 assert(ui.named_hit and ui.named_block, "the card does not name the weapon of a roll")
 assert(text:find("%]With [^\n]+%): [^\n]+ to hit, needing"), "the log does not name the weapon of a roll")
+assert(text:find("%]Who goes first: roll 1 die, 1%-3: [^\n]+, 4%-6: "), "the log does not say what the first die is for")
+-- Every roll says who rolls and what for.
+for line in text:gmatch("[^\n]+") do
+    if line:find("^%[cccccc%]") and (line:find(" roll %d+ dice") or line:find(" roll 1 die")) then
+        assert(line:find(" to hit, needing %d%+") or line:find(" to block, needing %d%+") or line:find(": roll %d+ di[ce]+, "), "a roll without a reason: " .. line)
+        assert(line:find("[Yy]our ") or line:find("[Tt]he AI's ") or line:find("Who goes first", 1, true), "a roll without a unit: " .. line)
+    end
+end
 print("card: " .. ui.card)
+for line in text:gmatch("%][^\n]+: roll [^\n]+") do print("rule: " .. line:sub(2)) end
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")

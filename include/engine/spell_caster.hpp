@@ -313,6 +313,8 @@ private:
                     u32 sixes = 0, ones = 0;
                     if (rules.has_surge || six_ap || hazardous)
                         for (u32 i = 0; i < hits; ++i) {
+                            BATTLE_DICE_NOTE(dice_, nullptr, "", hazardous ? (rules.has_surge || six_ap ? "a 6 hits harder, a 1 wounds the caster" : "a 1 wounds the caster")
+                                : rules.has_surge ? "a 6 is an extra hit" : "a 6 has more AP", 0, nullptr, i + 1, spell.hits);
                             const u8 die = dice_.roll_d6();
                             sixes += die == 6;
                             ones += die == 1;

@@ -208,7 +208,10 @@ private:
             for (const auto& o : s_.table.objectives) *trace << " (" << std::lround(o.x) << "," << std::lround(o.y) << ")";
             *trace << "\n";
         }
-        first_ = dice_.roll_d6() > 3;     // chooses the edge, deploys first and starts round 1
+        {
+            BATTLE_DICE_NOTE(dice_, nullptr, "Who goes first", "1-3: army A, 4-6: army B");
+            first_ = dice_.roll_d6() > 3;     // chooses the edge, deploys first and starts round 1
+        }
         if (!table) {
             const auto& chooser = ai_[size_t(first_)];
             const bool high = chooser.simple ? first_ : chooser.edge_value(true) > chooser.edge_value(false);
@@ -485,8 +488,9 @@ private:
             }
             if (!f.on_table()) continue;
             // A die for each of them; Honor Code does the same as Steadfast.
-            for (int n = f.most_have(RuleId::Battleborn) + (f.most_have(RuleId::Steadfast) ? f.target_unit().copies(RuleId::Steadfast) : 0);
-                 n > 0 && f.state.is_shaken(); --n) {
+            const int steadfast = f.most_have(RuleId::Steadfast) ? f.target_unit().copies(RuleId::Steadfast) : 0;
+            for (int n = f.most_have(RuleId::Battleborn) + steadfast; n > 0 && f.state.is_shaken(); --n) {
+                BATTLE_DICE_NOTE(dice_, &f.state, n > steadfast ? "Battleborn" : "Steadfast", "stops being Shaken", 4);
                 if (dice_.roll_d6() < 4) continue;
                 f.state.rally();
                 say(name(i), " stops being Shaken");
@@ -747,12 +751,15 @@ private:
             const int foe = pick_enemy(i, 6, [](const Fighter&) { return true; });
             if (foe >= 0) {
                 const int x = f.value(RuleId::SurpriseAttack);
+                BATTLE_DICE_NOTE(dice_, &f.state, "Surprise Attack", "is a hit");
                 inflict(i, size_t(foe), automatic_hits(i, size_t(foe), dice_.roll_d6_target(u32(x), 2), 1, false));
                 if (at(size_t(foe)).out()) planned = nullptr;      // think again
             }
         }
         int roll = 0;
         if (free_steps(f)) {
+            BATTLE_DICE_NOTE(dice_, &f.state, f.all_have(RuleId::Bounding) ? "Bounding" : f.all_have(RuleId::Wolfborn) ? "Wolfborn" : f.all_have(RuleId::RapidBlink) ? "Rapid Blink" : "Free move",
+                             f.all_have(RuleId::Bounding) ? "extra inches to move: 1-2 is 2, 3-4 is 3, 5-6 is 4" : "extra inches to move: 1-2 is 1, 3-4 is 2, 5-6 is 3");
             roll = d3();
             const bool more = (f.all_have(RuleId::Wolfborn) && (f.all_have(RuleId::EnhancedWolfborn) || f.state.modifiers.use(RuleId::EnhancedWolfborn))) ||
                 (f.all_have(RuleId::RapidBlink) && (f.all_have(RuleId::EnhancedRapidBlink) || f.state.modifiers.use(RuleId::EnhancedRapidBlink)));
@@ -969,6 +976,7 @@ private:
         if (f.out() || !f.on_table()) return;
         if (f.all_have(RuleId::Dash) && !f.state.dashed && !f.immobile && !f.state.is_shaken()) {
             f.state.dashed = true;
+            BATTLE_DICE_NOTE(dice_, &f.state, "Dash", "inches to move: 1-2 is 2, 3-4 is 3, 5-6 is 4");
             travel(i, mind(i).best_shift(i, 1 + d3()));
         }
         // Gone until next round, when it would do more good somewhere else.
@@ -1024,7 +1032,10 @@ private:
                 (foe < 0 || at(j).points() > at(size_t(foe)).points())) foe = int(j);
         if (foe < 0) return;
         f.crossed = true;
-        if (dice) inflict(i, size_t(foe), dice_.roll_d6_target(u32(dice), 6));
+        if (dice) {
+            BATTLE_DICE_NOTE(dice_, &f.state, "Crossing Attack", "is a wound");
+            inflict(i, size_t(foe), dice_.roll_d6_target(u32(dice), 6));
+        }
         if (strikes && !at(size_t(foe)).out()) {
             const int before = at(size_t(foe)).left;
             pick_effect(i, size_t(foe), false);
@@ -1040,6 +1051,7 @@ private:
     void dangerous(size_t i, size_t by) {
         act("dangerous", i);
         const u32 dice = u32(at(i).left);
+        BATTLE_DICE_NOTE(dice_, &at(i).state, "Dangerous terrain", "is safe, a 1 is a wound");
         const u32 ones = dice - dice_.roll_d6_target(dice, 2);
         if (ones) say(name(i), " takes ", ones, " wounds from dangerous terrain");
         inflict(by, i, ones);
@@ -1210,6 +1222,7 @@ private:
         for (const bool precision : {true, false}) {
             for (int n = f.bearers(precision ? RuleId::PrecisionSpotter : RuleId::PiercingSpotter); n > 0; --n) {   // one try each
                 const int g = pick_enemy(i, 30, [](const Fighter&) { return true; }, target);
+                BATTLE_DICE_NOTE(dice_, &f.state, precision ? "Precision Spotter" : "Piercing Spotter", "marks the target", 4);
                 if (g >= 0 && dice_.roll_d6() >= 4) ++(precision ? at(size_t(g)).precision_spots : at(size_t(g)).piercing_spots);
             }
         }
@@ -1248,6 +1261,7 @@ private:
         cast_spells(i, target);
         if (!f.out() && f.has(RuleId::BreathAttack)) {
             const int g = pick_enemy(i, 6, [](const Fighter&) { return true; }, target);
+            BATTLE_DICE_NOTE(dice_, &f.state, "Breath Attack", "hits", 2);
             if (g >= 0 && dice_.roll_d6() >= 2) {
                 auto& e = at(size_t(g));
                 inflict(i, size_t(g), automatic_hits(i, size_t(g), std::min<u32>(3, e.state.alive_count), 1, false));
@@ -1348,6 +1362,7 @@ private:
         }
         if (!who) return;
         auto& m = who->state.models[model];
+        BATTLE_DICE_NOTE(dice_, &f.state, "Mend", "wounds to heal: 1-2 is 1, 3-4 is 2, 5-6 is 3");
         m.wounds_taken = static_cast<u8>(std::max(0, m.wounds_taken - d3()));
         if (!m.wounds_taken) m.state = ModelState::Healthy;
         s_.refresh(*who);
@@ -1358,6 +1373,7 @@ private:
         const auto& body = f.kit->body;
         u32 lost = 0;
         for (u8 m = 0; m < body.model_count; ++m) lost += f.state.models[m].wounds_taken;
+        BATTLE_DICE_NOTE(dice_, &f.state, "Reanimation", "brings back a wound");
         u32 back = dice_.roll_d6_target(lost, 5);
         for (const bool dead : {false, true})
             for (u8 m = 0; m < body.model_count && back; ++m) {
@@ -1529,6 +1545,7 @@ private:
             f.state.spell_tokens = static_cast<u8>(f.state.spell_tokens - due);
             int bonus = amplifier + std::exchange(f.casting_buff, false) + (best.from != i);
             bonus += meddling(i, p, c, bonus, spell.drain ? int(best.on[0]) : -1);
+            BATTLE_DICE_NOTE(dice_, &f.state, spell.name.view(), "casts the spell", std::clamp(4 - bonus, 2, 6));
             const bool works = dice_.roll_d6() >= std::clamp(4 - bonus, 2, 6);
             say(name(i), " casts ", spell.name.view(), " on ", name(best.on[0]), works ? "" : ", which fails");
             if (works) for (size_t j : best.on) if (!at(j).out()) resolve_spell(spell, i, best.from, j, *caster);
@@ -2172,6 +2189,7 @@ private:
         auto automatic = [&](size_t by, size_t y, Side& start, u32 hits) {
             if (!hits || at(y).out()) return;
             const int before = at(y).left;
+            BATTLE_DICE_NOTE(dice_, nullptr, "Retaliate, Deathstrike or Self-Destruct", "");
             const u32 unsaved = automatic_hits(by, y, hits, 0, true);
             combat_.apply_wounds(UnitView(&defender_unit(y, -1), &at(y).state), unsaved);
             s_.refresh(at(y));
