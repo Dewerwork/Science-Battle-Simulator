@@ -186,6 +186,11 @@ def main():
         mixed = subprocess.run([str(c) for c in (*start, "--name", lists[1]["name"], "-o", tmp / "w")], capture_output=True, text=True)
         assert mixed.returncode and "holds games of other lists" in mixed.stderr, mixed.stderr
 
+        # Points destroyed count only in games where both sides hold as many objectives.
+        for seed in range(1, 12):
+            row, = army_games.play(battles, lists[:2], [(0, 1)], 1, seed, options=["--tie-points"])[0]
+            assert abs(row[10] - (row[9] - row[8] if row[5] else 0)) < 0.1 and bool(row[5]) == (row[6] == row[7]), row
+
         # The search: rounds added later give the same as all at once, and legal lists come out.
         try:
             import numpy  # noqa: F401
@@ -207,6 +212,25 @@ def main():
             assert [r["round"] for r in rows] == [str(n) for n in range(1, 10)]
             assert rows[7]["lists in the archive"] and not rows[6]["lists in the archive"], "no hunt in round 8"
 
+
+            # Other opponents and aims: searches of their own, which also go on as if never stopped.
+            for against, aim in (("factions", "margin"), ("random", "minimum"), ("top", "minimum")):
+                goal = [*args, "--against", against, "--aim", aim, "--minimum", "40", "--rivals", tmp / "a_top_lists.txt"]
+                run(sys.executable, *goal, "--rounds", "5", "-o", tmp / "g")
+                run(sys.executable, *goal[:-2], "--rounds", "0", "-o", tmp / "g")
+                name = f"_{against}_{aim}"
+                with open(tmp / f"g{name}_lists.csv", encoding="utf-8", newline="") as f:
+                    rows = list(csv.DictReader(f))
+                score = f"{'objectives ahead' if aim == 'margin' else 'win %'} against " + dict(top="the top lists", random="random lists",
+                                                                                               factions="the best list of every faction")[against]
+                assert rows[0][score] and ("match-ups clearly under 40%" in rows[0]) == (aim == "minimum"), rows[0]
+                for l in army_games.read_lists([tmp / f"g{name}_lists.txt"]):
+                    check(l["name"], l["units"], 2000)
+            for file, rounds in (("h", ["6"]), ("i", ["4", "2"])):
+                for n in rounds:
+                    run(sys.executable, *args, "--against", "random", "--aim", "margin", "--rounds", n, "-o", tmp / file)
+            for end in ("_lists.csv", "_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
+                assert (tmp / f"h_random_margin{end}").read_bytes() == (tmp / f"i_random_margin{end}").read_bytes(), f"{end} differs after going on"
 
             # Top lists of another search join the archive, also before there is one.
             top = {str(l["units"]) for l in army_games.read_lists([tmp / "a_top_lists.txt"])}
@@ -230,6 +254,10 @@ def main():
             run(sys.executable, *args, "--rounds", "2", "-o", tmp / "d")
             for end in ("_lists.csv", "_lists.txt", "_top_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
                 assert (tmp / f"c{end}").read_bytes() == (tmp / f"d{end}").read_bytes(), f"{end} differs after going on with all loadouts"
+            for file, rounds in (("j", ["5"]), ("k", ["4", "1"])):
+                for n in rounds:
+                    run(sys.executable, *args, "--against", "random", "--aim", "minimum", "--rounds", n, "-o", tmp / file)
+            assert (tmp / "j_random_minimum_lists.csv").read_bytes() == (tmp / "k_random_minimum_lists.csv").read_bytes()
             tables = {(f, b["head"], b["weapons"]) for f, pool in build_armies.read_builds([tmp / "few.tsv"], build_armies.limits(2000)).items() for b in pool}
             doubles = {(f, two["head"], two["weapons"]) for f, h, w in legal if (b := build_armies.make_build(f, h, w))
                        and (two := build_armies.combined(b, build_armies.limits(2000)))}

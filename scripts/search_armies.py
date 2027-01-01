@@ -9,9 +9,22 @@ the loadouts that did best in duels. With --all-builds and the file of all legal
 (all_factions_merged.reduced.json) the search may give a unit any of them: the tables are then only
 where it starts.
 
-The strongest list is the one that beats the other top lists. So the search keeps an archive of top
-lists, and the mix of them that is hardest to beat (if each player picked the best answer to the
-other, they would end up with this mix). New lists are made to beat that mix.
+What "strongest" means is up to two choices: who the lists play (--against) and what counts (--aim).
+
+--against top       the other top lists (the default, described below)
+--against factions  the best list found so far of every faction, each as often. Renewed every fourth round
+--against random    random legal lists, one of every faction. Others every fourth round
+--aim wins          the win rate (the default)
+--aim minimum       the win rate, but lists that win less than --minimum % (default 50) of any match-up
+                    come after all that don't
+--aim margin        the objectives held more than the enemy. In a game where both hold as many, the
+                    points destroyed more than lost decide: all of an army counts as one objective
+
+Every other choice than the default is a search of its own, with its name in the output files.
+
+Against the top lists the search keeps an archive of them, and works out the mix of them that is
+hardest to beat (if each player picked the best answer to the other, they would end up with this mix).
+New lists are made to beat that mix.
 
 One round:
 1. A model of all games so far says what each unit, loadout and trait of a list (how many units,
@@ -34,7 +47,8 @@ A search like this can get stuck on the first good kind of list. Against that:
   is offered loadouts that were never tried. What each weapon and upgrade is worth is learned from
   all loadouts of the unit that have it, so most of the millions need not be played.
 - When two hunts in a row find nothing, more of each round goes to expeditions and random lists.
-- --rivals adds the top lists of other searches (<output>_top_lists.txt) to the archive. Several
+- --rivals adds the top lists of other searches (<output>_top_lists.txt) to the archive, or without
+  an archive to the lists tried. Several
   searches with other seeds, and then one that gets all their top lists, is the best protection.
 
 At the end there is a knock-out between the best lists, with many new games against the mix. Writes
@@ -73,6 +87,10 @@ LOOK, NEW = 120, 6          # with --all-builds: untried loadouts looked at per 
 STALE = 2                   # hunts without a find before exploring more
 PROMISING = 8               # factions that get more tries
 DICE = 1500.0               # variance of one game's result (0, 50, 100) against a given opponent
+LEAD = 22.0                 # with --aim margin a game's result is 50 and this much per objective held more: as much luck as in wins
+EXTRA = 24                  # with --aim minimum: more opponents on the panel, from the match-ups below the minimum
+AGAINST = dict(top="the top lists", factions="the best list of every faction", random="random lists")
+AIMS = ("wins", "minimum", "margin")
 
 # What the model knows about a list besides its units.
 TRAITS = ("units", "Heroes in squads", "Heroes", "casters", "% of points with an Aura", "% of points in Ambush", "% of points in Scout",
@@ -179,7 +197,7 @@ class Builds:
     """All builds that fit a list, by number, with everything the search needs as arrays."""
 
     def __init__(self, books, lim):
-        self.lim, self.gear, self.all, self.warm = lim, False, [], None
+        self.lim, self.gear, self.all, self.warm, self.margin = lim, False, [], None, False
         found = [b for f in sorted(books) for b in books[f] if ba.fits_alone(b, lim)]
         self.factions = sorted({b["faction"] for b in found})
         self.units = sorted({(b["faction"], b["unit"]) for b in found})
@@ -224,9 +242,9 @@ class Builds:
             setattr(self, k, getattr(self, k)[:size])
         self.tokens = {t: n for t, n in self.tokens.items() if n < self.ends[-1]}
 
-    def use(self, more):
-        """New lists are drawn from the builds of the tables and these."""
-        ids = np.array(sorted(set(range(self.base)) | {i for i in more if i >= self.base}))
+    def use(self, more, tables=None):
+        """New lists are drawn from the builds of the tables (or only these of them) and `more`."""
+        ids = np.array(sorted(set(range(self.base) if tables is None else tables) | {i for i in more if i >= self.base}))
         self.pool = [ids[self.faction[ids] == f] for f in range(len(self.factions))]
         of_unit = np.bincount(self.unit[ids], minlength=len(self.units))
         self.even = -0.5 * np.log(np.maximum(1, of_unit)[self.unit])      # so that a unit with many loadouts isn't picked far more often
@@ -436,14 +454,18 @@ def draw(B, faction, liking, parents, tries, rnd, dice, banned=(), swap=False):
 
 # --- Games -------------------------------------------------------------------
 
-def play(exe, B, codes, foes, games, seed):
-    """Win % (draws count half) of every list (rows) against every opponent (columns)."""
+def play(exe, B, codes, foes, games, seed, wins=False):
+    """Result of every list (rows) against every opponent (columns): win % (draws count half), or with
+    --aim margin 50 and LEAD per objective ahead. `wins`: win % whatever the aim."""
+    margin = B.margin and not wins
     texts = [text_list(B, c, str(n)) for n, c in enumerate(codes)] + [text_list(B, c, f"foe {n}") for n, c in enumerate(foes)]
     out = np.zeros((len(codes), len(foes)))
     pairs = [(a, len(codes) + b) for a in range(len(codes)) for b in range(len(foes))]
     for start in range(0, len(pairs), 24000):
-        for r in ag.play(exe, texts, pairs[start:start + 24000], games, seed + start // 24000)[0]:
-            out[int(r[0]), int(r[1]) - len(codes)] = 100 * (r[3] + r[5] / 2) / r[2]
+        for r in ag.play(exe, texts, pairs[start:start + 24000], games, seed + start // 24000,
+                         options=["--tie-points"] if margin else ())[0]:
+            out[int(r[0]), int(r[1]) - len(codes)] = (50 + LEAD * (r[6] - r[7] + r[10] / B.lim["points"]) if margin
+                                                      else 100 * (r[3] + r[5] / 2) / r[2])
     return out
 
 
@@ -598,6 +620,115 @@ def hunt(B, state, exe, args, seed):
     state["hunts"].append(found | dict(round=state["round"], archive=len(state["archive"])))
 
 
+def keep(B, state, every, codes, known):
+    """Of the builds after the first `known`, only those that are in a list get a number for good."""
+    used = sorted({i for c in codes for i, _ in c if i >= known})
+    number_of, builds = {i: known + n for n, i in enumerate(used)}, [B.all[i] for i in used]
+    B.drop(known)
+    B.add(builds)
+    state["extra"] += builds
+    every.known |= {(b["faction"], b["head"], b["weapons"]) for b in builds if b["copies"] == 1}
+    return [tuple((number_of.get(i, i), h) for i, h in c) for c in codes]
+
+
+def random_lists(B, state, every, counts, name):
+    """Random legal lists, `counts`: {faction: how many}. With --all-builds from all loadouts, otherwise from the tables."""
+    rnd, known, out = random.Random(name), len(B.all), []
+    dice = np.random.default_rng(rnd.getrandbits(64))
+    if every:
+        B.add(untried(B, every, list(counts), None, rnd, dice))
+        new = {int(u) for u in B.unit[known:]}
+        B.use(range(known, len(B.all)), [i for i in range(B.base) if int(B.unit[i]) not in new])
+    for f, count in counts.items():
+        some = {}
+        for _ in range(20):
+            if len(some) < count:
+                some |= draw(B, f, np.zeros(len(B.all)), [], 2 * count, rnd, dice)
+        out += list(some.values())[:count]
+    if every:
+        out = keep(B, state, every, out, known)
+        B.use(range(B.base, known))
+    return out
+
+
+def set_field(B, state, every, args, field, name):
+    """New opponents: one list of every faction, and with --aim minimum more of those that the best lists do badly against."""
+    pull, more = state.get("pull", {}), Counter()
+    total = sum(pull.values())
+    if total:
+        share = {f: EXTRA * x / total for f, x in pull.items()}
+        more = Counter({f: int(x) for f, x in share.items()})
+        for f in sorted(share, key=lambda f: (more[f] - share[f], f))[:EXTRA - sum(more.values())]:
+            more[f] += 1
+    more = {f: n for f, n in sorted(more.items()) if n}
+    if args.against == "random":
+        again = random_lists(B, state, every, more, name + " more") if more else []
+    else:
+        again = [c for c in field for _ in range(more.get(int(B.faction[c[0][0]]), 0))]
+    state["field"] = field
+    state["panels"].append(field + again)
+    empty = np.zeros((len(state["codes"]), 1))
+    state["played"], state["won"] = np.hstack([state["played"], empty]), np.hstack([state["won"], empty])
+
+
+def matchups(B, codes, foes, result, games, lists=False):
+    """The results by match-up: the faction of the opponents, or with `lists` every one of them.
+    Returns the match-ups, the results (lists x match-ups) and the games in each. A list against itself doesn't count."""
+    groups = defaultdict(list)
+    for n, c in enumerate(foes):
+        groups[key(c) if lists else int(B.faction[c[0][0]])].append(n)
+    by = np.full((len(codes), len(groups)), float("nan"))
+    for a, c in enumerate(codes):
+        for b, some in enumerate(groups.values()):
+            if some := [n for n in some if key(foes[n]) != key(c)]:
+                by[a, b] = result[a, some].mean()
+    return list(groups), by, games * np.array([len(v) for v in groups.values()])
+
+
+def standing(args, average, by, games):
+    """What the lists are ranked by: the average, but with --aim minimum a list with match-ups below it
+    (more than dice can explain) comes after all without, the one that misses it by least first."""
+    if args.aim != "minimum":
+        return average
+    short = np.nansum(np.maximum(0, args.minimum - 1.96 * np.sqrt(DICE / games) - by), axis=1)
+    return np.where(short > 0, -short, average)
+
+
+def renew(B, state, exe, args, every, seed):
+    """Without an archive: new opponents, and is there a better list than four rounds ago?"""
+    estimate, codes = Model(B, state).estimate(), state["codes"]
+    if args.against == "random":
+        field = random_lists(B, state, every, {f: 1 for f in range(len(B.factions))}, f"{seed} field")
+    else:
+        best = {int(f): codes[v[0]] for f, v in best_first(B, state, estimate).items()}
+        field = [best.get(int(B.faction[c[0][0]]), c) for c in state["field"]]
+    old = state.get("champion")
+    some = [codes[i] for i in different(B, codes, np.argsort(-estimate, kind="stable").tolist(), 12, 5)]
+    some = [old] * bool(old) + [c for c in some if not old or key(c) != key(old)]
+    games = share_of(args, 10)
+    result = play(exe, B, some, field, games, seed)
+    _, by, n = matchups(B, some, field, result, games)
+    order = np.argsort(-standing(args, result.mean(1), by, n), kind="stable").tolist()
+    some = [some[i] for i in sorted(order[:6] + [0] * (bool(old) and 0 not in order[:6]))]
+    again = play(exe, B, some, field, 4 * games, seed + 20)                   # new dice: the first ones chose
+    state["games"] += result.size * games + again.size * 4 * games
+    groups, by, n = matchups(B, some, field, again, 4 * games)
+    value, average = standing(args, again.mean(1), by, n), again.mean(1)
+    order = np.argsort(-value, kind="stable")
+    luck = math.sqrt(DICE / again.shape[1] / (4 * games))
+    top = int(order[0])
+    better = not old or value[top] > value[0] + 1.96 * math.sqrt(2) * luck
+    if better:
+        state["champion"] = some[top]
+    if args.aim == "minimum":
+        short = np.nan_to_num(np.maximum(0, args.minimum - by[order[:3]])).mean(0)
+        pull = state.get("pull", {})
+        state["pull"] = {f: x for f, now in zip(groups, short) if (x := 0.5 * pull.get(f, 0) + float(now)) > 0.5}
+    set_field(B, state, every, args, field, f"{seed} field")
+    state["hunts"].append(dict(best=float(average[top]), margin=1.96 * luck, faction=B.factions[B.faction[some[top][0][0]]], added=int(better),
+                               round=state["round"], archive=""))
+
+
 def starting_state(B, seed):
     """The first opponents: the best list of every faction by the duels alone."""
     rnd, panel = random.Random(f"{seed} panel"), []
@@ -693,16 +824,13 @@ def one_round(B, state, exe, args, searched, every=None):
             known |= {key(c) for c in picked}
             new += [(lane, c) for c in picked]
         new, lanes = [c for _, c in new], [lane for lane, _ in new]
-    if len(B.all) > known_builds:                         # only the new loadouts that are in a list get a number for good
-        used = sorted({i for c in new for i, _ in c if i >= known_builds})
-        number_of, builds = {i: known_builds + n for n, i in enumerate(used)}, [B.all[i] for i in used]
-        new = [tuple((number_of.get(i, i), h) for i, h in c) for c in new]
-        B.drop(known_builds)
-        B.add(builds)
+    if len(B.all) > known_builds:
+        new = keep(B, state, every, new, known_builds)
         B.use(range(known_builds, len(B.all)))
-        state["extra"] += builds
-        every.known |= {(b["faction"], b["head"], b["weapons"]) for b in builds if b["copies"] == 1}
     lane_of = {key(c): int(B.faction[c[0][0]]) for lane, c in zip(lanes, new) if lane == "expedition"}
+    if args.against != "top":                             # the lists of other searches are tried like the new ones
+        known = set(state["index"]) | {key(c) for c in new}
+        new += list({key(c): c for c in state.pop("rivals", []) if key(c) not in known}.values())
     # 2. Half of the panel first, then the better half of the lists plays the rest
     order = list(range(len(panel)))
     rnd.shuffle(order)
@@ -753,9 +881,11 @@ def one_round(B, state, exe, args, searched, every=None):
     names = Counter(B.factions[B.faction[c[0][0]]] for c in ten)
     state["round"] = number
     state["history"].append(dict(round=number, panel=len(state["panels"]), lists=len(state["codes"]), games=state["games"], top="archive" in state,
-                                 leaders=check.mean(), factions=", ".join(f"{n} {f}" for f, n in names.most_common()), exploring=stale))
+                                 leaders=check.mean(), against=args.against, factions=", ".join(f"{n} {f}" for f, n in names.most_common()), exploring=stale))
     if number % HUNT == 0:
-        if "archive" in state:
+        if args.against != "top":
+            renew(B, state, exe, args, every, seed + 600)
+        elif "archive" in state:
             hunt(B, state, exe, args, seed + 600)
         else:
             open_archive(B, state, exe, args, seed + 600)
@@ -793,7 +923,12 @@ def new_expedition(B, state, leaders, number, rnd):
 
 # --- Reports -----------------------------------------------------------------
 
-def final(B, state, exe, args):
+def shown(args, x, digits=1):
+    """A result as the reports give it: win %, or with --aim margin objectives ahead."""
+    return f"{(x - 50) / LEAD:+.2f}" if args.aim == "margin" else f"{x:.{digits}f}"
+
+
+def final(B, state, exe, args, every=None):
     """New games for the best list of every faction and the leaders, and the tables."""
     model = Model(B, state)
     if not state["played"][:, -1].any():                  # the panel has just changed: go by the last one
@@ -806,21 +941,31 @@ def final(B, state, exe, args):
     panel = state["panels"][-1]
     seed = args.seed * 1_000_000 + 900_000_000 + state["round"] * 1000
     # 1. A knock-out against the mix: with every step fewer lists and more games, and only the last step counts
-    near = [codes[i] for i in different(B, codes, order, 12, 5)] + [top[i] for i in (np.argsort(-against_mix(state), kind="stable")[:16] if top else ())]
+    near = [codes[i] for i in different(B, codes, order, 12 if top else 20, 5)] + [c for c in (state.get("champion"),) if c]
+    near += [top[i] for i in (np.argsort(-against_mix(state), kind="stable")[:16] if top else ())]
     left = list({key(c): c for c in near}.values())
+    versus_field = args.against != "top"
+    if versus_field:
+        panel = state["field"]
+        if args.against == "random":                      # lists that none of them has met
+            panel = random_lists(B, state, every, {f: 2 for f in range(len(B.factions))}, f"{seed} field")
     print(f"Knock-out between the {len(left)} best lists", flush=True)
-    mixed = {}                                            # {list: (win % against the mix, margin)} from its last step
-    for step, (keep, many) in enumerate(((10, 10), (4, 40), (0, 160))):
-        many = share_of(args, many)
-        result = play(exe, B, left, panel, many, seed + 100 * step).mean(1)
-        for c, x in zip(left, result):
-            mixed[key(c)] = (float(x), 196 * math.sqrt(DICE / 1e4 / (many * len(panel))))
-        left = [left[i] for i in np.argsort(-result, kind="stable")[:keep]]
+    mixed = {}                                            # {list: (result, margin, standing, by match-up, match-ups clearly below the minimum)} from its last step
+    for step, (most, many) in enumerate(((10, 10), (4, 40), (0, 320 if args.aim == "minimum" else 160))):
+        many = share_of(args, many / (2 if args.against == "random" else 1))
+        result = play(exe, B, left, panel, many, seed + 100 * step)
+        meet, by, n = matchups(B, left, panel, result, many, not versus_field)
+        result = result.mean(1)
+        value = standing(args, result, by, n)
+        under = (by < args.minimum - 1.96 * np.sqrt(DICE / n)).sum(1)
+        for c, x, v, each, u in zip(left, result, value, by, under):
+            mixed[key(c)] = (float(x), 196 * math.sqrt(DICE / 1e4 / (many * len(panel))), float(v), each, int(u))
+        left = [left[i] for i in np.argsort(-value, kind="stable")[:most]]
         if step == 0:
             ten = left
         elif step == 1:
             four = {key(c) for c in left}
-    ten = sorted(ten, key=lambda c: (key(c) not in four, -mixed[key(c)][0]))
+    ten = sorted(ten, key=lambda c: (key(c) not in four, -mixed[key(c)][2]))
     # 2. They and the best of every faction against an average field
     chosen = ten + [c for some in groups.values() for c in (codes[some[0]],) if key(c) not in {key(t) for t in ten}]
     faced = {key(c) for p in state["panels"] for c in p} | {key(c) for c in chosen}
@@ -839,7 +984,7 @@ def final(B, state, exe, args):
     lists = chosen
     games = 8 if len(judges) >= 40 else 8 * math.ceil(40 / len(judges))
     print(f"Average field: {len(lists)} lists against {len(judges)} that were never on the panel", flush=True)
-    result = play(exe, B, lists, judges, games, seed + 300)
+    result = play(exe, B, lists, judges, games, seed + 300, wins=True)
     win = result.mean(1)
     # The opponents of one faction resemble each other: redraw whole factions for the margin
     of = np.array([B.faction[c[0][0]] for c in judges])
@@ -848,7 +993,7 @@ def final(B, state, exe, args):
     order = [*range(len(ten)), *sorted(range(len(ten), len(lists)), key=lambda n: -win[n])]
     # 3. The ten against the archive, one by one
     foes = [top[i] for i in np.argsort(-state["mix"], kind="stable")[:20]] if top else ten
-    versus = play(exe, B, ten, foes, share_of(args, 100), seed + 500)
+    versus = None if versus_field else play(exe, B, ten, foes, share_of(args, 100), seed + 500)
     names, rows, numbers = {}, [], Counter()
     traits = B.traits(lists)
 
@@ -859,21 +1004,25 @@ def final(B, state, exe, args):
     for n in order:
         names[key(lists[n])] = name = name_of(lists[n])
         m, worst = mixed.get(key(lists[n])), ["", ""]
-        if n < len(ten):
+        if versus_field and m and not np.isnan(m[3]).all():
+            at = int(np.nanargmin(m[3]))
+            worst = [shown(args, m[3][at], 0), B.factions[meet[at]]]
+        elif n < len(ten) and not versus_field:
             others = [b for b in range(len(foes)) if key(foes[b]) != key(lists[n])]
-            worst = [f"{min(versus[n, others]):.0f}", min(others, key=lambda b: versus[n, b])] if others else worst
+            worst = [shown(args, min(versus[n, others]), 0), min(others, key=lambda b: versus[n, b])] if others else worst
         played = int(state["played"][state["index"][key(lists[n])]].sum()) if key(lists[n]) in state["index"] else 0
-        rows.append([name, B.factions[B.faction[lists[n][0][0]]], *([f"{m[0]:.1f}", f"{m[1]:.1f}"] if m else ["", ""]), f"{win[n]:.1f}", f"{margin[n]:.1f}",
-                     *worst, played] + [f"{x:.1f}" for x in traits[n]] + [sum(i >= B.base for i, _ in lists[n])])
+        rows.append([name, B.factions[B.faction[lists[n][0][0]]], *([shown(args, m[0]), f"{m[1] / LEAD:.2f}" if args.aim == "margin" else f"{m[1]:.1f}"] if m else ["", ""]), f"{win[n]:.1f}", f"{margin[n]:.1f}",
+                     *worst, *([m[4] if m else ""] if args.aim == "minimum" else []), played] + [f"{x:.1f}" for x in traits[n]] + [sum(i >= B.base for i, _ in lists[n])])
     for c in top:
         if key(c) not in names:
             names[key(c)] = name_of(c)
     for row in rows:
-        if row[7] != "":
+        if row[7] != "" and not versus_field:
             row[7] = names[key(foes[row[7]])]
-    out = args.output
-    ag.write_csv(f"{out}_lists.csv", ["list", "faction", "win % against the top lists", "+- (dice)", "win % against an average field", "+- (other factions)",
-                                      "win % in its worst match-up", "worst match-up", "games in the search"]
+    out, what = args.output, "objectives ahead" if args.aim == "margin" else "win %"
+    ag.write_csv(f"{out}_lists.csv", ["list", "faction", f"{what} against {AGAINST[args.against]}", "+- (dice)", "win % against an average field", "+- (other factions)",
+                                      f"{what} in its worst match-up", "worst match-up"]
+                 + [f"match-ups clearly under {args.minimum:g}%"] * (args.aim == "minimum") + ["games in the search"]
                  + list(TRAITS) + ["loadouts from outside the tables"], rows)
     if top:
         with open(f"{out}_top_lists.txt", "w", encoding="utf-8") as f:
@@ -882,28 +1031,38 @@ def final(B, state, exe, args):
     with open(f"{out}_lists.txt", "w", encoding="utf-8") as f:
         for n in order:
             write_list(f, B, lists[n], names[key(lists[n])])
-    ag.write_csv(f"{out}_matchups.csv", ["win % of the row against", "share of the mix %"] + [names[key(c)] for c in ten],
-                 [[names[key(c)], f"{100 * state['mix'][[key(t) for t in top].index(key(c))]:.0f}" if top else ""]
-                  + ["" if key(t) == key(c) else f"{100 - versus[a, b]:.0f}" for a, t in enumerate(ten)] for b, c in enumerate(foes)])
+    if versus_field:
+        ag.write_csv(f"{out}_matchups.csv", [f"{what} against {'random lists' if args.against == 'random' else 'the best list'} of"] + [names[key(c)] for c in ten],
+                     [[B.factions[f]] + ["" if np.isnan(x := mixed[key(t)][3][b]) else shown(args, x, 0) for t in ten] for b, f in enumerate(meet)])
+    else:
+        ag.write_csv(f"{out}_matchups.csv", [f"{what} of the row against", "share of the mix %"] + [names[key(c)] for c in ten],
+                     [[names[key(c)], f"{100 * state['mix'][[key(t) for t in top].index(key(c))]:.0f}" if top else ""]
+                      + ["" if key(t) == key(c) else shown(args, 100 - versus[a, b], 0) for a, t in enumerate(ten)] for b, c in enumerate(foes)])
     # The shape: the best list of each faction against random ones of it, and what the model says a step is worth
     pairs = [(state["random_traits"][f], B.traits([codes[some[0]]])[0]) for f, some in groups.items() if f in state["random_traits"]]
     before, after = np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs])
     effect = model.x[-2 * len(TRAITS):-len(TRAITS)]
     ag.write_csv(f"{out}_shape.csv", ["trait", "random list", "best list", "factions where it went up", "factions where it went down",
-                                      "one step", "win % added per step, units being equal"],
+                                      "one step", f"{what} added per step, units being equal"],
                  [[t, f"{before[:, n].mean():.2f}", f"{after[:, n].mean():.2f}", int((after[:, n] > before[:, n] + 1e-9).sum()),
-                   int((after[:, n] < before[:, n] - 1e-9).sum()), f"{state['spread'][n]:.2f}", f"{effect[n]:+.2f}"] for n, t in enumerate(TRAITS)])
+                   int((after[:, n] < before[:, n] - 1e-9).sum()), f"{state['spread'][n]:.2f}", f"{effect[n] / (LEAD if args.aim == 'margin' else 1):+.2f}"] for n, t in enumerate(TRAITS)])
     hunts = {h["round"]: h for h in state["hunts"]}
-    ag.write_csv(f"{out}_rounds.csv", ["round", "lists tried so far", "games so far", "win % of the ten best", "against", "their factions", "explored more",
-                                       "hunt: best new list against the mix, win %", "+-", "its faction", "lists that joined the archive", "lists in the archive"],
-                 [[h["round"], h["lists"], h["games"], f"{h['leaders']:.1f}", "the mix" if h.get("top") else "the first opponents", h["factions"],
+    ag.write_csv(f"{out}_rounds.csv", ["round", "lists tried so far", "games so far", f"{what} of the ten best", "against", "their factions", "explored more",
+                                       f"hunt: best new list against the mix, {what}" if not versus_field else f"check: best list, {what}", "+-", "its faction", "lists that joined the archive" if not versus_field else "better than the last check (1: yes)", "lists in the archive"],
+                 [[h["round"], h["lists"], h["games"], shown(args, h["leaders"]), AGAINST[h["against"]] if versus_field else "the mix" if h.get("top") else "the first opponents", h["factions"],
                    "yes" if h["exploring"] else ""]
-                  + ([f"{x['best']:.1f}", f"{x['margin']:.1f}", x["faction"], x["added"], x["archive"]] if (x := hunts.get(h["round"])) else [""] * 5)
+                  + ([shown(args, x["best"]), f"{x['margin'] / LEAD:.2f}" if args.aim == "margin" else f"{x['margin']:.1f}", x["faction"], x["added"], x["archive"]] if (x := hunts.get(h["round"])) else [""] * 5)
                   for h in state["history"]])
-    print("\nBest lists:  win % against the top lists | against an average field | in the worst match-up")
+    print(f"\nBest lists:  {what} against {AGAINST[args.against]} | win % against an average field | {what} in the worst match-up"
+          + f" | match-ups clearly under {args.minimum:g}%" * (args.aim == "minimum"))
     for row in rows[:len(ten)]:
-        print(f"  {row[2]:>5} +-{row[3]} | {row[4]:>5} | {row[6]:>3}  {row[0]}  (worst: {row[7]})")
+        print(f"  {row[2]:>5} +-{row[3]} | {row[4]:>5} | {row[6]:>3}{f' | {row[8]:>2}' if args.aim == 'minimum' else ''}  {row[0]}  (worst: {row[7]})")
+    if args.aim == "minimum" and not any(mixed[key(c)][2] >= 0 for c in ten):
+        print(f"None of them reaches {args.minimum:g}% in every match-up. The first ones miss it by least.")
     if len(state["hunts"]) >= STALE and not any(h["added"] for h in state["hunts"][-STALE:]):
+        if versus_field:
+            print(f"The last {STALE} checks found no better list: this search is probably done. To be surer, start others with other seeds and output names.")
+            return
         print(f"The last {STALE} hunts found no list that beats the mix: this search is probably done. To be surer, start others with other seeds "
               "and output names, and give their _top_lists.txt files to this one (--rivals).")
 
@@ -958,6 +1117,7 @@ def search(args):
     exe, lim = ag.find_program(args.bin), ba.limits(args.size)
     books = ba.read_builds(args.builds, lim)
     B = Builds(books, lim)
+    B.margin = args.aim == "margin"
     unknown = [f for f in args.faction or () if f not in B.factions]
     if unknown:
         sys.exit(f"No builds for {', '.join(unknown)}. Factions: {', '.join(B.factions)}")
@@ -983,17 +1143,27 @@ def search(args):
     if every:
         print(f"Any of {sum(map(len, every.at.values())):,} legal loadouts may be used", flush=True)
     state.setdefault("hunts", [])
+    if args.against != "top" and "field" not in state:    # a new search: its first opponents
+        field = state["panels"].pop()
+        state["played"], state["won"] = np.zeros((0, 0)), np.zeros((0, 0))
+        if args.against == "random":
+            B.gear = bool(every)
+            field = state["first"] = random_lists(B, state, every, {f: 1 for f in range(len(B.factions))}, f"{args.seed} field")
+        set_field(B, state, every, args, field, f"{args.seed} field")
     checks = args.seed * 1_000_000 + 800_000_000 + state["round"] * 1000
     if args.rivals:
         rivals = read_rivals(B, state, args.rivals)
         B.use(range(B.base, len(B.all)))
-        if "archive" in state:
+        if args.against != "top":
+            state["rivals"] = state.get("rivals", []) + rivals
+            print(f"{len(rivals)} lists of other searches will be tried", flush=True)
+        elif "archive" in state:
             new = enroll(B, state, exe, rivals, share_of(args, 40), checks)
             print(f"{new} lists of other searches joined the archive", flush=True)
         else:
             state["rivals"] = state.get("rivals", []) + rivals
     B.gear = bool(every or state["extra"])
-    if state["round"] >= HUNT and "archive" not in state:  # a search from before there was an archive
+    if args.against == "top" and state["round"] >= HUNT and "archive" not in state:  # a search from before there was an archive
         print("Making an archive of the top lists so far", flush=True)
         open_archive(B, state, exe, args, checks + 500)
     began, last = time.time(), state["round"] + args.rounds
@@ -1002,27 +1172,38 @@ def search(args):
         save(state, path)
         h = state["history"][-1]
         left = (time.time() - began) / n * (args.rounds - n) / 60
-        print(f"Round {h['round']} of {last}: ten best lists win {h['leaders']:.1f}% against {'the mix of top lists' if h['top'] else 'the first opponents'} "
+        print(f"Round {h['round']} of {last}: ten best lists {'are' if args.aim == 'margin' else 'win'} {shown(args, h['leaders'])}{' objectives ahead' if args.aim == 'margin' else '%'} "
+              f"against {AGAINST[args.against] if args.against != 'top' else 'the mix of top lists' if h['top'] else 'the first opponents'} "
               f"({h['factions']}); {h['lists']:,} lists tried{', exploring more' if h['exploring'] else ''}; about {left:.0f} minutes left", flush=True)
         if state["hunts"] and state["hunts"][-1]["round"] == h["round"]:
             x = state["hunts"][-1]
-            print(f"  Hunt: the best new list ({x['faction']}) wins {x['best']:.1f}% +-{x['margin']:.1f} against the mix; {x['added']} lists joined the archive, "
-                  f"now {x['archive']}", flush=True)
+            score = (f"is {shown(args, x['best'])} +-{x['margin'] / LEAD:.2f} objectives ahead" if args.aim == "margin"
+                     else f"wins {x['best']:.1f}% +-{x['margin']:.1f}")
+            if args.against == "top":
+                print(f"  Hunt: the best new list ({x['faction']}) {score} against the mix; {x['added']} lists joined the archive, now {x['archive']}", flush=True)
+            else:
+                print(f"  Check: the best list ({x['faction']}) {score} against {AGAINST[args.against]}, "
+                      f"{'the first check' if len(state['hunts']) == 1 else 'better than the last one' if x['added'] else 'no better than the last one'}", flush=True)
     if state["codes"]:
-        final(B, state, exe, args)
-        print(f"Wrote {args.output}_lists.txt, _lists.csv, _top_lists.txt, _matchups.csv, _shape.csv and _rounds.csv. "
-              "Start it again with the same output name to add rounds.\n", flush=True)
+        final(B, state, exe, args, every)
+        print(f"Wrote {args.output}_lists.txt, _lists.csv, {'_top_lists.txt, ' if args.against == 'top' else ''}_matchups.csv, _shape.csv and _rounds.csv. "
+              "Start it again with the same choices and output name to add rounds.\n", flush=True)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("builds", nargs="+", help=".finalists.tsv tables: finalists and panel")
     ap.add_argument("-o", "--output", default="search", help="prefix of the result files; the same one goes on with that search")
+    ap.add_argument("--against", choices=list(AGAINST), default="top", help="who the lists play: the other top lists (default), the best list of every faction, or random legal lists")
+    ap.add_argument("--aim", choices=AIMS, default="wins", help="what counts: the win rate (default), the win rate with a --minimum in every match-up, or the margin: "
+                                                                  "objectives held more than the enemy, and points destroyed where that is a tie")
+    ap.add_argument("--minimum", type=float, default=50, help="for --aim minimum: win %% that a list should have in every match-up (default 50). It may differ between runs")
     ap.add_argument("-p", "--points", type=ba.point_sizes, default=[2000], help="points per army, default 2000; 2000,4000 does both, one after the other")
     ap.add_argument("-r", "--rounds", type=int, default=10, help="rounds to play now, on top of those already played (default 10; 0: only the final check)")
     ap.add_argument("-f", "--faction", action="append", help="new lists only for this faction (repeat for more); the others stay as opponents")
     ap.add_argument("--all-builds", metavar="FILE", help="the .reduced.json file with all legal loadouts: units may use any of them, not only those in the tables")
-    ap.add_argument("--rivals", action="append", metavar="FILE", help="lists to beat, for example <output>_top_lists.txt of another search (repeat for more)")
+    ap.add_argument("--rivals", action="append", metavar="FILE", help="lists to beat, for example <output>_top_lists.txt of another search (repeat for more). "
+                                                                          "Without --against top: strong lists to start from")
     ap.add_argument("--even", action="store_true", help="the same number of new lists for every faction, instead of more for the strong ones")
     ap.add_argument("--lists", type=int, default=1200, help="new lists per round (default 1200)")
     ap.add_argument("--fresh", action="store_true", help="start over instead of going on")
@@ -1032,7 +1213,9 @@ def main():
     args = ap.parse_args()
     if args.rounds < 0 or args.lists < 10 or args.seed < 0:
         ap.error("--rounds and --seed can't be negative, and --lists must be at least 10")
-    output = args.output
+    if not 0 <= args.minimum <= 100:
+        ap.error("--minimum is a win rate from 0 to 100")
+    output = args.output + (f"_{args.against}_{args.aim}" if (args.against, args.aim) != ("top", "wins") else "")
     for args.size in args.points:
         args.output = f"{output}_{args.size}" if len(args.points) > 1 else output
         search(args)
