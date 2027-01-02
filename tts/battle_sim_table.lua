@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2027-01-02a"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2027-01-02b"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -719,8 +719,9 @@ function show_act(m)
                 waiting = waiting + 1
             end
         end
-        -- A Shaken unit can only stand still to recover: say so, as nothing else is asked.
-        if shaken then UI.setValue("bs_card_action", "is Shaken: it spends this activation recovering") end
+        -- A Shaken unit can only stand still to recover: say so, as nothing else is asked. Aircraft still move.
+        if shaken then UI.setValue("bs_card_action", "is Shaken: it spends this activation recovering" ..
+            (units[m.unit] and units[m.unit].aircraft and ", but still flies on" or "")) end
         -- The AI going several times in a row looks like skipped turns unless the reason is told.
         if not mine and waiting == 0 and shown.alone ~= state.round then
             shown.alone = state.round
@@ -898,6 +899,7 @@ function ask(m)
     UI.setAttribute("bs_no", "active", yes_no and "true" or "false")
     UI.setAttribute("bs_none", "active", (m.what == "targets" or optional) and "true" or "false")
     UI.setAttribute("bs_none", "text", NONE_LABEL[m.what] or "No shooting")
+    for _, other in ipairs({"bs_hold", "bs_rush", "bs_charge"}) do UI.setAttribute(other, "active", m.aircraft and "false" or "true") end
     UI.setAttribute("bs_stay", "active", (m.what == "order" and m.carried) and "true" or "false")
     UI.setAttribute("bs_cast", "active", (m.what == "order" and m.cast) and "true" or "false")
     UI.setAttribute("bs_board", "active", (m.what == "order" and m.board and #m.board > 0) and "true" or "false")
@@ -919,7 +921,8 @@ function ask(m)
         end
         highlight(m.units, {0.3, 0.6, 1})
     elseif m.what == "order" then
-        show_prompt(unit_name(m.unit) .. ": pick an action. Advance " .. m.reach[1] .. '", Rush ' .. m.reach[2] .. '", Charge ' .. m.reach[3] .. '".')
+        if m.aircraft then show_prompt(unit_name(m.unit) .. ": Aircraft may only Advance, in a straight line of up to " .. m.reach[1] .. '" over everything. Press Advance.')
+        else show_prompt(unit_name(m.unit) .. ": pick an action. Advance " .. m.reach[1] .. '", Rush ' .. m.reach[2] .. '", Charge ' .. m.reach[3] .. '".') end
         highlight({m.unit}, {1, 1, 0.3})
     elseif m.what == "targets" then
         local names = {}

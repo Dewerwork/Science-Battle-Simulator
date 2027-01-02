@@ -268,6 +268,8 @@ local function player()
         local x, y = 6 + 9 * ((tries - 1) % 8), 4 + 3 * ((tries - 1) // 8)
         onPlayerPing(nil, world(x, y), nil)
     elseif q.what == "order" then
+        assert((ui["bs_rush.active"] == "false") == (q.aircraft == true), "a Rush is offered to an Aircraft, or not to another unit")
+        if q.aircraft then print("aircraft: " .. tostring(ui["bs_prompt"])) end
         if q.carried and tries == 1 and bs_round() > 1 then
             bs_action(nil, nil, "bs_advance")
             onPlayerPing(nil, world(36, 24), nil)

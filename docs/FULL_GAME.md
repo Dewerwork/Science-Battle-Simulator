@@ -61,8 +61,8 @@ use any legal loadout; the tables are then only where the search starts. It can 
 a search that is already going. Every round, each unit gets a few loadouts that were never played,
 and a quarter of the new lists are strong lists with other loadouts. The model learns what each
 weapon and upgrade of a unit is worth, from all its loadouts that have it, so it can judge millions
-of loadouts after playing thousands. Units with Spawn or Split, which no table has because the duels
-leave them out, take part too.
+of loadouts after playing thousands. Aircraft and units with Spawn or Split, which no table has because
+the duels leave them out, take part too.
 
 `--rounds` is how many rounds to play now. With the same output name they are added to those
 already played, with the same result as playing all of them at once. A stopped run keeps its
@@ -300,6 +300,13 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   always stand next to the squad. In a unit with a joined Hero the rule works as long as a model that
   has it was alive before the last blow. New units cost nothing, so losing them counts as no points
   lost; what they destroy and hold counts for the unit that brought them.
+- **Aircraft** only Advance: in a straight line, with 30" added to their usual distance, over all units
+  and terrain, and they may stop anywhere on the table. They may move less, also 0", but never count as
+  holding. While Shaken they still make this move, do nothing else, and recover. They don't hold or contest
+  objectives and can't be charged. Weapons aimed at them have 12" less range and -1 to hit; weapons with
+  Unstoppable ignore both, and spells and rules that "pick" a unit are not affected. Aircraft
+  don't block sight or movement: other units see, move and charge through them, and may stand under them. They can't have a joined Hero.
+  They carry passengers as any transport does.
 - **Combined units** have both squads' special models. Two models with Caster(1) are two casters,
   each with its own tokens and its own try at every spell. Two Sergeants, Spell Accumulators, Spell
   Drains, Stealth Buffs, Tags or Targets each do their own part too. Those models are removed last.
@@ -310,7 +317,7 @@ Attacks, morale and spell effects use the duel engine, so a rule fix there count
 What only a full game knows (terrain, single models, picking targets) is switched on by
 `GameState::table` and leaves the duels as they were.
 
-Lists with Aircraft or a rule the simulator doesn't know are refused.
+Lists with a rule the simulator doesn't know are refused.
 
 ## The AI
 
@@ -345,7 +352,8 @@ the same list on both sides the real AI won 86% against it and lost 5%.
 - Special rules about distance ("over 9" away") measure between the two circles.
 - While comparing places to go, the AI estimates how much of a squad is in range and sight;
   the shot itself is worked out model by model.
-- Aircraft units are left out, as in the duels. The duels also leave out Spawn and Split.
+- The duels leave out Aircraft, Spawn and Split.
+- The AI only guesses what Crossing Strike of an Aircraft will do on the way.
 - The AI uses Spawn at the first chance, and doesn't save it for a better moment.
 
 ## army_battles

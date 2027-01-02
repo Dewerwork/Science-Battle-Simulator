@@ -92,7 +92,7 @@ are left have it.
 - Loadouts expanded before the Dec 22 2026 review gave one model's shield to the whole unit and
   left out Weapon Teams' Tough, and did not add up ratings. Import, run `opr_pipeline --fresh`
   and reduce again.
-- Aircraft are not simulated, and Spawn and Split only in full games. Loadouts with them parse but
+- Aircraft, Spawn and Split are only played in full games. Loadouts with them parse but
   the duels flag them as unrankable via `Unit::input_issue`.
 
 ## Tests

@@ -116,6 +116,7 @@ class StandIn:
             me = next(u for u in self.state["units"] if u["id"] == q["unit"])
             if q["carried"]:
                 return "stay" if self.state["round"] < 2 else ("advance 36 24", "hold", "stay")[min(tried, 2)]
+            assert not q.get("aircraft") or (q["reach"][0] >= 30 and q["reach"][1:] == [0, 0] and not q["free"] and not q["board"]), q
             if tried == 0 and q["cast"]:
                 return "cast"
             if tried == 0 and q["board"]:
@@ -337,7 +338,18 @@ def main():
                 break
         assert not missing, missing
 
-        # 7. The AI against itself with dice made here: the same seed gives the same game.
+        # 7. Aircraft: may only Advance, with its usual distance and 30" more; the setup says which units they are.
+        flying = tmp / "flying"
+        flying.mkdir()
+        write_armies(flying, "aircraft.txt")
+        seventh = StandIn(exe, flying, "--human", "a", "--dice", "outside", "--table", str(table), "--seed", "3", rolls=3000)
+        assert [u["id"] for u in seventh.setup["units"] if u.get("aircraft")] == [0, 2, 4]
+        assert seventh.play()["t"] == "end"
+        asked = [m for m in seventh.seen if m["t"] == "ask" and m["what"] == "order"]
+        assert asked and all((m["unit"] in (0, 2)) == (m.get("aircraft") is True) for m in asked)
+        assert any(m["t"] == "refused" and "only use Advance" in m["why"] for m in seventh.seen)
+
+        # 8. The AI against itself with dice made here: the same seed gives the same game.
         runs = [subprocess.run([str(exe), str(tmp / "units.txt"), str(tmp / "armies.txt"), "--seed", "9"],
                                capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL) for _ in range(2)]
         assert runs[0].returncode == 0 and runs[0].stdout == runs[1].stdout

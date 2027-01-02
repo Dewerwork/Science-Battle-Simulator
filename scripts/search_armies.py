@@ -130,7 +130,7 @@ def gear_of(b):
     return [(t, int(n or 1) / b["models"]) for n, t in weapons] + [(t, 1.0) for _, t in rules]
 
 
-NEW_UNITS = re.compile(r"\b(?:Spawn|Split)\(")             # rules that bring a new unit in the middle of a game
+NOT_IN_DUELS = re.compile(r"\b(?:Spawn|Split)\(|\| (?:[^|]*, )?Aircraft\b")      # rules only full games have
 
 
 class AllBuilds:
@@ -150,7 +150,7 @@ class AllBuilds:
                 if name != last:
                     last = name
                     key = (faction, json.loads(name.strip() + b'"'))
-                    if faction in B.factions and NEW_UNITS.search(line.decode("utf-8")):
+                    if faction in B.factions and NOT_IN_DUELS.search(line.decode("utf-8")):
                         B.meet(key)                       # the tables come from duels, which don't have these units
                     unit = B.number.get(key)
                 if unit is not None:

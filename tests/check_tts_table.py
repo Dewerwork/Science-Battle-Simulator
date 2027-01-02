@@ -38,6 +38,8 @@ def main():
     assert "Riders Bounding: roll 1 die, extra inches to move: " in ruled, ruled
     new = play(lua, exe, "new_units.txt")            # Spawn and Split: pieces for units that are in no list
     assert "spawn" in new and "split" in new and "new units: " in new and "No models found" not in new, new
+    jets = play(lua, exe, "aircraft.txt")
+    assert "Aircraft may only Advance, in a straight line of up to 36" in jets, jets
     return 0
 
 

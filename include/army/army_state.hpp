@@ -82,6 +82,8 @@ struct Fighter {
 
     bool out() const { return state.is_out_of_action(); }
     bool on_table() const { return !reserve && !scout && carrier < 0 && !out(); }
+    // In the way of sight and of other units. Those pass through and under Aircraft.
+    bool solid() const { return on_table() && !kit->aircraft; }
     f64 points() const { return kit->points; }
     f64 per_wound() const { return kit->points / kit->body.total_wounds(); }
     const ArmyUnit::TableRules& table_rules() const {
@@ -162,7 +164,7 @@ struct Fighter {
             if (alive[size_t(p)] && part(p).unit->has_rule(RuleId::Hero)) return part(p).unit;
         return nullptr;
     }
-    bool can_seize() const { return on_table() && !arrived && !state.is_shaken(); }
+    bool can_seize() const { return on_table() && !arrived && !state.is_shaken() && !kit->aircraft; }
 };
 
 class ArmyState {
@@ -254,7 +256,12 @@ public:
             f.rush = std::min(f.rush, f.part(p).rush);
             f.charge = std::min(f.charge, f.part(p).charge);
         }
-        f.flying = f.all_have(RuleId::Flying);
+        f.flying = f.kit->aircraft || f.all_have(RuleId::Flying);
+        if (f.kit->aircraft) {             // only Advances, and 30" further
+            f.advance += 30;
+            f.rush = f.advance;
+            f.charge = 0;
+        }
         f.strider = f.flying || f.all_have(RuleId::Strider);
         f.immobile = f.has(RuleId::Immobile);
         f.cumbersome = f.has(RuleId::Cumbersome);
@@ -278,7 +285,7 @@ public:
     }
     bool blocked_by_units(Point a, Point b, const Fighter& from, const Fighter& to) const {
         for (const auto& g : units)
-            if (&g != &from && &g != &to && g.on_table() && hides(g, a, b)) return true;
+            if (&g != &from && &g != &to && g.solid() && hides(g, a, b)) return true;
         return false;
     }
     // How many of three spots of the target (its middle and both flanks) can be seen.
@@ -313,7 +320,7 @@ public:
         for (const auto& t : table.terrain)
             if (t.has(Terrain::SIGHT) && wall_count < walls.size() && t.touched_by(from, g.at, wide)) walls[wall_count++] = &t;
         for (const auto& u : units)
-            if (&u != &f && &u != &g && u.on_table() && other_count < others.size() && segment_distance(from, g.at, u.at) < u.radius + wide) others[other_count++] = &u;
+            if (&u != &f && &u != &g && u.solid() && other_count < others.size() && segment_distance(from, g.at, u.at) < u.radius + wide) others[other_count++] = &u;
         const auto clear = [&](Point a, Point b) {
             for (size_t k = 0; k < wall_count; ++k) if (!walls[k]->contains(a) && !walls[k]->contains(b) && walls[k]->crossed_by(a, b)) return false;
             for (size_t k = 0; k < other_count; ++k) if (hides(*others[k], a, b)) return false;
@@ -403,10 +410,12 @@ public:
                       4 * bool(f.move_buffs & army_detail::RAPID_ADVANCE_BUFF));
     }
     static f64 rush_of(const Fighter& f) {
+        if (f.kit->aircraft) return 0;
         return cap(f, f.rush + 2 * (f.state.speed_spell + enhanced(f) + buffed(f)) + f.state.rush_spell + 4 * feat_ready(f) +
                       6 * bool(f.move_buffs & army_detail::RAPID_RUSH_BUFF));
     }
     static f64 charge_of(const Fighter& f, const Fighter& foe) {
+        if (f.kit->aircraft || foe.kit->aircraft) return 0;
         const int base = std::max(0, f.charge + 2 * (f.state.speed_spell + enhanced(f) + buffed(f)) + 4 * feat_ready(f) + 2 * f.all_have(RuleId::VersatileReachAura));
         return cap(f, slower(f, [&](const Unit& u) { return GameState::adjusted_range(base, true, u, foe.target_unit(), foe.state, &f.state); }));
     }
@@ -448,12 +457,14 @@ public:
         return toward(from, to, std::max(free, 6 + extra));
     }
     Point reach_toward(const Fighter& f, Point to, f64 amount, f64 extra = 0) const { return reach_toward(f, f.at, to, amount, extra); }
-    // Units end over 1" from every other unit, and never move through them.
+    // Units end over 1" from every other unit, and never move through them. Aircraft ignore
+    // all that, and nobody has to keep away from them.
     bool free_spot(const Fighter& f, Point p, int except = -1) const {
         if (p.x < f.base || p.y < f.base || p.x > Table::WIDTH - f.base || p.y > Table::DEPTH - f.base) return false;
+        if (f.kit->aircraft) return true;
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
-            if (&g == &f || int(j) == except || !g.on_table()) continue;
+            if (&g == &f || int(j) == except || !g.solid()) continue;
             const f64 need = f.radius + g.radius + 1, now = distance(f.at, g.at), then = distance(p, g.at);
             if (then < need && !(f.on_table() && then >= now)) return false;
         }
@@ -466,7 +477,7 @@ public:
         int first = -1;
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
-            if (&g == &f || int(j) == except || int(j) == f.carrier || !g.on_table()) continue;
+            if (&g == &f || int(j) == except || int(j) == f.carrier || !g.solid()) continue;
             const f64 need = std::min(f.base + g.radius + (charging ? 0 : 1), distance(a, g.at) - 1e-6);
             if (segment_distance(a, b, g.at) < need && (first < 0 || distance(a, g.at) < distance(a, units[size_t(first)].at))) first = int(j);
         }
@@ -567,7 +578,7 @@ public:
         if (p.x < f.base || p.y < f.base || p.x > Table::WIDTH - f.base || p.y > Table::DEPTH - f.base) return false;
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
-            if (&g != &f && int(j) != except && int(j) != also && g.on_table() && distance(p, g.at) < f.radius + g.radius - 0.25 * f.radius) return false;
+            if (&g != &f && int(j) != except && int(j) != also && g.solid() && distance(p, g.at) < f.radius + g.radius - 0.25 * f.radius) return false;
         }
         return true;
     }
@@ -587,7 +598,7 @@ public:
     // moved besides the charge.
     bool charge_way(size_t i, size_t foe, f64 extra, Way& way) const {
         const auto& f = units[i];
-        if (f.immobile || f.cumbersome) return false;
+        if (f.immobile || f.cumbersome || f.kit->aircraft || units[foe].kit->aircraft) return false;
         return contact_way(i, foe, charge_of(f, units[foe]) + extra, extra, teleport(f, false), true, way);
     }
     // Room it takes in a transport: 1 for each Tough(1) model or Hero, 3 for the others.
@@ -665,7 +676,7 @@ public:
     bool charge_from_transport(size_t i, size_t foe, Way& way) const {
         const auto& f = units[i];
         const auto& t = units[size_t(f.carrier)];
-        if (f.cumbersome) return false;
+        if (f.cumbersome || units[foe].kit->aircraft) return false;
         const f64 reach = exit_reach(f);
         for (const Point p : contacts(f, t.at, units[foe])) {
             if (distance(p, t.at) > reach || !fits(f, p, int(foe), f.carrier) || in_the_way(f, t.at, p, int(foe), true) >= 0) continue;

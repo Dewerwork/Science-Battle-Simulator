@@ -28,8 +28,6 @@ from build_armies import ONE_MODEL
 API = "https://army-forge.onepagerules.com/api"
 USER_AGENT = "science-battle-simulator-importer/1.0"
 GRIMDARK_FUTURE = "gf"
-# What the full game cannot play yet: such a unit stops the list.
-REFUSED = ("Aircraft",)
 # Rules that count model by model when only some models carry them (as src/pipeline/legal_loadouts.cpp).
 PER_MODEL = {"Impact", "Heavy Impact", "Vengeance", "Melee Slayer", "Fortified", "Precision Spotter", "Piercing Spotter"} | set(ONE_MODEL)
 
@@ -156,8 +154,7 @@ def convert_unit(halves):
     name = re.sub(r"[|\[\]\x1f\n]", " ", first["name"]).strip()
     head = f"{name} [{size}] Q{int(first['quality'])}+ D{int(first['defense'])}+ | {points}pts | {', '.join(rules)}"
     line = ", ".join((f"{count}x " if count > 1 else "") + text for text, count in weapons.items())
-    refused = sorted({r.split("(")[0] for r in plain + list(ratings)} & set(REFUSED))
-    return dict(head=head, weapons=line, points=points, name=name, size=size, book=first.get("armyId"), refused=refused,
+    return dict(head=head, weapons=line, points=points, name=name, size=size, book=first.get("armyId"),
                 hero=any(r.get("name") == "Hero" for r in first.get("rules") or []))
 
 
@@ -184,18 +181,15 @@ def convert(data, names=None):
             if u in group[1:] and u["selectionId"] in heroes:
                 heroes.setdefault(first, []).extend(heroes.pop(u["selectionId"]))
 
-    units, refused = [], []
+    units = []
     for u in order:
         made = [convert_unit(halves[u["selectionId"]]) | dict(joined=False)]
         made += [convert_unit([h]) | dict(joined=True) for h in heroes.get(u["selectionId"], [])]
         for m in made:
             m["faction"] = names.get(m["book"], "")
-            refused += [f"{m['name']} ({', '.join(m['refused'])})"] if m["refused"] else []
         units += made
     if not units:
         raise ListError("This list has no units.")
-    if refused:
-        raise ListError("These units cannot be played yet: " + "; ".join(refused) + ". Take them out of the list and share it again.")
 
     factions = [f for f in dict.fromkeys(u["faction"] for u in units) if f]
     for u in units:

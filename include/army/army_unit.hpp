@@ -50,6 +50,7 @@ struct ArmyUnit {
     // Things the duels have no use for, read from the loadout's text.
     int transport = 0;                    // spaces inside
     int size = 0;                         // spaces it takes, 0 if it can't be transported
+    bool aircraft = false;
     struct TableRules {
         u32 ignores_cover = 0, indirect = 0;                // bit per weapon index
         bool grounded_defense = false, grounded_evasion = false;
@@ -113,6 +114,18 @@ inline u8 take_move_buffs(LoadoutLines& lines) {
     for (const auto& r : items(rules_of(lines.header))) {
         const auto it = std::find(move_buffs.begin(), move_buffs.end(), without_count(r));
         if (it != move_buffs.end()) found = static_cast<u8>(found | 1u << (it - move_buffs.begin()));
+        else rest += (rest.empty() ? "" : ", ") + r;
+    }
+    if (found) lines.header = lines.header.substr(0, lines.header.rfind('|') + 1) + " " + rest;
+    return found;
+}
+
+// The duels have no place for Aircraft, so the parser refuses it. Here it is a flag of the unit.
+inline bool take_aircraft(LoadoutLines& lines) {
+    bool found = false;
+    std::string rest;
+    for (const auto& r : items(rules_of(lines.header))) {
+        if (without_count(r) == "Aircraft") found = true;
         else rest += (rest.empty() ? "" : ", ") + r;
     }
     if (found) lines.header = lines.header.substr(0, lines.header.rfind('|') + 1) + " " + rest;
@@ -219,6 +232,17 @@ namespace army_detail { inline void add_brought(ArmyUnit& out, const LoadoutLine
 // Builds the unit, optionally with a joined Hero.
 inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* hero) {
     using namespace army_detail;
+    for (const auto* lines : {&squad, hero}) {
+        if (!lines) continue;
+        LoadoutLines rest = *lines;
+        if (!take_aircraft(rest)) continue;
+        if (hero) throw std::runtime_error("Aircraft can't join a unit or be joined: " + lines->header);
+        ArmyUnit out = make_army_unit(rest);
+        out.aircraft = true;
+        out.size = 0;
+        out.id = hash(squad, hash(LoadoutLines{}, 14695981039346656037ull));
+        return out;
+    }
     ArmyUnit out;
     LoadoutLines own = hero ? with_auras_of(squad, *hero) : squad;
     const u8 squad_buffs = take_move_buffs(own);
