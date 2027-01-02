@@ -518,8 +518,6 @@ public:
         const auto go = [&](Point to) {
             Way way;
             if (!s_.way_toward(f, to, amount, extra[0], placing, false, way)) return;
-            // It may stop over other units, but there is nothing to gain from it.
-            if (!s_.apart(f, way.to) && distance(f.at, way.to) > 1e-6) return;
             f64 near = 1e9;
             for (const auto& g : s_.units) if (g.side != f.side && g.on_table()) near = std::min(near, ArmyState::gap(f, way.to, g, g.at));
             f64 v = position_value(i, way.to) - (near < 1e9 ? 0.1 * std::max(0.0, near - amount) : 0);     // not too far away to come back

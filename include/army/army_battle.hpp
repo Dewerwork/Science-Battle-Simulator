@@ -430,7 +430,7 @@ private:
             const f64 y = std::max(f.base, Table::uniform(guess(), f.base, Table::ZONE + forward - f.base));
             const Point p{Table::uniform(guess(), f.base, Table::WIDTH - f.base), s_.deploys_high(f) ? Table::DEPTH - y : y};
             f64 room = 1e9;
-            for (const auto& g : units()) if (&g != &f && g.on_table()) room = std::min(room, distance(p, g.at) - g.radius - f.radius);
+            for (const auto& g : units()) if (&g != &f && g.solid()) room = std::min(room, distance(p, g.at) - g.radius - f.radius);
             if (room > top) { top = room; best = p; }
         }
         return best;

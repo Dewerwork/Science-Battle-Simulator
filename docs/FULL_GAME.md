@@ -304,9 +304,9 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   and terrain, and they may stop anywhere on the table. They may move less, also 0", but never count as
   holding. While Shaken they still make this move, do nothing else, and recover. They don't hold or contest
   objectives and can't be charged. Weapons aimed at them have 12" less range and -1 to hit; weapons with
-  Unstoppable ignore both, and spells and rules that "pick" a unit are not affected. To the other
-  units an Aircraft is a unit like any other: it blocks sight, and they stay 1" away. It can't have a joined Hero.
-  It carries passengers as any transport does.
+  Unstoppable ignore both, and spells and rules that "pick" a unit are not affected. Aircraft
+  don't block sight or movement: other units see, move and charge through them, and may stand under them. They can't have a joined Hero.
+  They carry passengers as any transport does.
 - **Combined units** have both squads' special models. Two models with Caster(1) are two casters,
   each with its own tokens and its own try at every spell. Two Sergeants, Spell Accumulators, Spell
   Drains, Stealth Buffs, Tags or Targets each do their own part too. Those models are removed last.
@@ -353,7 +353,7 @@ the same list on both sides the real AI won 86% against it and lost 5%.
 - While comparing places to go, the AI estimates how much of a squad is in range and sight;
   the shot itself is worked out model by model.
 - The duels leave out Aircraft, Spawn and Split.
-- The AI never parks an Aircraft on top of another unit, and only guesses what Crossing Strike will do on the way.
+- The AI only guesses what Crossing Strike of an Aircraft will do on the way.
 - The AI uses Spawn at the first chance, and doesn't save it for a better moment.
 
 ## army_battles

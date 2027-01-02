@@ -82,6 +82,8 @@ struct Fighter {
 
     bool out() const { return state.is_out_of_action(); }
     bool on_table() const { return !reserve && !scout && carrier < 0 && !out(); }
+    // In the way of sight and of other units. Those pass through and under Aircraft.
+    bool solid() const { return on_table() && !kit->aircraft; }
     f64 points() const { return kit->points; }
     f64 per_wound() const { return kit->points / kit->body.total_wounds(); }
     const ArmyUnit::TableRules& table_rules() const {
@@ -283,7 +285,7 @@ public:
     }
     bool blocked_by_units(Point a, Point b, const Fighter& from, const Fighter& to) const {
         for (const auto& g : units)
-            if (&g != &from && &g != &to && g.on_table() && hides(g, a, b)) return true;
+            if (&g != &from && &g != &to && g.solid() && hides(g, a, b)) return true;
         return false;
     }
     // How many of three spots of the target (its middle and both flanks) can be seen.
@@ -318,7 +320,7 @@ public:
         for (const auto& t : table.terrain)
             if (t.has(Terrain::SIGHT) && wall_count < walls.size() && t.touched_by(from, g.at, wide)) walls[wall_count++] = &t;
         for (const auto& u : units)
-            if (&u != &f && &u != &g && u.on_table() && other_count < others.size() && segment_distance(from, g.at, u.at) < u.radius + wide) others[other_count++] = &u;
+            if (&u != &f && &u != &g && u.solid() && other_count < others.size() && segment_distance(from, g.at, u.at) < u.radius + wide) others[other_count++] = &u;
         const auto clear = [&](Point a, Point b) {
             for (size_t k = 0; k < wall_count; ++k) if (!walls[k]->contains(a) && !walls[k]->contains(b) && walls[k]->crossed_by(a, b)) return false;
             for (size_t k = 0; k < other_count; ++k) if (hides(*others[k], a, b)) return false;
@@ -456,15 +458,13 @@ public:
     }
     Point reach_toward(const Fighter& f, Point to, f64 amount, f64 extra = 0) const { return reach_toward(f, f.at, to, amount, extra); }
     // Units end over 1" from every other unit, and never move through them. Aircraft ignore
-    // all that, once they are on the table.
+    // all that, and nobody has to keep away from them.
     bool free_spot(const Fighter& f, Point p, int except = -1) const {
         if (p.x < f.base || p.y < f.base || p.x > Table::WIDTH - f.base || p.y > Table::DEPTH - f.base) return false;
-        return (f.kit->aircraft && f.on_table()) || apart(f, p, except);
-    }
-    bool apart(const Fighter& f, Point p, int except = -1) const {
+        if (f.kit->aircraft) return true;
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
-            if (&g == &f || int(j) == except || !g.on_table()) continue;
+            if (&g == &f || int(j) == except || !g.solid()) continue;
             const f64 need = f.radius + g.radius + 1, now = distance(f.at, g.at), then = distance(p, g.at);
             if (then < need && !(f.on_table() && then >= now)) return false;
         }
@@ -477,7 +477,7 @@ public:
         int first = -1;
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
-            if (&g == &f || int(j) == except || int(j) == f.carrier || !g.on_table()) continue;
+            if (&g == &f || int(j) == except || int(j) == f.carrier || !g.solid()) continue;
             const f64 need = std::min(f.base + g.radius + (charging ? 0 : 1), distance(a, g.at) - 1e-6);
             if (segment_distance(a, b, g.at) < need && (first < 0 || distance(a, g.at) < distance(a, units[size_t(first)].at))) first = int(j);
         }
@@ -578,7 +578,7 @@ public:
         if (p.x < f.base || p.y < f.base || p.x > Table::WIDTH - f.base || p.y > Table::DEPTH - f.base) return false;
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
-            if (&g != &f && int(j) != except && int(j) != also && g.on_table() && distance(p, g.at) < f.radius + g.radius - 0.25 * f.radius) return false;
+            if (&g != &f && int(j) != except && int(j) != also && g.solid() && distance(p, g.at) < f.radius + g.radius - 0.25 * f.radius) return false;
         }
         return true;
     }

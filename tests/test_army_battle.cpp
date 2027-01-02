@@ -1831,12 +1831,30 @@ struct ArmyScenarios {
         CHECK(me.said("Aircraft can't be charged") && me.orders.empty());
         game->players[1] = nullptr;
 
-        // The AI flies to where it can shoot, never Holds or Charges, and stops clear of other units.
+        // Nobody is in its way, and it is in nobody's: sight, moving, charging, and standing under it.
+        for (const bool flying : {true, false}) {
+            const auto big = unit(1, flying ? "Aircraft, Tough(12)" : "Tough(12)", "CCW (A1)");
+            set(army({squad, big}), army({squad}));
+            mine(0).at = {36, 10};
+            mine(1).at = {36, 16.5};
+            theirs().at = {36, 23};
+            CHECK(game->s_.sees(mine(0), theirs()) == flying);
+            CHECK(!game->s_.view(mine(0), mine(0).at, theirs()).hidden == flying);
+            CHECK(game->s_.can_move_to(mine(0), {36, 16.5}) == flying && game->s_.path_clear(mine(0), {36, 18}) == flying);
+            Way to;
+            CHECK(game->s_.charge_way(0, foe(), 0, to) && to.bent != flying);
+            mine(1).at = theirs().at;                                     // over the target
+            CHECK(!flying || game->s_.charge_way(0, foe(), 0, to));
+            mine(1).at = {-100, -100};
+            CHECK(game->s_.free_spot(mine(1), {36, 10}) == flying);
+        }
+
+        // The AI flies to where it can shoot, and never Holds or Charges.
         set(army({jet("12\" Gun (A6, AP(1))")}), army({squad, squad}));
         theirs(1).at = {40, 34};
         mine().at = {60, 4};
         auto plan = game->ai_[0].best_plan(0, {});
-        CHECK(plan.kind == Plan::ADVANCE && !plan.way.bent && game->s_.apart(mine(), plan.to) && distance(mine().at, plan.to) <= 36 + 1e-6);
+        CHECK(plan.kind == Plan::ADVANCE && !plan.way.bent && distance(mine().at, plan.to) <= 36 + 1e-6);
         CHECK(game->ai_[0].best_volley(0, plan.to, false).foe[0] >= 0);
         mine().state.become_shaken();
         plan = game->ai_[0].best_plan(0, {});
@@ -1851,8 +1869,9 @@ struct ArmyScenarios {
         set(army({jet("Bombs (A3, Blast(3), Crossing Strike)")}), army({squad}));
         mine().at = {10, 14};
         const int before = theirs().left;
-        for (int t = 0; t < 5; ++t) { mine().crossed = false; mine().at = {10, 14}; game->activate(0); }
-        CHECK(mine().crossed && theirs().left < before);
+        int passes = 0;
+        for (int t = 0; t < 5 && !theirs().out(); ++t) { mine().at = {10, 14}; game->activate(0); passes += mine().crossed; }
+        CHECK(passes > 0 && theirs().left < before);
     }
 
     // Whole games with Aircraft on both sides, one of them a transport.
