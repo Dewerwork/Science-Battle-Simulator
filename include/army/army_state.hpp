@@ -60,9 +60,12 @@ struct Fighter {
     bool fought = false;           // was in a melee in this activation
     bool idle = false;             // its latest activation was spent recovering from being Shaken
     bool returning = false, copy = false;   // Reinforcement
+    int from = -1;                 // the unit that brings it with Spawn or Split
+    bool unborn = false;           // and it hasn't yet
 
     // Depends on who is alive, see ArmyState::refresh.
     std::array<u8, 2> alive{};     // models left in each part
+    std::array<u8, 2> stood{};     // the same, but of a destroyed unit: before the blow that did it
     f64 radius = 1, base = 0.6;    // of the disc, and of the biggest model
     f64 grunt = 0.6;               // the base of a squad's models
     f64 width = 0.6;               // how far it reaches to each side when it bunches up to pass terrain
@@ -230,6 +233,7 @@ public:
         }
         f.state.caster_value = static_cast<u8>(level);
         if (!f.state.alive_count) return;
+        f.stood = f.alive;
         const f64 old_radius = f.radius, old_grunt = f.grunt;
         f.radius = f.state.alive_count == 1 ? f.base : 1.25 * std::sqrt(area);
         f.grunt = f.base;
@@ -687,6 +691,8 @@ public:
             for (size_t i = 0; i < units.size(); ++i)
                 if (units[i].side == owner[o] && units[i].can_seize() && at_objective(units[i], units[i].at, table.objectives[o])) holds[i] = true;
         }
+        for (size_t i = units.size(); i-- > 0;)          // what a unit brought holds for it; those come later in the list
+            if (holds[i] && units[i].from >= 0) holds[size_t(units[i].from)] = true;
         for (size_t i = 0; i < units.size(); ++i) units[i].held += holds[i];     // one round, however many it holds
     }
 

@@ -28,6 +28,8 @@
 //   {"t":"ask","what":"load"|"coordinate","unit":4,"units":[..]}, {..."redeploy"|"activate_again","side":0,"units":[..]}
 //                      answer: unit 3 | none
 //   {"t":"ask","what":"arrive"|"return"|"vanguard","unit":3}                 answer: at 30.5 6 | none
+//   {"t":"ask","what":"spawn"|"split","unit":12,"at":[30,20],"reach":[2.9,5.1]}   answer: at 33 24 | none
+//                      unit 12 is new; its middle goes that far from "at", in the direction of the answer
 //   {"t":"refused","why":".."}   the answer can't be done; the question is asked again
 //   {"t":"end"...}     the result
 // In place of an answer: "undo" (back to the start of the last activation),
@@ -339,9 +341,11 @@ struct Person : ArmyPlayer {
             answers.refuse("answer with: unit and its number, or none");
         }
     }
-    std::optional<Point> place(Place place, size_t unit) override {
-        const char* what = place == Place::ARRIVE ? "arrive" : place == Place::RETURN ? "return" : "vanguard";
-        const std::string q = "{\"t\":\"ask\",\"what\":" + quoted(what) + ",\"unit\":" + std::to_string(unit) + "}";
+    std::optional<Point> place(Place place, size_t unit, const Around& around) override {
+        const char* what = place == Place::ARRIVE ? "arrive" : place == Place::RETURN ? "return" : place == Place::VANGUARD ? "vanguard" : place == Place::SPAWN ? "spawn" : "split";
+        std::ostringstream at;
+        if (around.far > 0) at << ",\"at\":[" << around.middle.x << "," << around.middle.y << "],\"reach\":[" << around.near << "," << around.far << "]";
+        const std::string q = "{\"t\":\"ask\",\"what\":" + quoted(what) + ",\"unit\":" + std::to_string(unit) + at.str() + "}";
         for (;;) {
             const auto words = answers.ask(q);
             Point p;
@@ -421,14 +425,15 @@ std::string setup_json(const Table& table, const std::array<std::vector<ArmyUnit
     for (size_t k = 0; k < table.objectives.size(); ++k) out << (k ? "," : "") << "[" << table.objectives[k].x << "," << table.objectives[k].y << "]";
     out << "],\"units\":[";
     size_t id = 0;
-    for (int side : {0, 1})
-        for (const auto& u : armies[size_t(side)]) {
-            out << (id ? "," : "") << "{\"id\":" << id << ",\"side\":" << side << ",\"entry\":" << u.entry << ",\"hero_entry\":" << u.hero_entry
-                << ",\"name\":" << quoted(u.parts[0].unit->name.view());
-            if (u.part_count > 1) out << ",\"hero\":" << quoted(u.parts[1].unit->name.view());
-            out << ",\"models\":" << int(u.body.model_count) << ",\"wounds\":" << int(u.body.total_wounds()) << ",\"points\":" << u.points << "}";
-            ++id;
-        }
+    for (const auto& [kit, side, from] : army_slots(armies[0], armies[1])) {
+        const auto& u = *kit;
+        out << (id ? "," : "") << "{\"id\":" << id << ",\"side\":" << side << ",\"entry\":" << u.entry << ",\"hero_entry\":" << u.hero_entry
+            << ",\"name\":" << quoted(u.parts[0].unit->name.view());
+        if (u.part_count > 1) out << ",\"hero\":" << quoted(u.parts[1].unit->name.view());
+        if (from >= 0) out << ",\"from\":" << from;             // not there until that unit brings it with Spawn or Split
+        out << ",\"models\":" << int(u.body.model_count) << ",\"wounds\":" << int(u.body.total_wounds()) << ",\"points\":" << u.points << "}";
+        ++id;
+    }
     out << "]}";
     return out.str();
 }
@@ -439,12 +444,13 @@ std::string state_json(const ArmyState& s) {
     for (size_t i = 0; i < s.units.size(); ++i) {
         const auto& f = s.units[i];
         out << (i ? "," : "") << "{\"id\":" << i << ",\"where\":";
-        if (f.out()) out << "\"out\"";
+        if (f.unborn) out << "\"unborn\"";
+        else if (f.out()) out << "\"out\"";
         else if (f.carrier >= 0) out << "\"carried\",\"carrier\":" << f.carrier;
         else if (f.reserve) out << "\"reserve\"";
         else if (f.scout || (f.at.x == 0 && f.at.y == 0)) out << "\"waiting\"";      // not deployed yet
         else out << "\"table\",\"x\":" << f.at.x << ",\"y\":" << f.at.y << ",\"radius\":" << f.radius;
-        out << ",\"models\":" << int(f.state.alive_count) << ",\"wounds\":" << f.left << ",\"shaken\":" << yes(f.state.is_shaken())
+        out << ",\"models\":" << (f.unborn ? 0 : int(f.state.alive_count)) << ",\"wounds\":" << (f.unborn ? 0 : f.left) << ",\"shaken\":" << yes(f.state.is_shaken())
             << ",\"fatigued\":" << yes(f.state.is_fatigued) << ",\"done\":" << yes(f.done) << "}";
     }
     out << "]}";
@@ -486,6 +492,9 @@ int run(int argc, char** argv) {
         std::ifstream in(args[0]);
         for (std::string line; std::getline(in, line);)
             if (!line.empty() && line.find('\x1f') == std::string::npos) note_weapons(line);
+        const auto listed = weapon_profiles;
+        for (const auto& u : spawned_units) note_weapons(std::string(u.weapons));
+        for (const auto& [name, profile] : listed) weapon_profiles[name] = profile;
     }
     std::array<std::vector<ArmyUnit>, 2> armies;
     std::array<std::vector<std::string>, 2> headers;      // of every entry: the line with its rules
@@ -536,7 +545,7 @@ int run(int argc, char** argv) {
                 if (unit < 0) return std::string(rule);
                 const auto& kit = *battle.state().units[size_t(unit)].kit;
                 const auto& army = headers[size_t(battle.state().units[size_t(unit)].side)];
-                const std::string own = army[size_t(kit.entry)] + (kit.hero_entry >= 0 ? army[size_t(kit.hero_entry)] : "");
+                const std::string own = !kit.header.empty() ? kit.header : army[size_t(kit.entry)] + (kit.hero_entry >= 0 ? army[size_t(kit.hero_entry)] : "");
                 for (const auto& [name, other] : {std::pair{"Plaguebound", "Self-Repair"}, {"Steadfast", "Honor Code"}})
                     if (rule == name && own.find(name) == own.npos && own.find(other) != own.npos) return std::string(other);
                 return std::string(rule);

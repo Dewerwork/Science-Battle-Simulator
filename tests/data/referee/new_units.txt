@@ -1,0 +1,19 @@
+== Alien Hives, units that bring others
+Beast [1] Q4+ D2+ | 250pts | Tough(12), Spawn(Hive Swarms [3])
+18" spit (A6), claws (A4)
+Hunters [5] Q4+ D4+ | 130pts | Split(Lesser Change Horrors [5])
+5x claws (A2), 5x 24" spines (A3)
+Hunters [5] Q4+ D4+ | 130pts | Split(Changelings [10])
+5x claws (A2), 5x 24" spines (A3)
+Warriors [5] Q4+ D4+ | 130pts | Fearless
+5x claws (A2), 5x 24" spines (A3)
+Siren [1] Q3+ D4+ | 90pts | Hero, Spawn(Spores [5]), Tough(3)
+claws (A4)
+
+== Daemons of Change, units that bring others
+Horrors [5] Q4+ D4+ | 200pts | Split(Lesser Change Horrors [5])
+5x claws (A1), 5x 24" fire (A3, AP(1))
+Horrors [5] Q4+ D4+ | 200pts | Split(Lesser Change Horrors [5])
+5x claws (A1), 5x 24" fire (A3, AP(1))
+Engine [1] Q4+ D2+ | 250pts | Tough(12), Spawn(Lust Warriors [5])
+30" cannon (A3, AP(2), Deadly(3)), stomp (A4)

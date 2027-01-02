@@ -130,6 +130,9 @@ def gear_of(b):
     return [(t, int(n or 1) / b["models"]) for n, t in weapons] + [(t, 1.0) for _, t in rules]
 
 
+NEW_UNITS = re.compile(r"\b(?:Spawn|Split)\(")             # rules that bring a new unit in the middle of a game
+
+
 class AllBuilds:
     """Every legal loadout of the units, read from the file when needed: it is too big to keep."""
 
@@ -146,7 +149,10 @@ class AllBuilds:
                 name = line[:line.find(b" [")]
                 if name != last:
                     last = name
-                    unit = B.number.get((faction, json.loads(name.strip() + b'"'))) if faction else None
+                    key = (faction, json.loads(name.strip() + b'"'))
+                    if faction in B.factions and NEW_UNITS.search(line.decode("utf-8")):
+                        B.meet(key)                       # the tables come from duels, which don't have these units
+                    unit = B.number.get(key)
                 if unit is not None:
                     self.at[unit].append(at)
             elif line.lstrip().startswith(b'"name"'):
@@ -163,8 +169,6 @@ class AllBuilds:
             self.file.seek(int(at[n]))
             head, weapons = (json.loads(self.file.readline().strip().rstrip(b",")) for _ in range(2))
             faction, head = B.units[unit][0], ba.TAG.sub("", head)
-            if re.search(r"\b(?:Spawn|Split)\(", head):    # the game doesn't have these rules yet
-                continue
             if weapons and (faction, head, weapons) not in self.known and (b := ba.make_build(faction, head, weapons)):
                 out.append(b)
         return out
@@ -206,6 +210,12 @@ class Builds:
         self.add(found)
         self.base = len(found)                            # the builds of the tables; what comes later is from --all-builds
         self.use(())
+
+    def meet(self, unit):
+        """A unit that the tables don't have gets a number, after all others."""
+        if unit not in self.number:
+            self.number[unit] = len(self.units)
+            self.units.append(unit)
 
     def add(self, builds):
         """More builds, which get the next numbers."""
@@ -1132,6 +1142,8 @@ def search(args):
         if state.get("version") != VERSION or state["settings"] != settings:
             sys.exit(f"{path} is from a search with another seed, other builds or an older version. Use another output name, or --fresh to replace it.")
         extra = state.setdefault("extra", [])             # loadouts from --all-builds that have been played
+        for b in extra:
+            B.meet((b["faction"], b["unit"]))
         B.add(extra)
         B.use(range(B.base, len(B.all)))
         if every:
