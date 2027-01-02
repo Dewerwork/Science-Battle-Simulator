@@ -1569,7 +1569,7 @@ struct ArmyScenarios {
         CHECK(cover("5x 24\" Heavy Gun (A1, Ignores Cover), 5x 24\" Gun (A1)") == 1);         // "Gun" is in "Heavy Gun", too
         CHECK(cover("5x 24\" Gun (A1), 5x 24\" Heavy Gun (A1, Ignores Cover)") == 2);
         CHECK(cover("5x 24\" Gun (A1), 5x CCW (A1)", "Ignores Cover when Shooting") == 3);
-        for (const std::string rule : {"Aircraft", "Spawn(Spores [5])", "Split", "No Such Rule"}) {
+        for (const std::string rule : {"Aircraft", "Spawn", "Split", "Spawn(No Such Unit [5])", "No Such Rule"}) {
             bool refused = false;
             try { make_army_unit(unit(5, rule, "5x CCW (A1)")); } catch (const std::runtime_error&) { refused = true; }
             CHECK(refused);
@@ -1602,10 +1602,159 @@ struct ArmyScenarios {
             if (diary) diary->push_back(label);
             return choices.empty() ? -1 : next(choices);
         }
-        std::optional<Point> place(Place, size_t) override { return next(places); }
+        std::optional<Point> place(Place, size_t, const Around&) override { return next(places); }
         void refuse(const std::string& why) override { refused += why + "\n"; }
         bool said(const char* text) const { return refused.find(text) != refused.npos; }
     };
+
+    // Spawn: a new unit when the model activates, fully within 6" of it.
+    void spawn() {
+        const auto beast = unit(1, "Tough(12), Spawn(Spores [5])", "CCW (A1)", "Q4+ D4+", 300);
+        const auto inside = [&](const Fighter& f, const Fighter& g, f64 model) { return distance(f.at, g.at) + g.radius <= model + 6 + 1e-3; };
+        for (const auto& known : spawned_units)                            // every profile can be read, and fits within 6"
+            for (const std::string rule : {"Spawn", "Split"}) {
+                set(army({unit(1, "Tough(12), " + rule + "(" + std::string(known.name) + ")", "CCW (A1)")}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+                mine().at = {36, 20};
+                if (rule == "Spawn") game->activate(0);
+                else game->inflict(1, 0, 12);
+                const auto& born = game->s_.units[2];
+                CHECK(born.on_table() && known.name.starts_with(born.kit->body.name.view()));
+            }
+        set(army({beast}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        auto& s = game->s_;
+        CHECK(s.units.size() == 3 && s.units[2].from == 0 && s.units[2].unborn && !s.units[2].on_table() && s.waiting(0) == 1);
+        mine().at = {36, 20};
+        mine().state.become_shaken();                                      // it is activated all the same
+        game->activate(0);
+        auto& born = s.units[2];
+        CHECK(born.on_table() && born.side == 0 && born.left == 5 && !born.done && s.waiting(0) == 1);
+        CHECK(inside(mine(), born, mine().base) && ArmyState::gap(mine(), born) >= 1);
+        // It can't seize on the round it appears. Later what it holds counts for the beast.
+        born.at = {36, 24};
+        mine().at = {60, 5};
+        s.score_objectives();
+        CHECK(s.owner[0] == -1 && mine().held == 0);
+        born.arrived = false;
+        s.score_objectives();
+        CHECK(s.owner[0] == 0 && mine().held == 1);
+        game->inflict(foe(), 2, 5);                                        // free units are worth no points
+        CHECK(born.out() && theirs().destroyed == 0);
+        mine().done = false;
+        game->activate(0);
+        CHECK(born.out());                                                 // once per game
+
+        // Not from inside a transport or in reserve, and without room it waits.
+        set(army({beast}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        mine().reserve = true;
+        CHECK(!game->bring(0, false) && game->s_.units[2].unborn);
+        mine().reserve = false;
+        mine().at = {2, 2};
+        auto& wide = theirs();
+        wide.at = {7, 7};
+        wide.radius = 6;
+        CHECK(!game->bring(0, false) && game->s_.units[2].unborn);
+        wide.at = {60, 40};
+        CHECK(game->bring(0, false) && game->s_.units[2].on_table());
+
+        // A Hero's own rule: gone when it is dead, also next to a big squad.
+        const auto squad = unit(20, "Fearless", "20x CCW (A1)"), hero = unit(1, "Hero, Tough(3), Spawn(Lust Warriors [5])", "CCW (A1)");
+        for (const bool dead : {false, true}) {
+            std::vector<ArmyUnit> own;
+            own.push_back(make_army_unit(squad, &hero));
+            CHECK(own[0].brings.size() == 1 && own[0].brings[0].brought_by == 2);
+            set(std::move(own), army({unit(5, "Fearless", "5x CCW (A1)")}));
+            mine().at = {36, 20};
+            if (dead) {
+                auto& model = mine().state.models[mine().kit->parts[1].first];
+                model.state = ModelState::Dead;
+                model.wounds_taken = 3;
+                game->s_.refresh(mine());
+                CHECK(mine().alive[0] == 20 && mine().alive[1] == 0);
+            }
+            CHECK(game->bring(0, false) == !dead);
+        }
+
+        // A person says where, or not now. Too near or too far becomes the closest spot allowed.
+        set(army({beast}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        mine().at = {36, 20};
+        theirs().at = {36 + 6, 20};
+        Script me;
+        game->players[0] = &me;
+        me.places = {std::nullopt};
+        CHECK(!game->bring(0, false) && game->s_.units[2].unborn);
+        me.places = {Point{70, 20}, Point{36, 47}};
+        CHECK(game->bring(0, false) && me.said("no room") && me.places.empty());
+        CHECK(about(game->s_.units[2].at.x, 36, 1e-6) && about(distance(mine().at, game->s_.units[2].at), mine().base + 6 - game->s_.units[2].radius, 1e-6));
+    }
+
+    // Split: a new unit when the unit is destroyed, which can have the rule itself.
+    void split() {
+        const auto horrors = unit(5, "Fearless, Split(Lesser Change Horrors [5])", "5x CCW (A1)");
+        set(army({horrors}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        auto& s = game->s_;
+        CHECK(s.units.size() == 4 && s.units[2].from == 0 && s.units[3].from == 2);
+        mine().at = {36, 20};
+        game->inflict(foe(), 0, 4);
+        CHECK(s.units[2].unborn);
+        game->inflict(foe(), 0, 1);
+        CHECK(mine().out() && s.units[2].on_table() && s.units[2].arrived && !s.units[2].done && s.units[3].unborn && theirs().destroyed == 100);
+        CHECK(distance(mine().at, s.units[2].at) + s.units[2].radius <= ArmyState::base_radius(1) + 6 + 1e-3);
+        game->inflict(foe(), 2, 5);
+        CHECK(s.units[2].out() && s.units[3].on_table() && s.units[3].left == 10 && theirs().destroyed == 100);
+        game->inflict(foe(), 3, 10);
+        CHECK(s.units[3].out() && s.waiting(0) == 0);
+
+        // Not in the time a person turned it down, nor when the last model lacks the rule.
+        set(army({horrors}), army({unit(5, "Fearless", "5x CCW (A1)")}));
+        Script me;
+        me.places = {std::nullopt};
+        game->players[0] = &me;
+        game->inflict(foe(), 0, 5);
+        CHECK(me.places.empty() && mine().out() && !s.units[2].on_table() && s.units[2].out());
+        game->players[0] = nullptr;
+        for (const bool at_once : {true, false})
+            for (const bool both : {false, true}) {
+                const auto hero = unit(1, both ? "Hero, Split(Lesser Change Horrors [5])" : "Hero", "CCW (A1)");
+                std::vector<ArmyUnit> own;
+                own.push_back(make_army_unit(horrors, &hero));
+                set(std::move(own), army({unit(5, "Fearless", "5x CCW (A1)")}));
+                CHECK(game->s_.units.size() == 4);                         // the same rule twice counts once
+                mine().at = {36, 20};
+                if (at_once) game->inflict(foe(), 0, 6);
+                else { game->inflict(foe(), 0, 5); CHECK(game->s_.units[2].unborn); game->inflict(foe(), 0, 1); }
+                CHECK(mine().out() && game->s_.units[2].on_table() == (at_once || both));
+            }
+    }
+
+    // Whole games with new units on both sides.
+    void new_units_in_games() {
+        a = army({unit(1, "Tough(12), Spawn(Assault Grunts [10])", "18\" Gun (A6)", "Q4+ D3+", 300), unit(5, "Fearless, Split(Lesser Change Horrors [5])", "5x 18\" Gun (A2)", "Q4+ D4+", 200),
+                  unit(10, "Fearless", "10x Claws (A2)", "Q4+ D5+", 160)});
+        b = army({unit(5, "Fearless, Split(Changelings [10])", "5x 24\" Gun (A2, AP(1))", "Q4+ D4+", 200), unit(1, "Hero, Tough(3), Spawn(Spores [5])", "Blade (A4)", "Q3+ D4+", 100),
+                  unit(1, "Tough(12), Flying, Ambush, Spawn(Hive Swarms [3])", "18\" Gun (A6, AP(1))", "Q4+ D3+", 300)});
+        ArmyBattle battle(dice, a, b);
+        int seen = 0, acted = 0, fell = 0;
+        battle.watch = [&](const ArmyState& s, size_t i) {
+            acted += s.units[i].from >= 0;
+            for (const auto& f : s.units) {
+                if (f.from < 0) continue;
+                CHECK(!f.unborn || !f.on_table());
+                seen += f.on_table();
+                if (f.on_table() && f.kit->by_split) CHECK(s.units[size_t(f.from)].out());
+            }
+        };
+        for (int g = 0; g < 200; ++g) {
+            const auto r = battle.play();
+            CHECK(r.units.size() == 6);
+            f64 destroyed[2] = {0, 0}, points[2] = {0, 0};
+            for (const auto& u : r.units) { destroyed[u.side] += u.destroyed; CHECK(u.held <= MAX_ROUNDS); }
+            for (const auto& u : a) points[0] += u.points;
+            for (const auto& u : b) points[1] += u.points;
+            for (const auto& f : battle.state().units) fell += f.from >= 0 && !f.unborn && f.out();
+            for (int k : {0, 1}) CHECK(r.points_lost[k] <= points[k] + 1e-6 && destroyed[k] <= r.points_lost[1 - k] + 1e-6);
+        }
+        CHECK(seen > 2000 && acted > 500 && fell > 100);
+    }
 
     // Instinctive only forces an attack on a unit that has one.
     void instinctive() {
@@ -2598,6 +2747,9 @@ int main() {
     run("more questions", &ArmyScenarios::more_questions);
     run("asking players", &ArmyScenarios::asking_players);
     run("reading lists", &ArmyScenarios::reading_lists);
+    run("Spawn", &ArmyScenarios::spawn);
+    run("Split", &ArmyScenarios::split);
+    run("games with new units", &ArmyScenarios::new_units_in_games);
     run("whole games", &ArmyScenarios::whole_games);
     return failed != 0;
 }

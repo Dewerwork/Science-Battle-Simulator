@@ -35,6 +35,7 @@ It writes one JSON object per line and reads one line for each question.
 | `{"t":"ask","what":"vanguard","unit":3}` | where it is placed with Vanguard, within 9" | `at 30.5 6`, `none` |
 | `{"t":"ask","what":"arrive","unit":3}` | where it comes in from Ambush; `none` waits for a later round, but not after `leave` | `at 30.5 6`, `none` |
 | `{"t":"ask","what":"return","unit":3}` | where the Reinforcement copy comes in, within 9" of an edge | `at 30.5 6`, `none` |
+| `{"t":"ask","what":"spawn","unit":12,"at":[30,20],"reach":[2.9,5.1]}`, `"split"` | where the new unit 12 goes: its middle is put that far from `at`, in the direction of the answer. `none`: Spawn asks again next time, Split is lost | `at 33 24`, `none` |
 | `{"t":"ask","what":"activate_again","side":0,"units":[..]}` | only second activations are left: who takes one | `unit 3`, `none` |
 | `{"t":"ask","what":"strike_back","unit":3,"foe":9}` | strike back at 9, and be Fatigued? | `yes`, `no` |
 | `{"t":"ask","what":"coordinate","unit":4,"units":[..]}` | Coordinate of unit 4: who activates right after it | `unit 3`, `none` |
@@ -57,6 +58,9 @@ when `"cast"` is true, and the same question comes again. Otherwise it happens a
 into transport 4, one of those in `board`. When `free` is over 0, `hold 30 14` first moves up to that
 many inches (Bounding, Wolfborn, Rapid Blink) and still counts as a Hold. While other units wait,
 `activate_unit` also lists units that can activate a second time.
+
+Units that Spawn and Split can bring are in the setup from the start, after both armies, with
+`"from":3` for the unit that brings them. Until then the state has them as `"where":"unborn"`.
 
 A move names the spot the player clicked. When another unit is in the way it goes around with one bend. The unit goes as far towards it as its move and
 the terrain allow, and stops short when the spot itself is taken. `stay` keeps a unit inside

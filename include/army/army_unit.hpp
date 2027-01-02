@@ -8,6 +8,7 @@
 // one body of models and weapons, and each part attacks with its own Quality and rules.
 
 #include "army/loadout_lines.hpp"
+#include "army/spawned_units.hpp"
 #include "rules/movement_rules.hpp"
 
 #include <algorithm>
@@ -39,6 +40,12 @@ struct ArmyUnit {
     int entry = 0, hero_entry = -1;       // positions in the army list
     f64 points = 0;
     u64 id = 0;                           // the same for the same loadouts
+
+    // New units that its Spawn and Split can put on the table. Theirs have some themselves.
+    std::vector<ArmyUnit> brings;
+    bool by_split = false;                // this is such a unit: from Split, or else from Spawn
+    u8 brought_by = 0;                    // by the squad (1), its Hero (2), or the same one by both (3)
+    std::string header;                   // its first line, which is in no army list
 
     // Things the duels have no use for, read from the loadout's text.
     int transport = 0;                    // spaces inside
@@ -148,8 +155,6 @@ inline Unit parse(const LoadoutLines& lines) {
     if (!u) throw std::runtime_error("can't read this unit: " + lines.header);
     if (!u->input_issue.view().empty())
         throw std::runtime_error("can't play this unit (" + std::string(u->input_issue.view()) + "): " + lines.header);
-    if (u->has_rule(RuleId::Spawn) || u->has_rule(RuleId::Split))      // new units in the middle of a game
-        throw std::runtime_error("can't play this unit (Spawn and Split aren't supported): " + lines.header);
     return *u;
 }
 
@@ -208,8 +213,11 @@ inline int read_table_rules(ArmyUnit::TableRules& rules, const Unit& body, const
 
 } // namespace army_detail
 
+inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* hero = nullptr);
+namespace army_detail { inline void add_brought(ArmyUnit& out, const LoadoutLines& lines, int part); }
+
 // Builds the unit, optionally with a joined Hero.
-inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* hero = nullptr) {
+inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* hero) {
     using namespace army_detail;
     ArmyUnit out;
     LoadoutLines own = hero ? with_auras_of(squad, *hero) : squad;
@@ -291,8 +299,43 @@ inline ArmyUnit make_army_unit(const LoadoutLines& squad, const LoadoutLines* he
     for (u8 w = 0; w < out.body.weapon_count; ++w)
         for (u8 v = 0; v < out.body.weapon_count; ++v) out.same[w] |= u32(same_type(out.body.weapons[w], out.body.weapons[v])) << v;
     if (hero) for (auto& part : out.alone) set_moves(part);
+    add_brought(out, squad, 0);
+    if (hero) add_brought(out, *hero, 1);
     return out;
 }
+
+namespace army_detail {
+
+// Adds the units that Spawn(X) and Split(X) of this part (0: the squad, 1: its Hero) bring.
+inline void add_brought(ArmyUnit& out, const LoadoutLines& lines, int part) {
+    const Unit unit = parse(lines);
+    int missing = unit.has_rule(RuleId::Spawn) + unit.has_rule(RuleId::Split);
+    for (const auto& item : items(rules_of(lines.header))) {
+        const std::string r = without_count(item);
+        const bool split = r.starts_with("Split(");
+        if ((!split && !r.starts_with("Spawn(")) || !r.ends_with(")")) continue;
+        const std::string name = r.substr(6, r.size() - 7);
+        const SpawnedUnit* known = find_spawned_unit(name);
+        if (!known) throw std::runtime_error("can't play this unit (no profile for " + name + " from " + (split ? "Split" : "Spawn") + "): " + lines.header);
+        --missing;
+        const auto same = std::find_if(out.brings.begin(), out.brings.end(), [&](const ArmyUnit& u) { return u.by_split == split && u.header == known->header; });
+        if (same != out.brings.end()) { same->brought_by |= u8(1 << part); continue; }       // the same rule twice counts once
+        ArmyUnit brought = make_army_unit({lines.faction, std::string(known->header), std::string(known->weapons)});
+        brought.by_split = split;
+        brought.brought_by = u8(1 << part);
+        brought.header = known->header;
+        out.brings.push_back(std::move(brought));
+    }
+    if (missing > 0) throw std::runtime_error("can't play this unit (Spawn and Split need the new unit in brackets): " + lines.header);
+}
+
+inline void set_entry(ArmyUnit& u, int entry, int hero) {
+    u.entry = entry;
+    u.hero_entry = hero;
+    for (auto& b : u.brings) set_entry(b, entry, -1);
+}
+
+} // namespace army_detail
 
 struct ArmyEntry {
     const LoadoutLines* lines = nullptr;
@@ -310,8 +353,7 @@ inline std::vector<ArmyUnit> make_army(const std::vector<ArmyEntry>& entries) {
                 hero = int(j);
             }
         out.push_back(make_army_unit(*entries[i].lines, hero >= 0 ? entries[size_t(hero)].lines : nullptr));
-        out.back().entry = int(i);
-        out.back().hero_entry = hero;
+        army_detail::set_entry(out.back(), int(i), hero);
     }
     return out;
 }

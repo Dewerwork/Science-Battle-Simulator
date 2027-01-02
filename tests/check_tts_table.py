@@ -36,6 +36,8 @@ def main():
     ruled = play(lua, exe, "rolls.txt")              # rules that roll dice of their own: each is named, with its unit
     assert "Riders Regeneration: roll 1 die, 5+ ignores the wound" in ruled and " (die 1 of " in ruled, ruled
     assert "Riders Bounding: roll 1 die, extra inches to move: " in ruled, ruled
+    new = play(lua, exe, "new_units.txt")            # Spawn and Split: pieces for units that are in no list
+    assert "spawn" in new and "split" in new and "new units: " in new and "No models found" not in new, new
     return 0
 
 

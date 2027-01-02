@@ -5,6 +5,7 @@ pinned sample books, whose lists are then checked against OPR's limits.
 """
 import csv
 import json
+import pickle
 import re
 import subprocess
 import sys
@@ -246,7 +247,10 @@ def main():
                 at = [i for i, x in enumerate(lines[:-1]) if HEAD.match(build_armies.TAG.sub("", x)) and "(A" in lines[i + 1]]
                 faction = file.stem.split("@")[0]
                 books.append(dict(name=faction, units=[x for i in at for x in (lines[i], lines[i + 1], "")]))
-                legal |= {(faction.removeprefix("GF - "), build_armies.TAG.sub("", lines[i]), lines[i + 1]) for i in at}
+                # A unit that no table has, as the duels leave it out: it brings another one in the middle of a game.
+                nest = (f"Nest [1] Q4+ D3+ | {190 + len(books)}pts | Spawn(Spores [5]), Tough(9)", '24" spit (A9, AP(1)), claws (A6, AP(1))')
+                books[-1]["units"] += [*nest, ""]
+                legal |= {(faction.removeprefix("GF - "), build_armies.TAG.sub("", lines[i]), lines[i + 1]) for i in at} | {(faction.removeprefix("GF - "), *nest)}
             (tmp / "all.json").write_text(json.dumps(dict(factions=books), indent=2), encoding="utf-8")
             args += ["--all-builds", tmp / "all.json"]
             run(sys.executable, *args, "--rounds", "5", "-o", tmp / "c")
@@ -254,6 +258,8 @@ def main():
             run(sys.executable, *args, "--rounds", "2", "-o", tmp / "d")
             for end in ("_lists.csv", "_lists.txt", "_top_lists.txt", "_matchups.csv", "_shape.csv", "_rounds.csv"):
                 assert (tmp / f"c{end}").read_bytes() == (tmp / f"d{end}").read_bytes(), f"{end} differs after going on with all loadouts"
+            with open(tmp / "c_progress.pkl", "rb") as f:
+                assert any(b["unit"] == "Nest" for b in pickle.load(f)["extra"]), "a unit with Spawn was never played"
             for file, rounds in (("j", ["5"]), ("k", ["4", "1"])):
                 for n in rounds:
                     run(sys.executable, *args, "--against", "random", "--aim", "minimum", "--rounds", n, "-o", tmp / file)

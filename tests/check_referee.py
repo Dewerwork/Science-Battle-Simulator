@@ -99,6 +99,12 @@ class StandIn:
                 me = next(u for u in self.state["units"] if u["id"] == q["unit"])
                 return f"at {me['x'] + 1 + tried % 7} {me['y']}"
             return f"at {3 + (8 * tried + tried // 54) % 66} {4 + 8 * (tried // 9 % 6)}"
+        if what in ("spawn", "split"):
+            if tried > 24:
+                return "none"
+            x, y = q["at"]
+            assert 0 < q["reach"][0] <= q["reach"][1] < 8 and next(u for u in self.state["units"] if u["id"] == q["unit"])["where"] == "unborn"
+            return "nowhere" if tried == 0 else f"at {x + 9 * math.cos(tried)} {y + 9 * math.sin(tried)}"
         if what == "deploy_spot":
             side = self.side[q["unit"]]
             if tried == 0:
@@ -293,7 +299,45 @@ def main():
                 break
         assert not missing, missing
 
-        # 6. The AI against itself with dice made here: the same seed gives the same game.
+        # 6. Units that Spawn and Split bring: listed from the start, on the table once they are brought.
+        brought = tmp / "brought"
+        brought.mkdir()
+        write_armies(brought, "new_units.txt")
+        missing = {"ask spawn", "ask split", "is spawned by", "splits off", "a third unit", "both sides", "the same round"}
+        for seed in range(1, 21):
+            sixth = StandIn(exe, brought, "--human", "a", "--dice", "outside", "--table", str(table), "--seed", str(seed), rolls=1000 * seed)
+            units = sixth.setup["units"]
+            by = {u["id"]: u["from"] for u in units if "from" in u}
+            assert [u["id"] for u in units] == list(range(len(units))) and min(by) == 8 and len(by) == 10, by
+            assert all(units[a]["side"] == units[b]["side"] for a, b in by.items())
+            assert sixth.play()["t"] == "end"
+            check_labels(sixth.seen)
+            before, sides, came = {}, set(), None
+            for m in sixth.seen:
+                if m["t"] == "ask" and m["what"] in ("spawn", "split"):
+                    missing.discard("ask " + m["what"])
+                elif m["t"] == "say":
+                    missing -= {w for w in missing if w in m["text"]}
+                elif m["t"] == "state":
+                    for u in m["units"]:
+                        old = before.get(u["id"], "unborn")
+                        if u["where"] == "unborn":
+                            assert old == "unborn" and u["id"] in by and u["models"] == u["wounds"] == 0, u
+                        elif old == "unborn" and u["id"] in by and u["where"] == "table":
+                            came = (u["id"], m["round"])
+                            sides.add(units[u["id"]]["side"])
+                            if by[u["id"]] in by:
+                                missing.discard("a third unit")
+                        if came and came[0] == u["id"] and u["done"] and m["round"] == came[1]:
+                            missing.discard("the same round")
+                        before[u["id"]] = u["where"]
+            if len(sides) == 2:
+                missing.discard("both sides")
+            if not missing:
+                break
+        assert not missing, missing
+
+        # 7. The AI against itself with dice made here: the same seed gives the same game.
         runs = [subprocess.run([str(exe), str(tmp / "units.txt"), str(tmp / "armies.txt"), "--seed", "9"],
                                capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL) for _ in range(2)]
         assert runs[0].returncode == 0 and runs[0].stdout == runs[1].stdout

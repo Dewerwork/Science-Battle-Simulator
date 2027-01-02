@@ -29,7 +29,7 @@ API = "https://army-forge.onepagerules.com/api"
 USER_AGENT = "science-battle-simulator-importer/1.0"
 GRIMDARK_FUTURE = "gf"
 # What the full game cannot play yet: such a unit stops the list.
-REFUSED = ("Aircraft", "Spawn", "Split")
+REFUSED = ("Aircraft",)
 # Rules that count model by model when only some models carry them (as src/pipeline/legal_loadouts.cpp).
 PER_MODEL = {"Impact", "Heavy Impact", "Vengeance", "Melee Slayer", "Fortified", "Precision Spotter", "Piercing Spotter"} | set(ONE_MODEL)
 

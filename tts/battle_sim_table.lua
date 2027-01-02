@@ -6,7 +6,7 @@ player chooses and what the dice show. docs/TTS_TABLE.md says how to set it up.
 The referee measures in inches on a 72 x 48 table whose corner (0, 0) is army A's left;
 world() and inches() below turn that into this table's coordinates. ]]
 
-VERSION = "2027-01-01a"        -- shown in the panel: tells which copy of this script a table has
+VERSION = "2027-01-02a"        -- shown in the panel: tells which copy of this script a table has
 BRIDGE = "http://127.0.0.1:39500"
 CENTER = {x = 0, z = 0}        -- the middle of the play area
 SURFACE = 1.0                  -- height of the play area: read from where the models stand
@@ -54,6 +54,7 @@ end
 -- terrain (flat so that models can stand in it) and the words that say what is what.
 -- Sizes are set from what the object measures, not from what a block is assumed to be.
 local PIECE = "battle_sim_table"
+local NEW_PIECE = "battle_sim_new_unit"        -- models made by this script, for Spawn and Split
 local TILE = {
     ruin = {0.45, 0.45, 0.48}, forest = {0.1, 0.33, 0.12}, barricades = {0.5, 0.36, 0.2},
     swamp = {0.16, 0.36, 0.38}, minefield = {0.5, 0.16, 0.14},
@@ -279,6 +280,9 @@ end
 -- Army A is the one on the low-z half of the table (or beside it).
 function read_armies()
     units, of_object = {}, {}
+    for _, obj in ipairs(getObjects()) do              -- left from a game before
+        if obj.hasTag(NEW_PIECE) then obj.destruct() end
+    end
     local found = {}                                   -- unit tag -> {models, names, army, z, y}
     for _, obj in ipairs(getObjects()) do
         local tag = unit_tag(obj)
@@ -313,7 +317,7 @@ function read_armies()
         army.z, army.n = army.z + group.z, army.n + #group.models
         for side = 0, 1 do
             for _, u in ipairs(setup.units) do
-                if u.side == side and (named(group, u.name) or (u.hero and named(group, u.hero))) then
+                if u.side == side and not u.from and (named(group, u.name) or (u.hero and named(group, u.hero))) then
                     army.score[side + 1] = army.score[side + 1] + 1
                     break
                 end
@@ -352,19 +356,22 @@ function read_armies()
         end
         return pick and table.remove(free, pick) or nil
     end
-    local missing, uneven = {}, {}
+    local missing, uneven, listed = {}, {}, 0
     for _, u in ipairs(setup.units) do
         local entry = {models = {}, lost = {}, name = u.name, side = u.side, names = {}}
         -- The importer keeps a Hero and the unit it joined as one unit, named after either.
-        local group = take(u.side, {u.name, u.hero}, u.models)
+        -- Units that Spawn and Split bring come after all others. They are in no list, but
+        -- may have been imported all the same; if not, they get pieces when they appear.
+        local group = take(u.side, {u.name, u.hero}, u.models, u.from and u.models)
+        if not u.from then listed = listed + 1 end
         if group then
             for _, obj in ipairs(group.models) do table.insert(entry.models, obj) end
             if u.hero and #entry.models < u.models then
                 local rest = take(u.side, {named(group, u.name) and u.hero or u.name}, u.models - #entry.models, u.models - #entry.models)
                 if rest then for _, obj in ipairs(rest.models) do table.insert(entry.models, obj) end end
             end
-            if #entry.models ~= u.models then table.insert(uneven, u.name .. " (" .. #entry.models .. " on the table, " .. u.models .. " in the list)") end
-        else
+            if #entry.models ~= u.models and not u.from then table.insert(uneven, u.name .. " (" .. #entry.models .. " on the table, " .. u.models .. " in the list)") end
+        elseif not u.from then
             table.insert(missing, u.name)
         end
         for _, obj in ipairs(entry.models) do
@@ -376,7 +383,7 @@ function read_armies()
     if #missing > 0 then
         say_local("[ff6666]No models found for: " .. table.concat(missing, ", "))
     else
-        say_local("[88ff88]Armies read: " .. #setup.units .. " units matched.")
+        say_local("[88ff88]Armies read: " .. listed .. " units matched.")
     end
     if #uneven > 0 then say_local("[ffaa44]Other number of models than the list: " .. table.concat(uneven, "; ")) end
     local strays = 0
@@ -473,7 +480,45 @@ local function show_events()
     end
 end
 
+-- A unit that Spawn or Split just put on the table has no models: pawns in its side's
+-- color stand in for them. Calls `done` once they are there.
+local function make_pieces(done)
+    local wanted, made = 0, 0
+    for _, u in ipairs(state.units) do
+        local entry, info = units[u.id], setup.units[u.id + 1]
+        if entry and info and info.from and u.where == "table" then
+            local wide = info.wounds >= 3 * info.models and 1.7 or 1.2
+            for k = #entry.models + #entry.lost + 1, u.models do
+                wanted = wanted + 1
+                local at = world(u.x, u.y, 1)
+                at.x = at.x + (k - (u.models + 1) / 2) * 0.5
+                spawnObject({
+                    type = "Chess_Pawn", position = at, rotation = {x = 0, y = 0, z = 0},
+                    callback_function = function(o)
+                        local size, scale = o.getBoundsNormalized().size, o.getScale()
+                        local grow = wide / math.max(size.x, size.z, 0.01)
+                        o.setScale({x = scale.x * grow, y = scale.y * grow, z = scale.z * grow})
+                        o.setColorTint(entry.side == PLAYER_SIDE and {0.3, 0.6, 1} or {1, 0.4, 0.3})
+                        o.setName(info.name)
+                        o.addTag(NEW_PIECE)
+                        entry.names[o.getGUID()] = info.name
+                        of_object[o.getGUID()] = u.id
+                        table.insert(entry.models, o)
+                        made = made + 1
+                    end,
+                })
+            end
+        end
+    end
+    if made == wanted then done() return end
+    Wait.condition(done, function() return made == wanted end, 5, done)
+end
+
 function show_state(done)
+    make_pieces(function() place_models(done) end)
+end
+
+function place_models(done)
     local moved = false
     show_events()
     for _, u in ipairs(state.units) do
@@ -837,7 +882,7 @@ local function unit_name(id)
     return units[id] and units[id].name or ("unit " .. id)
 end
 
-NONE_LABEL = {load = "Nobody else", redeploy = "No more", activate_again = "No", coordinate = "Nobody", arrive = "Wait", ["return"] = "Wait", vanguard = "Leave it there"}
+NONE_LABEL = {load = "Nobody else", redeploy = "No more", activate_again = "No", coordinate = "Nobody", arrive = "Wait", ["return"] = "Wait", vanguard = "Leave it there", spawn = "Not now", split = "No new unit"}
 
 function ask(m)
     question = m
@@ -848,7 +893,7 @@ function ask(m)
     UI.setAttribute("bs_apply", "active", (m.what == "order" or m.what == "targets") and "true" or "false")
     local yes_no = m.what == "ambush" or m.what == "scout" or m.what == "strike_back" or m.what == "leave" or m.what == "withdraw"
     local optional = m.what == "load" or m.what == "redeploy" or m.what == "activate_again" or m.what == "coordinate"
-        or m.what == "arrive" or m.what == "return" or m.what == "vanguard"
+        or m.what == "arrive" or m.what == "return" or m.what == "vanguard" or m.what == "spawn" or m.what == "split"
     UI.setAttribute("bs_yes", "active", yes_no and "true" or "false")
     UI.setAttribute("bs_no", "active", yes_no and "true" or "false")
     UI.setAttribute("bs_none", "active", (m.what == "targets" or optional) and "true" or "false")
@@ -911,6 +956,13 @@ function ask(m)
     elseif m.what == "vanguard" then
         show_prompt("Vanguard: ping where " .. unit_name(m.unit) .. ' goes, within 9", or press Leave it there.')
         highlight({m.unit}, {1, 1, 0.3})
+    elseif m.what == "spawn" or m.what == "split" then
+        local by = setup.units[m.unit + 1].from
+        preview = circle(m.at[1], m.at[2], m.reach[2], {0.3, 1, 0.3}, 0.15)
+        draw_table()
+        show_prompt((m.what == "spawn" and "Spawn: " or "Split: ") .. unit_name(by) .. " brings a new unit of " .. unit_name(m.unit)
+            .. ". Ping where it goes: its middle is placed inside the green circle. Or press " .. NONE_LABEL[m.what] .. ".")
+        highlight({by}, {1, 1, 0.3})
     end
 end
 
@@ -956,8 +1008,10 @@ function onPlayerPing(player, position, object)
         or q.what == "coordinate" then
         if id and contains(q.units, id) then answer("unit " .. id)
         else say_local("[ffaa44]Ping one of the highlighted units.") highlight(q.units, {0.3, 0.6, 1}) end
-    elseif q.what == "deploy_spot" or q.what == "arrive" or q.what == "return" or q.what == "vanguard" then
+    elseif q.what == "deploy_spot" or q.what == "arrive" or q.what == "return" or q.what == "vanguard" or q.what == "spawn" or q.what == "split" then
         answer(string.format("at %.2f %.2f", x, y))
+        preview = nil
+        draw_table()
     elseif q.what == "order" then
         if choice.action == "board" then
             if id and contains(q.board, id) then
@@ -1038,6 +1092,8 @@ function bs_none_clicked()
     if question.what == "targets" then answer("shoot none")
     elseif question.what == "activate_unit" and question.delay and question.delay[1] then answer("delay " .. question.delay[1])
     elseif NONE_LABEL[question.what] then answer("none") end
+    preview = nil
+    draw_table()
 end
 
 function bs_yes_clicked()

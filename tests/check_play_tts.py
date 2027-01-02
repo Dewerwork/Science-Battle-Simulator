@@ -113,7 +113,7 @@ def check_lists():
             assert word in str(e), str(e)
     refused(lambda d: d.update(gameSystem="aof"), "another game")
     refused(lambda d: d["units"][4]["rules"].append({"name": "Aircraft", "rating": None}), "Attack Walker (Aircraft)")
-    refused(lambda d: d["units"][3]["rules"].append({"name": "Spawn", "rating": "Spores [5]"}), "Spawn")
+    refused(lambda d: d["units"][3]["rules"].append({"name": "Aircraft"}), "Aircraft")
     refused(lambda d: d.update(units=[]), "no units")
     return army
 

@@ -61,8 +61,8 @@ use any legal loadout; the tables are then only where the search starts. It can 
 a search that is already going. Every round, each unit gets a few loadouts that were never played,
 and a quarter of the new lists are strong lists with other loadouts. The model learns what each
 weapon and upgrade of a unit is worth, from all its loadouts that have it, so it can judge millions
-of loadouts after playing thousands. Units that come back with new models in the middle of a game
-(Spawn, Split) keep only loadouts without that rule.
+of loadouts after playing thousands. Units with Spawn or Split, which no table has because the duels
+leave them out, take part too.
 
 `--rounds` is how many rounds to play now. With the same output name they are added to those
 already played, with the same result as playing all of them at once. A stopped run keeps its
@@ -291,6 +291,15 @@ units are too big for a legal list and are left out; at 4,000 every unit fits.
   Run...) needs the squad and its Hero to have it, and only models with Quick Shot shoot after a
   Rush. A Caster Group and the Hero leading it are two casters. Marks, Buffs, Debuffs and spells can pick any
   legal friend or enemy.
+- **Spawn and Split** put a new unit on the table, with the profile from the army book
+  (`include/army/spawned_units.hpp`). Spawn does so when its model is activated, once per game, also
+  when it is Shaken, but not from inside a transport. Split does so when the unit is destroyed or
+  routs; the new unit may have Split itself. The new unit stands fully within 6" of the model that
+  has the rule (for Split: of the last model), over 1" from every unit. It can't seize or contest
+  on that round, but it may act. A Hero stands in the middle of its squad here, so what it spawns may
+  always stand next to the squad. In a unit with a joined Hero the rule works as long as a model that
+  has it was alive before the last blow. New units cost nothing, so losing them counts as no points
+  lost; what they destroy and hold counts for the unit that brought them.
 - **Combined units** have both squads' special models. Two models with Caster(1) are two casters,
   each with its own tokens and its own try at every spell. Two Sergeants, Spell Accumulators, Spell
   Drains, Stealth Buffs, Tags or Targets each do their own part too. Those models are removed last.
@@ -301,7 +310,7 @@ Attacks, morale and spell effects use the duel engine, so a rule fix there count
 What only a full game knows (terrain, single models, picking targets) is switched on by
 `GameState::table` and leaves the duels as they were.
 
-Lists with Aircraft, Spawn, Split or a rule the simulator doesn't know are refused.
+Lists with Aircraft or a rule the simulator doesn't know are refused.
 
 ## The AI
 
@@ -336,7 +345,8 @@ the same list on both sides the real AI won 86% against it and lost 5%.
 - Special rules about distance ("over 9" away") measure between the two circles.
 - While comparing places to go, the AI estimates how much of a squad is in range and sight;
   the shot itself is worked out model by model.
-- Aircraft, Spawn and Split units are left out, as in the duels.
+- Aircraft units are left out, as in the duels. The duels also leave out Spawn and Split.
+- The AI uses Spawn at the first chance, and doesn't save it for a better moment.
 
 ## army_battles
 

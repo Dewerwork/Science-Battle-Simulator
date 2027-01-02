@@ -64,7 +64,8 @@ struct ArmyPlayer {
     enum class Question { AMBUSH, SCOUT, STRIKE_BACK, LEAVE, WITHDRAW };
     // A unit to start inside `about`, to deploy again, to activate again, to activate now with the Coordinate of `about`.
     enum class Choice { LOAD, REDEPLOY, AGAIN, COORDINATE };
-    enum class Place { ARRIVE, RETURN, VANGUARD };           // out of Ambush, as a Reinforcement copy, Vanguard's 9"
+    // Out of Ambush, as a Reinforcement copy, Vanguard's 9", a new unit from Spawn or Split.
+    enum class Place { ARRIVE, RETURN, VANGUARD, SPAWN, SPLIT };
     virtual ~ArmyPlayer() = default;
     virtual Pick pick(bool deploying, const std::vector<size_t>& units, const std::vector<size_t>& can_delay) = 0;
     virtual Point spot(size_t unit, f64 depth) = 0;            // where it deploys, within `depth` inches of its edge
@@ -73,9 +74,25 @@ struct ArmyPlayer {
     virtual std::array<int, 2> targets(size_t unit, const std::vector<int>& in_reach) = 0;   // -1: none
     virtual bool agrees(Question question, size_t unit, int foe) = 0;
     virtual int choose(Choice choice, const std::vector<size_t>& units, int about) = 0;         // -1: none (any more)
-    virtual std::optional<Point> place(Place place, size_t unit) = 0;                           // nothing: not now
+    // Where a new unit from Spawn or Split can go: how far its middle has to be from the model that brings it.
+    struct Around { Point middle; f64 near = 0, far = 0; };
+    virtual std::optional<Point> place(Place place, size_t unit, const Around& around) = 0;     // nothing: not now
     virtual void refuse(const std::string& why) = 0;
 };
+
+// The units of a game: both armies, then those that Spawn and Split can bring, in this order
+// everywhere. `from`: the number of the unit that brings it, or -1.
+struct ArmySlot { const ArmyUnit* kit; int side, from; };
+inline std::vector<ArmySlot> army_slots(const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b) {
+    std::vector<ArmySlot> out;
+    for (const auto& u : a) out.push_back({&u, 0, -1});
+    for (const auto& u : b) out.push_back({&u, 1, -1});
+    for (size_t i = 0; i < out.size(); ++i) {
+        const ArmySlot by = out[i];
+        for (const auto& u : by.kit->brings) out.push_back({&u, by.side, int(i)});
+    }
+    return out;
+}
 
 class ArmyBattle {
 #ifdef BATTLE_TEST_DICE
@@ -124,7 +141,10 @@ public:
         }
         ArmyResult r;
         for (int o : s_.owner) if (o >= 0) ++r.objectives[o];
+        for (size_t i = s_.units.size(); i-- > 0;)      // what Spawn and Split brought counts for the unit that has the rule
+            if (at(i).from >= 0) at(size_t(at(i).from)).destroyed += at(i).destroyed;
         for (const auto& f : s_.units) {
+            if (f.from >= 0) continue;                  // they cost nothing, so there are no points to lose
             const f64 left = f.out() || f.reserve ? 0 : f64(f.left) / f.kit->body.total_wounds();
             r.points_lost[f.side] += f.lost + f.points() * (1 - left);
             r.units.push_back({f.side, f.kit->entry, f.destroyed, left, f.held});
@@ -157,8 +177,7 @@ private:
     static ArmyAI::OddsTable measure(const std::vector<ArmyUnit>& a, const std::vector<ArmyUnit>& b, ArmyAI::Memory* memory) {
         std::vector<const ArmyUnit*> all;
         std::vector<int> side;
-        for (const auto& u : a) { all.push_back(&u); side.push_back(0); }
-        for (const auto& u : b) { all.push_back(&u); side.push_back(1); }
+        for (const auto& u : army_slots(a, b)) { all.push_back(u.kit); side.push_back(u.side); }
         return ArmyAI::measure(all, side, memory);
     }
 
@@ -193,14 +212,15 @@ private:
         s_.round = 1;
         s_.low = 0;
         s_.units.clear();
-        for (int side : {0, 1})
-            for (const auto& kit : *armies_[size_t(side)]) {
-                Fighter f;
-                f.kit = &kit;
-                f.side = side;
-                reset(f);
-                s_.units.push_back(f);
-            }
+        for (const auto& slot : army_slots(*armies_[0], *armies_[1])) {
+            Fighter f;
+            f.kit = slot.kit;
+            f.side = slot.side;
+            f.from = slot.from;
+            reset(f);
+            if (f.from >= 0) { f.unborn = true; f.state.rout(); }
+            s_.units.push_back(f);
+        }
         if (!table) place_objectives();
         s_.owner.assign(s_.table.objectives.size(), -1);
         if (trace) {
@@ -222,7 +242,7 @@ private:
         for (size_t i = 0; i < units().size(); ++i) {
             auto& f = at(i);
             f.reserve = f.scout = f.set_aside = false;
-            if (f.carrier >= 0) continue;
+            if (f.carrier >= 0 || f.unborn) continue;
             auto* who = players[size_t(f.side)];
             using Q = ArmyPlayer::Question;
             if (f.all(ambushes)) f.reserve = who ? who->agrees(Q::AMBUSH, i, -1) : mind(i).simple || f.kit->body.max_range < mind(i).weights.ambush_range;
@@ -279,7 +299,7 @@ private:
                 for (;;) {
                     std::vector<size_t> fitting;
                     for (size_t i = 0; i < units().size(); ++i)
-                        if (at(i).side == side && at(i).carrier < 0 && !at(i).kit->transport && at(i).kit->size && ArmyState::spaces(at(i)) <= s_.room_in(t)) fitting.push_back(i);
+                        if (at(i).side == side && !at(i).unborn && at(i).carrier < 0 && !at(i).kit->transport && at(i).kit->size && ArmyState::spaces(at(i)) <= s_.room_in(t)) fitting.push_back(i);
                     const int pick = fitting.empty() ? -1 : chosen_or_none(*who, ArmyPlayer::Choice::LOAD, fitting, int(t));
                     if (pick < 0) break;
                     at(size_t(pick)).carrier = int(t);
@@ -292,7 +312,7 @@ private:
                 int best = -1;
                 for (size_t i = 0; i < units().size(); ++i) {
                     const auto& f = at(i);
-                    if (f.side != side || f.carrier >= 0 || !f.kit->size || f.kit->size > space || f.kit->transport ||
+                    if (f.side != side || f.unborn || f.carrier >= 0 || !f.kit->size || f.kit->size > space || f.kit->transport ||
                         f.kit->body.max_range > 18 || f.immobile || f.rush >= at(t).rush + 6 ||
                         f.all(ambushes) || f.all_have(RuleId::Scout)) continue;
                     if (best < 0 || f.points() > at(size_t(best)).points()) best = int(i);
@@ -381,7 +401,7 @@ private:
         };
         Point to = now;
         if (auto* who = players[size_t(f.side)]) {
-            while (const auto p = who->place(ArmyPlayer::Place::VANGUARD, i)) {
+            while (const auto p = who->place(ArmyPlayer::Place::VANGUARD, i, {})) {
                 const char* why = fault(*p);
                 if (!why) { to = *p; break; }
                 who->refuse(why);
@@ -509,6 +529,7 @@ private:
             Fighter fresh;             // nothing that lay on the lost unit stays
             fresh.kit = f.kit;
             fresh.side = f.side;
+            fresh.from = f.from;
             fresh.done = f.done;
             fresh.destroyed = f.destroyed;
             fresh.lost = f.lost + f.points();
@@ -521,7 +542,7 @@ private:
         Point best{-1, -1};
         if (auto* who = players[size_t(f.side)]) {
             for (;;) {
-                const auto p = who->place(copy ? ArmyPlayer::Place::RETURN : ArmyPlayer::Place::ARRIVE, i);
+                const auto p = who->place(copy ? ArmyPlayer::Place::RETURN : ArmyPlayer::Place::ARRIVE, i, {});
                 if (!p) {
                     if (!f.state.redeployed || arrival_spot(i, copy).x < 0) break;
                     who->refuse("it left for one round only, so it has to come back now");
@@ -736,6 +757,7 @@ private:
         given_ = {};
         prepared_ = false;
         if (f.all_have(RuleId::ReanimationAura)) reanimate(f);
+        if (!f.kit->brings.empty() && bring(i, false)) planned = nullptr;       // think again
         const bool first = std::exchange(f.state.first_activation, false);
         f.idle = f.state.is_shaken();
         if (f.idle) {                         // stays idle, and recovers at the end
@@ -2002,7 +2024,7 @@ private:
         const int left = g.state.is_routed() ? 0 : g.left;
         if (left >= before) return;
         g.taken += before - left;
-        if (x >= 0 && at(size_t(x)).side != g.side) at(size_t(x)).destroyed += (before - left) * g.per_wound();
+        if (x >= 0 && at(size_t(x)).side != g.side && g.from < 0) at(size_t(x)).destroyed += (before - left) * g.per_wound();
         if (!g.out()) return;
         say(name(y), g.state.is_routed() ? " routs" : " is destroyed");
         g.wounded = false;
@@ -2015,6 +2037,73 @@ private:
         }
         if (g.kit->every_part_has(RuleId::Reinforcement) && !g.copy) g.returning = true;
         for (size_t j = 0; j < units().size(); ++j) if (at(j).carrier == int(y) && !at(j).out()) spill(j, y, x);
+        if (!g.kit->brings.empty()) bring(y, true);
+    }
+
+    // ==================================================================================
+    // Spawn and Split: a new unit, fully within 6" of the model that has the rule
+    // ==================================================================================
+    bool bring(size_t i, bool split) {
+        const auto& f = at(i);
+        if (f.reserve || f.scout || f.carrier >= 0) return false;
+        bool any = false;
+        for (size_t j = i + 1; j < units().size(); ++j) {
+            const auto& g = at(j);
+            // A rule is gone with the last model that has it.
+            const bool lives = (g.kit->brought_by & 1 && f.stood[0]) || (g.kit->brought_by & 2 && f.stood[1]);
+            if (g.from == int(i) && g.unborn && g.kit->by_split == split && lives) any |= put_new(i, j, split);
+        }
+        return any;
+    }
+
+    // Distances from the middle of unit i, at which unit j fits. Of a destroyed unit the last
+    // model is still there, the others aren't. A Hero stands in the middle of its squad, so
+    // there the new unit may always stand next to the squad.
+    std::array<f64, 2> new_unit_band(size_t i, size_t j, bool split) const {
+        const auto &f = s_.units[i], &g = s_.units[j];
+        const f64 model = split ? (f.stood[1] && f.stood[0] ? ArmyState::base_radius(f.kit->body.models[f.kit->parts[1].first].tough) : f.grunt) : f.base;
+        const f64 near = (split ? model : f.radius) + g.radius + 1 + 1e-6;
+        return {near, std::max(near, model + 6 - g.radius)};
+    }
+    bool put_new(size_t i, size_t j, bool split) {
+        auto& g = at(j);
+        const Point mid = at(i).at;
+        const auto [near, far] = new_unit_band(i, j, split);
+        g.at = {-100, -100};
+        const auto fault = [&](Point p) -> const char* {
+            if (p.x < g.radius || p.y < g.radius || p.x > Table::WIDTH - g.radius || p.y > Table::DEPTH - g.radius) return "it has to be fully on the table";
+            return s_.free_spot(g, p) ? nullptr : "there is no room for the unit there";
+        };
+        std::optional<Point> to;
+        g.arrived = true;                        // it can't seize or contest this round
+        if (auto* who = players[size_t(g.side)]) {
+            while (auto p = who->place(split ? ArmyPlayer::Place::SPLIT : ArmyPlayer::Place::SPAWN, j, {mid, near, far})) {
+                // In the direction of that spot, as close to it as the rule allows.
+                const f64 d = distance(mid, *p), in = std::clamp(d, near, far);
+                const Point spot = d < 1e-6 ? Point{mid.x + in, mid.y} : Point{mid.x + (p->x - mid.x) * in / d, mid.y + (p->y - mid.y) * in / d};
+                const char* why = fault(spot);
+                if (!why) { to = spot; break; }
+                who->refuse(why);
+            }
+        } else {
+            f64 top = -1e18;
+            for (int k = 0; k < 72 && !(to && mind(j).simple); ++k) {
+                const f64 angle = k * 3.14159265358979 / 12, r = far - (far - near) * (k / 24) / 2;
+                const Point p{mid.x + r * std::cos(angle), mid.y + r * std::sin(angle)};
+                if (fault(p)) continue;
+                const f64 v = mind(j).position_value(j, p);
+                if (v > top) { top = v; to = p; }
+            }
+        }
+        if (!to) {                               // Spawn can wait for its next activation, Split can't
+            if (split) g.unborn = false;
+            return false;
+        }
+        g.unborn = false;
+        reset(g);
+        g.at = *to;
+        say(name(j), split ? " splits off " : " is spawned by ", name(i), " at ", std::lround(to->x), ",", std::lround(to->y));
+        return true;
     }
 
     // The transport is gone: its passengers are placed within 6", Shaken and hurt.

@@ -539,7 +539,7 @@ public:
     // table, a few strong ones want them close together.
     f64 objective_spot(int side, Point p) const {
         f64 more = 0, apart = 0;
-        for (const auto& f : s_.units) more += f.side == side ? 1 : -1;
+        for (const auto& f : s_.units) if (!(f.unborn && f.kit->by_split)) more += f.side == side ? 1 : -1;
         for (const Point o : s_.table.objectives) apart += distance(o, p);
         return weights.spread * more * apart;
     }

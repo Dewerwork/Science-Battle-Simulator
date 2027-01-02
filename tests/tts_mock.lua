@@ -199,7 +199,8 @@ local function import(name, count, side, shown)
     end
 end
 for k, u in ipairs(setup.units) do
-    if not far then
+    if u.from then                                       -- comes with Spawn or Split: in no list
+    elseif not far then
         import(u.name, u.models - (u.hero and 1 or 0), u.side)
         if u.hero then import(u.hero, 1, u.side) end
     elseif u.hero then
@@ -257,6 +258,10 @@ local function player()
     elseif q.what == "arrive" or q.what == "return" then
         if tries == 60 then bs_none_clicked()            -- refused if it has to come back
         else onPlayerPing(nil, world(3 + (8 * tries + tries // 54) % 66, 4 + 8 * (tries // 9 % 6)), nil) end
+    elseif q.what == "spawn" or q.what == "split" then
+        assert(ui["bs_none.active"] == "true" and ui["bs_prompt"]:find("brings a new unit of", 1, true), tostring(ui["bs_prompt"]))
+        if tries > 24 then bs_none_clicked()
+        else onPlayerPing(nil, world(q.at[1] + 9 * math.cos(tries * 0.8), q.at[2] + 9 * math.sin(tries * 0.8)), nil) end
     elseif q.what == "vanguard" then
         bs_none_clicked()
     elseif q.what == "deploy_spot" then
@@ -380,6 +385,21 @@ for line in text:gmatch("[^\n]+") do
         assert(line:find("[Yy]our ") or line:find("[Tt]he AI's ") or line:find("Who goes first", 1, true), "a roll without a unit: " .. line)
     end
 end
+-- Units that Spawn and Split brought have a pawn for every model, and no more than that.
+local pawns, wanted = 0, 0
+for _, o in ipairs(spawned.Chess_Pawn or {}) do
+    assert(not o.destroyed and o.name ~= "Chess_Pawn" and math.abs(o.scale.x - 1.2) + math.abs(o.scale.x - 1.7) < 0.51, "a pawn without a name or size")
+    pawns = pawns + 1
+end
+for id, entry in pairs(bs_units()) do
+    local u = setup.units[id + 1]
+    if u.from and #entry.models + #entry.lost > 0 then
+        assert(#entry.models + #entry.lost == u.models, u.name .. ": " .. #entry.models .. " and " .. #entry.lost .. " of " .. u.models)
+        wanted = wanted + u.models
+    end
+end
+assert(pawns == wanted, "pawns: " .. pawns .. ", needed: " .. wanted)
+if pawns > 0 then print("new units: " .. pawns .. " pawns") end
 print("card: " .. ui.card)
 for line in text:gmatch("%][^\n]+: roll [^\n]+") do print("rule: " .. line:sub(2)) end
 print("mock ok: " .. asked .. " questions, " .. moved .. " models moved, " .. away .. " removed")
