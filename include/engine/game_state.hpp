@@ -274,7 +274,7 @@ struct GameState {
     }
 
     static int adjusted_range(int base, bool charge, const Unit& source, const Unit& target,
-                              const UnitSimState& target_state, const UnitSimState* shooter = nullptr) {
+                              const UnitSimState& target_state, const UnitSimState* shooter = nullptr, bool unstoppable = false) {
         if (!base) return 0;
         if (!charge && source.has_rule(RuleId::IncreasedShootingRange)) base += 6;
         if (source.has_rule(RuleId::Highborn)) base += (charge ? 2 : 4) * (source.has_rule(RuleId::EnhancedHighborn) || (shooter && shooter->modifiers.has_rule(RuleId::EnhancedHighborn)) ? 2 : 1);
@@ -284,7 +284,9 @@ struct GameState {
             (target.has_rule(RuleId::Darkborn) && (stationary || target.has_rule(RuleId::EnhancedDarkborn) || target_state.modifiers.has_rule(RuleId::EnhancedDarkborn))) +
             (target.has_rule(RuleId::Shadowborn) && (stationary || target.has_rule(RuleId::EnhancedShadowborn) || target_state.modifiers.has_rule(RuleId::EnhancedShadowborn))) +
             (!charge && stationary && target.has_rule(RuleId::RangedShrouding));
-        return cuts ? std::min(base, std::max(6, base - cuts * (charge ? 2 : 4))) : base;
+        if (cuts) base = std::min(base, std::max(6, base - cuts * (charge ? 2 : 4)));
+        // Aircraft, only in full games. Unstoppable "ignores all negative modifiers".
+        return !charge && target_state.table.aircraft && !unstoppable ? std::max(0, base - 12) : base;
     }
 
     // A mirror match can use the very same loadout on both sides.

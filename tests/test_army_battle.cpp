@@ -1569,7 +1569,7 @@ struct ArmyScenarios {
         CHECK(cover("5x 24\" Heavy Gun (A1, Ignores Cover), 5x 24\" Gun (A1)") == 1);         // "Gun" is in "Heavy Gun", too
         CHECK(cover("5x 24\" Gun (A1), 5x 24\" Heavy Gun (A1, Ignores Cover)") == 2);
         CHECK(cover("5x 24\" Gun (A1), 5x CCW (A1)", "Ignores Cover when Shooting") == 3);
-        for (const std::string rule : {"Aircraft", "Spawn", "Split", "Spawn(No Such Unit [5])", "No Such Rule"}) {
+        for (const std::string rule : {"Spawn", "Split", "Spawn(No Such Unit [5])", "No Such Rule"}) {
             bool refused = false;
             try { make_army_unit(unit(5, rule, "5x CCW (A1)")); } catch (const std::runtime_error&) { refused = true; }
             CHECK(refused);
@@ -1754,6 +1754,133 @@ struct ArmyScenarios {
             for (int k : {0, 1}) CHECK(r.points_lost[k] <= points[k] + 1e-6 && destroyed[k] <= r.points_lost[1 - k] + 1e-6);
         }
         CHECK(seen > 2000 && acted > 500 && fell > 100);
+    }
+
+    void aircraft() {
+        const auto jet = [&](const std::string& weapons, const std::string& rules = "Aircraft, Fearless, Tough(6)") { return unit(1, rules, weapons, "Q4+ D4+", 200); };
+        const auto squad = unit(10, "Fearless", "10x 24\" Gun (A1)");
+        using Order = ArmyPlayer::Order;
+        // Refused as a duel unit and with a joined Hero; everything else of the unit is read as usual.
+        const auto plain = make_army_unit(jet("18\" Gun (A3)", "Fearless, Tough(6)")), flyer = make_army_unit(jet("18\" Gun (A3)"));
+        CHECK(flyer.aircraft && !plain.aircraft && flyer.id != plain.id && flyer.points == 200 && flyer.body.has_rule(RuleId::Fearless) && flyer.body.total_wounds() == 6);
+        bool refused = false;
+        const auto lone = jet("18\" Gun (A3)"), hero = unit(1, "Hero, Tough(3)", "CCW (A1)");
+        try { make_army_unit(lone, &hero); } catch (const std::runtime_error&) { refused = true; }
+        CHECK(refused);
+
+        // -12" range and -1 to hit, except for Unstoppable weapons.
+        set(army({unit(10, "Fearless", "10x 24\" Gun (A1)")}), army({jet("18\" Gun (A3)")}));
+        theirs().at = {10, 10 + 11 + mine().radius + theirs().radius};
+        game->s_.units[1].left = 6;
+        const auto start = game->s_.units;
+        f64 near = 0;
+        for (int t = 0; t < 4000; ++t) {
+            game->s_.units = start;
+            auto& g = theirs();
+            game->attack(0, foe(), 0, [&](UnitView x, UnitView y) { return game->combat_.resolve_shooting_phased(x, y, 11, false); });
+            near += 6 - g.left;
+        }
+        CHECK(about(near / 4000, 10 * 2 / 6. * 0.5, 0.06));                // 5+ to hit, 4+ to save
+        game->s_.units = start;
+        CHECK(ArmyAI::weapon_range(mine(), 0, theirs()) == 12 && game->ai_[0].best_volley(0, mine().at, true).foe[0] == int(foe()));
+        theirs().at.y += 2;
+        CHECK(game->ai_[0].best_volley(0, mine().at, true).foe[0] < 0);
+        set(army({unit(1, "Tough(3)", "10x 24\" Gun (A1, Unstoppable)")}), army({jet("18\" Gun (A3)")}));
+        theirs().at = {10, 30};
+        CHECK(ArmyAI::weapon_range(mine(), 0, theirs()) == 24 && about(average_shot(), 2.5, 0.06));
+        set(army({unit(1, "Tough(3)", "9\" Gun (A1), CCW (A1)")}), army({jet("18\" Gun (A3)")}));
+        theirs().at = {10, 10 + 1 + mine().radius + theirs().radius};
+        CHECK(ArmyAI::weapon_range(mine(), 0, theirs()) == 0 && game->ai_[0].best_volley(0, mine().at, true).foe[0] < 0);
+        // It can't be charged, seize or contest.
+        Way way;
+        CHECK(!game->s_.charge_way(0, foe(), 0, way) && !game->s_.charge_way(foe(), 0, 0, way));
+        theirs().at = {36, 24};
+        game->s_.score_objectives();
+        CHECK(game->s_.owner[0] == -1 && theirs().held == 0);
+        mine().at = {36, 21.5};
+        game->s_.score_objectives();
+        CHECK(game->s_.owner[0] == 0);
+
+        // 30" and its usual Advance, in a line over units and terrain, where it may also stop.
+        set(army({jet("12\" Gun (A3)")}), army({squad, squad}));
+        wall(0, 14, 72, 30, Terrain::DIFFICULT | Terrain::DANGEROUS);
+        theirs(1).at = {10, 40};
+        mine().at = {10, 4};
+        Script me;
+        game->players[0] = &me;
+        me.orders = {Order{Plan::RUSH, {10, 40}}, Order{Plan::CHARGE, {}, int(foe())}, Order{Plan::ADVANCE, {10, 47}}};
+        game->activate(0);
+        CHECK(me.orders.empty() && me.said("only use Advance") && me.options[0].aircraft && me.options[0].reach == (std::array<f64, 3>{36, 0, 0}));
+        CHECK(about(mine().at.y, 40, 1e-6) && mine().left == 6 && mine().state.moved);
+        me.orders = {Order{Plan::HOLD}};                                  // stays, but as an Advance
+        game->activate(0);
+        CHECK(about(mine().at.y, 40, 1e-6) && !mine().state.moved);
+        // Shaken: the move, nothing else, and it recovers.
+        me.offered.clear();
+        mine().state.become_shaken();
+        me.orders = {Order{Plan::ADVANCE, {10, 24}}};
+        game->activate(0);
+        CHECK(about(mine().at.y, 24, 1e-6) && !mine().state.is_shaken() && me.offered.empty() && !me.options.back().can_cast && me.orders.empty());
+        game->players[0] = nullptr;
+
+        // A person can't charge it, and is told so.
+        game->players[1] = &me;
+        me.refused.clear();
+        me.orders = {Order{Plan::CHARGE, {}, 0}, Order{Plan::HOLD}};
+        game->activate(foe());
+        CHECK(me.said("Aircraft can't be charged") && me.orders.empty());
+        game->players[1] = nullptr;
+
+        // The AI flies to where it can shoot, never Holds or Charges, and stops clear of other units.
+        set(army({jet("12\" Gun (A6, AP(1))")}), army({squad, squad}));
+        theirs(1).at = {40, 34};
+        mine().at = {60, 4};
+        auto plan = game->ai_[0].best_plan(0, {});
+        CHECK(plan.kind == Plan::ADVANCE && !plan.way.bent && game->s_.apart(mine(), plan.to) && distance(mine().at, plan.to) <= 36 + 1e-6);
+        CHECK(game->ai_[0].best_volley(0, plan.to, false).foe[0] >= 0);
+        mine().state.become_shaken();
+        plan = game->ai_[0].best_plan(0, {});
+        CHECK(plan.kind == Plan::ADVANCE);
+        // With nobody in reach it comes closer.
+        theirs(0).at = theirs(1).at = {4, 44};
+        mine().at = {70, 4};
+        mine().state.status = UnitStatus::Normal;
+        plan = game->ai_[0].best_plan(0, {});
+        CHECK(distance(plan.to, theirs().at) < distance(mine().at, theirs().at) - 20);
+        // With bombs alone it passes over an enemy.
+        set(army({jet("Bombs (A3, Blast(3), Crossing Strike)")}), army({squad}));
+        mine().at = {10, 14};
+        const int before = theirs().left;
+        for (int t = 0; t < 5; ++t) { mine().crossed = false; mine().at = {10, 14}; game->activate(0); }
+        CHECK(mine().crossed && theirs().left < before);
+    }
+
+    // Whole games with Aircraft on both sides, one of them a transport.
+    void aircraft_in_games() {
+        a = army({unit(1, "Aircraft, Fearless, Tough(9), Transport(11)", "9\" Gun (A6, AP(1)), 9\" Rockets (A1, AP(2), Deadly(3), Unstoppable)", "Q3+ D3+", 400), unit(10, "Fearless", "10x Claws (A2)", "Q4+ D5+", 160),
+                  unit(10, "Fearless", "10x 24\" Gun (A1)", "Q4+ D4+", 150)});
+        b = army({unit(1, "Aircraft, Tough(6), Wolfborn, Harassing", "15\" Gun (A6, AP(1)), Bombs (A1, Blast(3), Crossing Strike)", "Q4+ D3+", 250), unit(10, "Fearless", "10x 24\" Gun (A1)", "Q4+ D4+", 150),
+                  unit(1, "Tough(12)", "36\" Cannon (A3, AP(2), Deadly(3)), Stomp (A4)", "Q4+ D2+", 300)});
+        ArmyBattle battle(dice, a, b);
+        std::ostringstream story;
+        battle.trace = &story;
+        int over = 0;
+        battle.watch = [&](const ArmyState& s, size_t) {
+            for (const auto& f : s.units) {
+                if (!f.kit->aircraft || !f.on_table()) continue;
+                CHECK(f.at.x >= f.base && f.at.y >= f.base && f.at.x <= Table::WIDTH - f.base && f.at.y <= Table::DEPTH - f.base);
+                CHECK(!f.state.is_fatigued && !f.fought);
+                over += f.at.y > 15 && f.at.y < 33;
+            }
+        };
+        f64 lost = 0;
+        for (int g = 0; g < 200; ++g) {
+            battle.play();
+            for (const auto& f : battle.state().units) if (f.kit->aircraft) { CHECK(f.held == 0); lost += f.out(); }
+        }
+        const auto told = story.str();
+        for (const char* text : {"flies on, Shaken", "starts inside A0", "gets out of A0"}) CHECK(told.find(text) != told.npos);
+        CHECK(over > 500 && lost > 20);
     }
 
     // Instinctive only forces an attack on a unit that has one.
@@ -2750,6 +2877,8 @@ int main() {
     run("Spawn", &ArmyScenarios::spawn);
     run("Split", &ArmyScenarios::split);
     run("games with new units", &ArmyScenarios::new_units_in_games);
+    run("Aircraft", &ArmyScenarios::aircraft);
+    run("games with Aircraft", &ArmyScenarios::aircraft_in_games);
     run("whole games", &ArmyScenarios::whole_games);
     return failed != 0;
 }

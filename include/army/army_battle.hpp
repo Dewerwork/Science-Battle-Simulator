@@ -59,6 +59,7 @@ struct ArmyPlayer {
         f64 free = 0;                       // inches it can also move before a Hold (Bounding...)
         bool carried = false, can_cast = false;
         std::vector<size_t> boards;         // transports it can get into
+        bool aircraft = false;              // it may only Advance
     };
     // Set it aside to Ambush, to Scout? Leave the table to Ambush again? Take it off for its Reinforcement?
     enum class Question { AMBUSH, SCOUT, STRIKE_BACK, LEAVE, WITHDRAW };
@@ -287,6 +288,7 @@ private:
         f.state.init_from(f.kit->body);
         f.state.table = {};
         f.state.table.on = f.state.table.save_feats = true;
+        f.state.table.aircraft = f.kit->aircraft;
         f.state.table.ignores_cover = f.kit->together.ignores_cover;
         s_.refresh(f);
     }
@@ -761,7 +763,11 @@ private:
         const bool first = std::exchange(f.state.first_activation, false);
         f.idle = f.state.is_shaken();
         if (f.idle) {                         // stays idle, and recovers at the end
-            stay(i);
+            if (f.kit->aircraft && f.on_table()) {
+                const Plan plan = players[size_t(f.side)] ? ordered(i, {}) : mind(i).best_plan(i, {});
+                if (distance(f.at, plan.to) > 1e-6) say(name(i), " flies on, Shaken, to ", std::lround(plan.to.x), ",", std::lround(plan.to.y));
+                move(i, plan);
+            } else stay(i);
             finish(i);
             if (!f.out()) {
                 f.state.rally();
@@ -841,16 +847,8 @@ private:
                 (plan.kind == Plan::RUSH || plan.kind == Plan::CHARGE) && went <= 6.05 + extra[plan.kind == Plan::RUSH ? 1 : 2] &&
                 (s_.slowed(f, plan.way.start, plan.way.bent ? plan.way.bend : plan.way.to) || (plan.way.bent && s_.slowed(f, plan.way.bend, plan.way.to)))
                     ? ", held to 6\" by difficult terrain" : "");
-        if (moving) {
-            travel(i, plan.way);
-            f.state.speed_spell = 0;
-            f.state.speed_from = nullptr;
-            (plan.kind == Plan::ADVANCE ? f.state.advance_spell : f.state.rush_spell) = 0;
-            using namespace army_detail;
-            const int spent = SPEED_BUFF | SWIFT_BUFF | (plan.kind == Plan::ADVANCE ? RAPID_ADVANCE_BUFF : plan.kind == Plan::RUSH ? RAPID_RUSH_BUFF : 0);
-            f.move_buffs = static_cast<u8>(f.move_buffs & ~spent);
-            for (RuleId id : {RuleId::DifficultTerrainDebuff, RuleId::Flying, RuleId::EnhancedLustbound, RuleId::EnhancedScurry}) f.state.modifiers.use(id);
-        } else if (shifts) travel(i, plan.way);
+        if (moving) move(i, plan);
+        else if (shifts) travel(i, plan.way);
         else stay(i);
         if (f.out()) { finish(i); return; }
         if (plan.board >= 0 && at(size_t(plan.board)).on_table()) {
@@ -864,11 +862,24 @@ private:
         if (!f.out() && plan.kind == Plan::CHARGE) {
             if (!at(size_t(plan.foe)).out()) fight(i, size_t(plan.foe), charged, nearest);
         } else if (!f.out()) {
-            const bool moved = f.state.moved && plan.kind != Plan::HOLD;       // a free move doesn't change the action
+            const bool moved = (f.state.moved && plan.kind != Plan::HOLD) || f.kit->aircraft;      // a free move doesn't change the action, and Aircraft never Hold
             const bool allowed = !(f.cumbersome && f.state.moved);
             if (allowed) shoot(i, moved, plan.kind == Plan::RUSH);
         }
         finish(i);
+    }
+
+    // The move of an Advance, Rush or Charge, and what it uses up.
+    void move(size_t i, const Plan& plan) {
+        auto& f = at(i);
+        travel(i, plan.way);
+        f.state.speed_spell = 0;
+        f.state.speed_from = nullptr;
+        (plan.kind == Plan::ADVANCE ? f.state.advance_spell : f.state.rush_spell) = 0;
+        using namespace army_detail;
+        const int spent = SPEED_BUFF | SWIFT_BUFF | (plan.kind == Plan::ADVANCE ? RAPID_ADVANCE_BUFF : plan.kind == Plan::RUSH ? RAPID_RUSH_BUFF : 0);
+        f.move_buffs = static_cast<u8>(f.move_buffs & ~spent);
+        for (RuleId id : {RuleId::DifficultTerrainDebuff, RuleId::Flying, RuleId::EnhancedLustbound, RuleId::EnhancedScurry}) f.state.modifiers.use(id);
     }
 
     ArmyPlayer::Pick chosen(ArmyPlayer& who, bool deploying, const std::vector<size_t>& from, const std::vector<size_t>& can_delay = {}) {
@@ -896,12 +907,19 @@ private:
             const std::array<f64, 3> reach{ArmyState::advance_of(f) + extra[0], ArmyState::rush_of(f) + extra[1], f.charge + extra[2]};
             const auto placed = [&](size_t kind) { return reach[kind] + ArmyState::teleport(f, kind == 1); };
             ArmyPlayer::Options options{{placed(0), placed(1), placed(2)}, extra[0], f.carrier >= 0, false, {}};
-            options.can_cast = f.carrier < 0 && !prepared_ && (cast_value(i, -1) > 0 || has_picks(f));
+            options.aircraft = f.kit->aircraft;
+            if (options.aircraft) options.reach[1] = options.reach[2] = options.free = 0;
+            options.can_cast = !f.idle && f.carrier < 0 && !prepared_ && (cast_value(i, -1) > 0 || has_picks(f));
             Way way;
             for (size_t t = 0; t < units().size(); ++t) if (s_.board_way(i, t, extra, way)) options.boards.push_back(t);
             const auto urge = mind(i).must_attack(i, extra[2]);
             if (urge.any()) options.boards.clear();
-            const auto order = who.order(i, options);
+            auto order = who.order(i, options);
+            if (f.kit->aircraft) {
+                if (order.kind == Plan::RUSH || order.kind == Plan::CHARGE || order.board >= 0) { who.refuse("Aircraft may only use Advance actions"); continue; }
+                if (order.kind != Plan::ADVANCE) order.to = f.at;       // an Advance of 0"
+                order.kind = Plan::ADVANCE;
+            }
             if (order.cast) {
                 if (!options.can_cast) { who.refuse("it has nothing to cast or to pick now"); continue; }
                 prepare_unmoved(i);
@@ -925,6 +943,7 @@ private:
             }
             const bool enemy = order.foe >= 0 && size_t(order.foe) < units().size() && at(size_t(order.foe)).side != f.side && at(size_t(order.foe)).on_table();
             if (order.kind == Plan::CHARGE && !enemy) { who.refuse("that is not an enemy unit on the table"); continue; }
+            if (order.kind == Plan::CHARGE && at(size_t(order.foe)).kit->aircraft) { who.refuse("Aircraft can't be charged"); continue; }
             if (f.carrier >= 0) {
                 const auto& t = at(size_t(f.carrier));
                 const f64 near = t.radius + f.radius, far = s_.exit_reach(f);
@@ -1042,7 +1061,7 @@ private:
         auto& f = at(i);
         const Point from = way.start, to = way.to;
         step(i, way);
-        if (f.out() || f.crossed || distance(from, f.at) < 1e-6 || !ArmyState::flies(f)) return;
+        if (f.out() || f.crossed || distance(from, f.at) < 1e-6 || !ArmyState::flies(f) || f.state.is_shaken()) return;
         bool strikes = false;
         for (u8 w = 0; w < f.kit->body.weapon_count; ++w) strikes |= f.kit->body.weapons[w].has_rule(RuleId::CrossingStrike);
         int dice = 0;                          // X for each model that has it
@@ -1250,7 +1269,7 @@ private:
         }
         for (int n = times(RuleId::MindControl); n > 0; --n) {
             const int g = pick_enemy(i, 18, [&](const Fighter& e) {
-                return !e.state.controlled && !e.immobile && std::any_of(s_.table.objectives.begin(), s_.table.objectives.end(),
+                return !e.state.controlled && !e.immobile && !e.kit->aircraft && std::any_of(s_.table.objectives.begin(), s_.table.objectives.end(),
                     [&](Point o) { return ArmyState::at_objective(e, e.at, o); });
             });
             if (g >= 0 && g != plan.foe && !passes_test(size_t(g))) shove(size_t(g));

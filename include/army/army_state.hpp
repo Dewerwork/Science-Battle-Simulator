@@ -162,7 +162,7 @@ struct Fighter {
             if (alive[size_t(p)] && part(p).unit->has_rule(RuleId::Hero)) return part(p).unit;
         return nullptr;
     }
-    bool can_seize() const { return on_table() && !arrived && !state.is_shaken(); }
+    bool can_seize() const { return on_table() && !arrived && !state.is_shaken() && !kit->aircraft; }
 };
 
 class ArmyState {
@@ -254,7 +254,12 @@ public:
             f.rush = std::min(f.rush, f.part(p).rush);
             f.charge = std::min(f.charge, f.part(p).charge);
         }
-        f.flying = f.all_have(RuleId::Flying);
+        f.flying = f.kit->aircraft || f.all_have(RuleId::Flying);
+        if (f.kit->aircraft) {             // only Advances, and 30" further
+            f.advance += 30;
+            f.rush = f.advance;
+            f.charge = 0;
+        }
         f.strider = f.flying || f.all_have(RuleId::Strider);
         f.immobile = f.has(RuleId::Immobile);
         f.cumbersome = f.has(RuleId::Cumbersome);
@@ -403,10 +408,12 @@ public:
                       4 * bool(f.move_buffs & army_detail::RAPID_ADVANCE_BUFF));
     }
     static f64 rush_of(const Fighter& f) {
+        if (f.kit->aircraft) return 0;
         return cap(f, f.rush + 2 * (f.state.speed_spell + enhanced(f) + buffed(f)) + f.state.rush_spell + 4 * feat_ready(f) +
                       6 * bool(f.move_buffs & army_detail::RAPID_RUSH_BUFF));
     }
     static f64 charge_of(const Fighter& f, const Fighter& foe) {
+        if (f.kit->aircraft || foe.kit->aircraft) return 0;
         const int base = std::max(0, f.charge + 2 * (f.state.speed_spell + enhanced(f) + buffed(f)) + 4 * feat_ready(f) + 2 * f.all_have(RuleId::VersatileReachAura));
         return cap(f, slower(f, [&](const Unit& u) { return GameState::adjusted_range(base, true, u, foe.target_unit(), foe.state, &f.state); }));
     }
@@ -448,9 +455,13 @@ public:
         return toward(from, to, std::max(free, 6 + extra));
     }
     Point reach_toward(const Fighter& f, Point to, f64 amount, f64 extra = 0) const { return reach_toward(f, f.at, to, amount, extra); }
-    // Units end over 1" from every other unit, and never move through them.
+    // Units end over 1" from every other unit, and never move through them. Aircraft ignore
+    // all that, once they are on the table.
     bool free_spot(const Fighter& f, Point p, int except = -1) const {
         if (p.x < f.base || p.y < f.base || p.x > Table::WIDTH - f.base || p.y > Table::DEPTH - f.base) return false;
+        return (f.kit->aircraft && f.on_table()) || apart(f, p, except);
+    }
+    bool apart(const Fighter& f, Point p, int except = -1) const {
         for (size_t j = 0; j < units.size(); ++j) {
             const auto& g = units[j];
             if (&g == &f || int(j) == except || !g.on_table()) continue;
@@ -587,7 +598,7 @@ public:
     // moved besides the charge.
     bool charge_way(size_t i, size_t foe, f64 extra, Way& way) const {
         const auto& f = units[i];
-        if (f.immobile || f.cumbersome) return false;
+        if (f.immobile || f.cumbersome || f.kit->aircraft || units[foe].kit->aircraft) return false;
         return contact_way(i, foe, charge_of(f, units[foe]) + extra, extra, teleport(f, false), true, way);
     }
     // Room it takes in a transport: 1 for each Tough(1) model or Hero, 3 for the others.
@@ -665,7 +676,7 @@ public:
     bool charge_from_transport(size_t i, size_t foe, Way& way) const {
         const auto& f = units[i];
         const auto& t = units[size_t(f.carrier)];
-        if (f.cumbersome) return false;
+        if (f.cumbersome || units[foe].kit->aircraft) return false;
         const f64 reach = exit_reach(f);
         for (const Point p : contacts(f, t.at, units[foe])) {
             if (distance(p, t.at) > reach || !fits(f, p, int(foe), f.carrier) || in_the_way(f, t.at, p, int(foe), true) >= 0) continue;

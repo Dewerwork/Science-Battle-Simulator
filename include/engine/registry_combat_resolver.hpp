@@ -1255,7 +1255,7 @@ public:
         if (w.has_rule(RuleId::Lock_On) || w.has_rule(RuleId::Unstoppable)) return 0;
         const TableState& ground = target.state->table;
         return screens(target, stationary_target(target)) +
-            (melee && target.has_rule(RuleId::Dodge) && !target.is_fatigued()) + (ground.grounded_evasion && ground.near_terrain);
+            (melee && target.has_rule(RuleId::Dodge) && !target.is_fatigued()) + (ground.grounded_evasion && ground.near_terrain) + (!melee && ground.aircraft);
     }
 
     // "Pick one effect: AP(+1), or +1 to hit rolls": the one that does more wounds with the
@@ -1551,6 +1551,7 @@ private:
         const bool versatile = stationary && defender.has_rule(RuleId::VersatileDefenseAura);
         if (!weapon.has_rule(RuleId::Lock_On) && !weapon.has_rule(RuleId::Unstoppable)) {
             if (ground.grounded_evasion && ground.near_terrain) hit_delta("Grounded Evasion",-1);
+            if (shooting && ground.aircraft) hit_delta("Aircraft",-1);
             ctx.hit_modifier -= screens(defender, offensive && stationary);
             if (!shooting && defender.has_rule(RuleId::Dodge) && !defender.is_fatigued()) --ctx.hit_modifier;
             if (versatile && harder_to_hit(attacker, defender, !shooting)) hit_delta("Versatile Defense",-1);
@@ -2001,7 +2002,7 @@ public:
         if (models_shooting == 0) return result;
 
         auto range_of = [&](const Weapon& w) {
-            return GameState::adjusted_range(w.range + attacker.state->range_spell,false,*attacker.unit,*defender.unit,*defender.state,attacker.state);
+            return GameState::adjusted_range(w.range + attacker.state->range_spell,false,*attacker.unit,*defender.unit,*defender.state,attacker.state,w.has_rule(RuleId::Unstoppable));
         };
 
         // Check if any ranged weapons are in range
@@ -2733,7 +2734,7 @@ public:
         const AttackScope one_attack(*attacker.state, *defender.state);
 
         auto range_of = [&](const Weapon& w) {
-            return GameState::adjusted_range(w.range + attacker.state->range_spell,false,*attacker.unit,*defender.unit,*defender.state,attacker.state);
+            return GameState::adjusted_range(w.range + attacker.state->range_spell,false,*attacker.unit,*defender.unit,*defender.state,attacker.state,w.has_rule(RuleId::Unstoppable));
         };
 
         // Crossing Strike weapons are used while moving over the enemy, and in no other way.
@@ -2773,6 +2774,7 @@ public:
             fires |= weapon_mask >> i & 1;
         }
         fires |= weapon_mask == ~0u || !armed;
+        if (defender.state->table.aircraft && distance > 24 - 12) fires = false;      // Takedown Shot's own range
         if (!crossing && fires) special_strike(attacker,defender,true,result,static_cast<u8>(distance),false,moved);
         for (const bool takedown : {true, false})
         for (u8 i = 0; i < attacker.weapon_count(); ++i) {

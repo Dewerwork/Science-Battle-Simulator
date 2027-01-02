@@ -33,6 +33,7 @@ struct Unit;
 // (army/army_battle.hpp) set this; the duels have no table and leave it as it is.
 struct TableState {
     bool on = false;            // full game: Shaken units always fail morale
+    bool aircraft = false;      // -12" range and -1 to hit for weapons aimed at it
     bool far_target = false;    // attacking something other than the closest valid target
     bool in_cover = false;      // +1 Defense when shot at
     bool near_terrain = false;  // most models within 1" of terrain (Demolish and the Grounded rules)

@@ -1,0 +1,17 @@
+== Alien Hives, with Aircraft
+Flyer [1] Q3+ D3+ | 300pts | Aircraft, Fearless, Tough(9), Transport(11)
+15" gun (A12, AP(1)), 15" rocket (A2, AP(2), Deadly(3))
+Warriors [5] Q4+ D4+ | 130pts | Fearless
+5x claws (A2), 5x 24" spines (A4)
+Flyer [1] Q4+ D3+ | 200pts | Aircraft, Tough(6)
+18" spit (A12), bombs (A2, Blast(3), Crossing Strike)
+Warriors [5] Q4+ D4+ | 130pts | Fearless
+5x claws (A2), 5x 24" spines (A4)
+
+== Daemons of Change, with Aircraft
+Flyer [1] Q4+ D3+ | 250pts | Aircraft, Changebound, Tough(6)
+15" fire (A12, AP(1)), bombs (A3, AP(1), Crossing Strike)
+Horrors [5] Q4+ D4+ | 200pts | Fearless
+5x claws (A1), 5x 24" fire (A4, AP(1))
+Horrors [5] Q4+ D4+ | 200pts | Fearless
+5x claws (A1), 5x 24" fire (A4, AP(1))

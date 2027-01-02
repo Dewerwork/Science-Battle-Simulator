@@ -17,8 +17,7 @@ follow the window. It has four pages:
 2. **Armies.** Two Army Forge share links ("Share as link" in Army Forge), yours and the
    AI's, or a saved game to carry on. "Check lists" reads both lists
    (`scripts/army_forge_list.py`) and loads them in the referee, so a unit the simulator
-   cannot play is named here and not in the middle of a game. Aircraft are refused for
-   now.
+   cannot play is named here and not in the middle of a game.
 3. **Table.** "Put the Battle Sim table into Tabletop Simulator" writes a save named
    "Battle Sim Table" into Tabletop Simulator's Saves folder (`scripts/make_tts_save.py`;
    it replaces only its own earlier copy). Loaded there, the script inside lays out the

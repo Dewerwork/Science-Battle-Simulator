@@ -21,6 +21,7 @@
 //   {"t":"ask","what":"activate_unit","side":0,"units":[..],"delay":[..]}    answer: unit 3 | delay 3
 //   {"t":"ask","what":"deploy_spot","unit":3,"depth":12}                     answer: at 30.5 6
 //   {"t":"ask","what":"order","unit":3,"reach":[6,12,12],"free":0,"carried":false,"cast":false,"board":[]}
+//                      ("aircraft":true: one that may only Advance, over everything, even while Shaken)
 //                      answer: hold | hold 30 14 | advance 30 14 | rush 30 20 | charge 9 | board 4 | cast | stay
 //   {"t":"ask","what":"targets","unit":3,"units":[9,11]}     answer: shoot 9 | shoot 9 11 | shoot none
 //   {"t":"ask","what":"ambush"|"scout"|"leave"|"withdraw","unit":3}, {..."strike_back","unit":3,"foe":9}
@@ -285,7 +286,7 @@ struct Person : ArmyPlayer {
     Order order(size_t unit, const Options& options) override {
         std::ostringstream q;
         q << "{\"t\":\"ask\",\"what\":\"order\",\"unit\":" << unit << ",\"reach\":[" << options.reach[0] << "," << options.reach[1] << "," << options.reach[2]
-          << "],\"free\":" << options.free << ",\"carried\":" << yes(options.carried) << ",\"cast\":" << yes(options.can_cast) << ",\"board\":" << list(options.boards) << "}";
+          << "],\"free\":" << options.free << (options.aircraft ? ",\"aircraft\":true" : "") << ",\"carried\":" << yes(options.carried) << ",\"cast\":" << yes(options.can_cast) << ",\"board\":" << list(options.boards) << "}";
         for (;;) {
             const auto words = answers.ask(q.str());
             Order o;
@@ -430,6 +431,7 @@ std::string setup_json(const Table& table, const std::array<std::vector<ArmyUnit
         out << (id ? "," : "") << "{\"id\":" << id << ",\"side\":" << side << ",\"entry\":" << u.entry << ",\"hero_entry\":" << u.hero_entry
             << ",\"name\":" << quoted(u.parts[0].unit->name.view());
         if (u.part_count > 1) out << ",\"hero\":" << quoted(u.parts[1].unit->name.view());
+        if (u.aircraft) out << ",\"aircraft\":true";
         if (from >= 0) out << ",\"from\":" << from;             // not there until that unit brings it with Spawn or Split
         out << ",\"models\":" << int(u.body.model_count) << ",\"wounds\":" << int(u.body.total_wounds()) << ",\"points\":" << u.points << "}";
         ++id;

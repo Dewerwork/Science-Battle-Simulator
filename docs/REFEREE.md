@@ -59,6 +59,9 @@ into transport 4, one of those in `board`. When `free` is over 0, `hold 30 14` f
 many inches (Bounding, Wolfborn, Rapid Blink) and still counts as a Hold. While other units wait,
 `activate_unit` also lists units that can activate a second time.
 
+Aircraft have `"aircraft":true` in the setup and in their orders. They take `advance` (up to `reach[0]`
+inches, over everything) and `hold`, which is an Advance of 0". They are asked while Shaken too.
+
 Units that Spawn and Split can bring are in the setup from the start, after both armies, with
 `"from":3` for the unit that brings them. Until then the state has them as `"where":"unborn"`.
 

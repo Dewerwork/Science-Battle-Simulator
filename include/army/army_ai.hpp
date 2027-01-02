@@ -135,6 +135,7 @@ public:
                     a.init_from(u);
                     d.init_from(target.body);
                     a.table.on = d.table.on = true;
+                    d.table.aircraft = target.aircraft;
                     if (target.part_count > 1) {
                         d.table.heroes = target.parts[1].count;
                         d.table.picked = {target.parts[0].unit, target.parts[1].unit};
@@ -153,11 +154,12 @@ public:
                 if (!weapon.count) continue;
                 if (weapon.is_melee()) { melee = true; continue; }
                 if (weapon.has_rule(RuleId::CrossingStrike)) continue;
+                const i8 inches = i8(target.aircraft ? std::clamp(weapon.range - 12, 1, 12) : std::min<int>(weapon.range, 12));
                 o.shot[w] = trial(false, [&](UnitView a, UnitView d) {
-                    return combat.resolve_shooting_phased(a, d, i8(std::min<int>(weapon.range, 12)), true, false, 1u << w).wounds_dealt;
+                    return combat.resolve_shooting_phased(a, d, inches, true, false, 1u << w).wounds_dealt;
                 });
             }
-            if (!melee) continue;
+            if (!melee || attacker.aircraft || target.aircraft) continue;      // never in melee
             o.charge += trial(true, [&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, true, 0, WeaponFilter::ALL, 8).wounds_dealt; });
             o.strike += trial(true, [&](UnitView a, UnitView d) { return combat.resolve_melee_phased(a, d, false).wounds_dealt; });
         }
@@ -198,7 +200,8 @@ public:
         if (weapon.has_rule(RuleId::Limited) && f.state.is_limited_weapon_used(u.main_profile(w))) return 0;
         const int extra = f.state.range_spell + 4 * u.has_rule(RuleId::VersatileReachAura) + g.spell_range +
             6 * (!u.has_rule(RuleId::IncreasedShootingRange) && granted(f.buffs | g.marks, RuleId::IncreasedShootingRange));
-        return GameState::adjusted_range(weapon.range + extra, false, u, g.target_unit(), g.state, &f.state);
+        return GameState::adjusted_range(weapon.range + extra, false, u, g.target_unit(), g.state, &f.state,
+            g.kit->aircraft && (weapon.has_rule(RuleId::Unstoppable) || granted(g.marks, RuleId::Unstoppable)));
     }
 
     // rushed: it shoots after a Rush, with Quick Shot. only: the targets a player chose.
@@ -330,6 +333,12 @@ public:
     // What it is worth to end the move at p. `inside`: still in a transport.
     f64 position_value(size_t i, Point p, bool inside = false) const {
         const auto& f = s_.units[i];
+        if (f.kit->aircraft) {             // it holds nothing, but those inside can. Else the safer spot is better
+            f64 value = -std::max(weights.danger, 0.15) * expected_loss(i, p);
+            for (size_t k = 0; f.kit->transport && k < s_.units.size(); ++k)
+                if (s_.units[k].carrier == int(i) && !s_.units[k].out()) value += weights.ride * position_value(k, p, true);
+            return value;
+        }
         f64 now = 0, later = 0;
         const int turns_left = MAX_ROUNDS - s_.round;
         f64 fade[MAX_ROUNDS + 1] = {1};
@@ -439,6 +448,7 @@ public:
     // `extra`: inches it can be placed or moved besides its action.
     Plan best_plan(size_t i, const std::array<f64, 3>& extra) const {
         const auto& f = s_.units[i];
+        if (f.kit->aircraft && f.on_table()) return fly(i, extra);
         if (f.state.is_shaken()) return {Plan::IDLE, f.at, -1, f.points() * 0.05};
         if (f.carrier >= 0) return leave_transport(i);
         if (simple) return simple_plan(i, extra);
@@ -498,6 +508,62 @@ public:
         return best;
     }
 
+    // An Aircraft: one straight Advance over everything, to shoot from somewhere, to drop its bombs on
+    // the way or to bring its passengers somewhere. Even while Shaken, but then it does nothing else.
+    Plan fly(size_t i, const std::array<f64, 3>& extra) const {
+        const auto& f = s_.units[i];
+        const bool shaken = f.state.is_shaken();
+        const f64 amount = ArmyState::advance_of(f), placing = ArmyState::teleport(f, false);
+        Plan best;
+        const auto go = [&](Point to) {
+            Way way;
+            if (!s_.way_toward(f, to, amount, extra[0], placing, false, way)) return;
+            // It may stop over other units, but there is nothing to gain from it.
+            if (!s_.apart(f, way.to) && distance(f.at, way.to) > 1e-6) return;
+            f64 near = 1e9;
+            for (const auto& g : s_.units) if (g.side != f.side && g.on_table()) near = std::min(near, ArmyState::gap(f, way.to, g, g.at));
+            f64 v = position_value(i, way.to) - (near < 1e9 ? 0.1 * std::max(0.0, near - amount) : 0);     // not too far away to come back
+            if (!shaken) v += best_volley(i, way.to, false, false, nullptr, true).value + bombs(i, way.start, way.to);
+            if (v > best.score) best = {Plan::ADVANCE, way.to, -1, v, way};
+        };
+        go(f.at);
+        const f64 most = amount + extra[0];
+        for (int k = 0; k < 16; ++k) {
+            const f64 angle = k * 3.14159265358979 / 8 + 0.1;
+            for (const f64 inches : {most / 4, most / 2, most}) go({f.at.x + inches * std::cos(angle), f.at.y + inches * std::sin(angle)});
+        }
+        for (const auto& g : s_.units) {
+            if (g.side == f.side || !g.on_table()) continue;
+            for (const f64 inches : {1.1, 7.0, 13.0}) {
+                const f64 r = f.radius + g.radius + inches;
+                for (int k = 0; k < 4; ++k) {          // in front of it, past it and to the sides
+                    const f64 angle = std::atan2(f.at.y - g.at.y, f.at.x - g.at.x) + k * 3.14159265358979 / 2;
+                    go({g.at.x + r * std::cos(angle), g.at.y + r * std::sin(angle)});
+                }
+            }
+        }
+        if (f.kit->transport) for (const auto& o : s_.table.objectives) go(o);
+        if (shaken) best.score = f.points() * 0.05;
+        return best;
+    }
+    // What Crossing Strike does on the way from a to b, to the unit that ArmyBattle::travel picks.
+    f64 bombs(size_t i, Point a, Point b) const {
+        const auto& f = s_.units[i];
+        f64 attacks = 0;
+        for (u8 w = 0; w < f.kit->body.weapon_count; ++w) {
+            const auto& weapon = f.kit->body.weapons[w];
+            if (weapon.has_rule(RuleId::CrossingStrike) && !(weapon.has_rule(RuleId::Limited) && f.state.is_limited_weapon_used(w)))
+                attacks += weapon.count * weapon.attacks * std::max<int>(1, weapon.get_rule_value(RuleId::Blast)) * (1 + 0.25 * weapon.ap);
+        }
+        if (attacks <= 0) return 0;
+        int foe = -1;
+        for (size_t j = 0; j < s_.units.size(); ++j) {
+            const auto& g = s_.units[j];
+            if (g.side != f.side && g.on_table() && segment_distance(a, b, g.at) < g.radius && (foe < 0 || g.points() > s_.units[size_t(foe)].points())) foe = int(j);
+        }
+        return foe < 0 ? 0 : hurt_value(size_t(foe), std::min<f64>(attacks / 3, s_.units[size_t(foe)].left));       // a guess
+    }
+
     // Instinctive: a unit that can shoot from where it stands, or charge, has to attack the closest
     // enemy it can do that to. Whom it may shoot and whom it may charge, -1 for nobody.
     struct Urge {
@@ -507,7 +573,7 @@ public:
     Urge must_attack(size_t i, f64 extra) const {
         const auto& f = s_.units[i];
         Urge out;
-        if (!f.has(RuleId::Instinctive)) return out;
+        if (!f.has(RuleId::Instinctive) || f.kit->aircraft) return out;
         const bool inside = f.carrier >= 0;
         const int shot = inside ? -1 : best_volley(i, f.at, true).foe[0];
         const Point from = inside ? s_.units[size_t(f.carrier)].at : f.at;
